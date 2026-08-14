@@ -27,6 +27,13 @@ public protocol StoreReading: StoreBacked {
         -> [Command]
     func workingSetReasons(domainId: String, fileId: String) throws -> Set<WorkingSetReason>
     func workingSetPage(domainId: String, after: String?, limit: Int) throws -> [String]
+    /// SCR-0009 A5 — the two per-item reads a decoration is resolved from.
+    ///
+    /// Both exist because the paged, domain-wide reads above cannot answer a question asked once
+    /// per item while an enumeration page is being built: `errorPage` would walk every error in
+    /// the domain to find the row for one file. Neither adds a network call (A5).
+    func isPinMember(domainId: String, fileId: String) throws -> Bool
+    func errorClasses(domainId: String, fileId: String) throws -> Set<ErrorClass>
     func syncSettings(domainId: String) throws -> SyncSettings
     func syncStatus(domainId: String) throws -> SyncStatus?
     func changeJournalPage(domainId: String, afterGeneration: Int64, limit: Int) throws
@@ -266,6 +273,48 @@ extension StoreReading {
             }
             sql += " ORDER BY file_id LIMIT \(limit)"
             return try String.fetchAll(db, sql: sql, arguments: StatementArguments(arguments))
+        }
+    }
+
+    /// SCR-0009 clause 10 — is this item in the durable pin set, directly or by inheritance?
+    ///
+    /// `pin_membership` already carries both: a pin root is a member of itself, and every
+    /// descendant is attributed to the root that put it there. So this is one indexed lookup and
+    /// never an ancestor walk — the walk would need the parent chain, which a Drive item does not
+    /// carry beyond one hop.
+    ///
+    /// Deliberately **not** `items.is_materialized`: that is a cache macOS owns and may drop at
+    /// any moment, and a badge that followed it would promise something we do not control.
+    public func isPinMember(domainId: String, fileId: String) throws -> Bool {
+        try store.read { db in
+            try Bool.fetchOne(
+                db,
+                sql: """
+                    SELECT EXISTS(
+                        SELECT 1 FROM pin_membership WHERE domain_id = ? AND file_id = ?
+                    )
+                    """,
+                arguments: [domainId, fileId]
+            ) ?? false
+        }
+    }
+
+    /// SCR-0009 clause 8 — the durable error conditions recorded against one item.
+    ///
+    /// A set rather than a row: `errors` is unique on `(domain_id, file_id, class)`, so an item
+    /// can be carrying several conditions at once and which of them a badge names is the caller's
+    /// decision, not the store's.
+    public func errorClasses(domainId: String, fileId: String) throws -> Set<ErrorClass> {
+        try store.read { db in
+            let raw = try String.fetchAll(
+                db,
+                sql: "SELECT error_class FROM errors WHERE domain_id = ? AND file_id = ?",
+                arguments: [domainId, fileId]
+            )
+            // An unrecognised class from a newer build is dropped rather than guessed at: the
+            // caller's question is "does this item badge", and inventing a class to answer it
+            // would badge on a value this build cannot interpret.
+            return Set(raw.compactMap(ErrorClass.init(rawValue:)))
         }
     }
 
