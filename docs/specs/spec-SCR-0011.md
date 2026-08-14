@@ -74,14 +74,21 @@ Drive's 10 MB export ceiling. Drive shortcuts (`vnd.google-apps.shortcut`) resol
    rather than "Quarterly plan.gdoc".
 8. `documentSize` is the byte length of the generated stub. Workspace-native items are excluded from the
    offline pre-flight size total (SCR-0015/0016) and reported separately as a count, never as bytes.
-9. `fetchContents` for a Workspace-native item is satisfied from the stored metadata and issues **no
-   network request**, returns a file on the same volume as `temporaryDirectoryURL()`, and calls its
-   completion handler before returning from `fetchContents` — it returns no `Progress` object, which is
-   what keeps Finder from drawing a download indicator (`claude-local.md` §3.1: the pie chart is a side
-   effect of the completion handler not yet having been called).
+9. `fetchContents` for a Workspace-native item **is the `WorkspaceContentProviding` implementation
+   SCR-0006 clause 15 reserves** — that seam was named there and never claimed here, so its AC12 had
+   no implementer. It is satisfied entirely from stored metadata, issues no network request, stages a
+   regular file in the directory returned by `temporaryDirectoryURL()` (a *suitable* location on the
+   user-visible volume, per the header — not a normative anchor), calls the completion handler
+   **before the method returns**, and returns a **finished** `Progress`
+   (`totalUnitCount == completedUnitCount`).
 
-**Versioning and conflict exclusion**
-
+   **Returning no `Progress` is not possible and an earlier draft required it.** The signature is
+   `- (NSProgress *)fetchContentsForItemWithIdentifier:…` with no `_Nullable`, so the Swift return
+   type is non-optional; the criterion asserting "returns no `Progress` object" could never have
+   passed. What actually suppresses Finder's download indicator is the completion handler having
+   already been called before the method returns, together with a progress that is already finished —
+   the pie is a side effect of an *open* fetch, not of the object's existence. A non-nil `Progress`
+   is also what the header attaches the cancellation contract to.
 10. `contentVersion` for a Workspace-native item is a **fixed-width digest** — SHA-256 truncated to
     32 bytes, or equivalent — over the exact stub bytes clause 3 writes, **plus `thumbnailVersion`**.
     It changes when and only when those inputs change.
@@ -246,8 +253,11 @@ Drive's 10 MB export ceiling. Drive shortcuts (`vnd.google-apps.shortcut`) resol
   no visible extension, Kind "Google Doc", size equal to the stub byte length.
 - Opening that item opens the default browser at exactly the `url` value in the stub, which is byte-equal
   to the `webViewLink` Drive returned for that `fileId`; no browser is launched from the extension process.
-- `fetchContents` on a Workspace-native item records zero outbound HTTP requests and returns no `Progress`
-  object.
+- `fetchContents` on a Workspace-native item records **zero outbound HTTP requests**, invokes the
+  completion handler **before `fetchContents` returns**, and returns a `Progress` that is non-nil and
+  already finished. The old form asserted it "returns no `Progress` object", which the non-nullable
+  signature makes impossible — so a correct implementation failed the criterion and no implementation
+  could pass it.
 - `contentVersion` for a Workspace-native item is byte-identical before and after a `changes.list` delta
   that alters only `modifiedTime` and `version`; `metadataVersion` differs.
 - A write to a stub's contents is rejected with the designated error, produces zero Drive requests and no
