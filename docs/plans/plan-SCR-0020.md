@@ -54,15 +54,24 @@ literals**: `registerV1` derived its from `WorkingSetReason.allCases` and its tr
 try to create a trigger on a table four versions away. Add the table's tombstone triggers in the
 same migration that creates it.
 
-**Add — `Sources/AppMain/`**
+**Add — a new `AppComposition` SPM target, NOT `Sources/AppMain/`**
 
 | File | Holds |
 |---|---|
-| `CompositionRoot.swift` | the one place the host's object graph is built: store handle, durable account store, `DomainCoordinator` with a `CompositeDomainPurge` over the registered set, `OrphanSweep`, the command drain. Constructible without a signed build — that is a constraint AC1 imposes on this file |
+| `CompositionRoot.swift` | the one place the host's object graph is built: store handle, durable account store, `DomainCoordinator` with a `CompositeDomainPurge` over the registered set, `OrphanSweep`, the command drain |
 | `CommandDrain.swift` | R7. Polls non-terminal `commands`, dispatches by name, marks done. Unknown name → left alone |
 
-**Edit — `Sources/AppMain/App.swift`** — take the graph from `CompositionRoot`; implement
-`onSignIn` and `onOpenInFinder`; add nothing to termination.
+**Why not `AppMain`.** Checked against `Package.swift`: there is no `AppMain` target at all — not
+merely no test target. `Sources/AppMain/App.swift` is compiled **only by Xcode**, and says so
+itself: *"Anything written here is only ever built by Xcode and would ship outside the gate."* So
+`swift build` never compiles it and `swift test` can never reach it. Putting the composition root
+there would place the one file that makes nineteen items reachable outside the only gate this
+project runs, which is the same shape as the defect this item exists to fix. It goes in a package
+target for the reason `AppUI` is one (SCR-0002 made that move for views, for this reason).
+
+**Edit — `Sources/AppMain/App.swift`** — stay a thin shell: call `AppComposition`'s root, hand its
+graph to the existing environments, implement `onSignIn` and `onOpenInFinder`, add nothing to
+termination.
 
 **Edit — `Sources/AppUI/AuthEnvironment.swift`, `Sources/AppUI/MenuBar/MenuBarEnvironment.swift`**
 — remove the `= InMemoryAccountRecordStore()` defaults. `InMemoryAccountRecordStore` itself stays:
@@ -78,15 +87,15 @@ no-record arm keeps today's behaviour byte for byte.
 | File | Covers |
 |---|---|
 | `Tests/SyncStoreTests/AccountRecordDurabilityTests.swift` | AC2, across two separately-opened store instances |
-| `Tests/AppMainTests/ReachabilityTests.swift` | AC1, including the negative control |
-| `Tests/AppMainTests/CompositionRootTests.swift` | AC4 (purge set by identity), AC6 (recording `DomainManaging`, asserting absence) |
-| `Tests/AppMainTests/CommandDrainTests.swift` | AC5, including the unknown-name row surviving |
+| `Tests/AppCompositionTests/ReachabilityTests.swift` | AC1, including the negative control |
+| `Tests/AppCompositionTests/CompositionRootTests.swift` | AC4 (purge set by identity), AC6 (recording `DomainManaging`, asserting absence) |
+| `Tests/AppCompositionTests/CommandDrainTests.swift` | AC5, including the unknown-name row surviving |
 | `Tests/FileProviderExtensionTests/ExtensionAssemblyTests.swift` | AC3, both arms |
 | `Tests/.../DeviceLaneTests.swift` | AC7, AC8 as explicit skips naming their reason |
 
-`AppMain` has no test target today — it is Xcode-only, which is exactly why nothing there was ever
-gated. Adding an SPM target for it (as SCR-0002 did for `AppUI`, for the same reason) is part of
-this item, and without it AC1 cannot run in the lane that matters.
+`AppMain` is Xcode-only, which is exactly why nothing there was ever gated — and it is why the root
+does not live there. `AppComposition` and its test target are part of this item; without them AC1
+cannot run in the lane that matters.
 
 ## Risks
 
