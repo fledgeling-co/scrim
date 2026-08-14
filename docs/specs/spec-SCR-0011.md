@@ -87,12 +87,34 @@ Drive's 10 MB export ceiling. Drive shortcuts (`vnd.google-apps.shortcut`) resol
     It must not incorporate `modifiedTime` or Drive `version`, so editing the document in the browser does
     not invalidate every local stub.
 11. `metadataVersion` is derived from Drive `version` plus `modifiedTime`.
-12. Workspace-native items never enter the conflict path (SCR-0017), and the rejection mechanism is
-    explicit: the stub reports `fileSystemFlags` without `.userWritable`, and if a write nonetheless
-    reaches the extension, `modifyItem` with `.contents` in the changed fields returns
-    `NSFileProviderError.notAuthenticated`-class rejection (exact error code is a plan decision), issues no
-    Drive request, and creates no conflict copy. Rename and move of a stub are *not* content writes and are
-    handled normally by SCR-0007; trashing a stub trashes the Drive document.
+12. Workspace-native items never enter the conflict path (SCR-0017). The prevention is **two gates
+    then a restore, never an auth error**:
+
+    a. `capabilities` include `AllowsReading`, `AllowsRenaming`, `AllowsReparenting`,
+       `AllowsTrashing` and `AllowsDeleting`, and **omit `AllowsWriting`** (and therefore
+       `AllowsAddingSubItems`). Capabilities "control the list of actions that the UI will allow"
+       (`NSFileProviderItem.h`), so this is what actually stops the write.
+    b. `fileSystemFlags` omit `.userWritable` — the POSIX bit, and on its own only that. An earlier
+       draft relied on it alone, which left the "a write nonetheless reaches the extension" path as
+       the *common* path rather than the Terminal edge case the clause is written for.
+
+    If a `.contents` write still arrives, `modifyItem` completes **successfully** with the current
+    stub item, `stillPendingFields` empty and **`shouldFetchContent == YES`**, issues no Drive
+    request, and creates no conflict copy. The `fetchContents` that follows (clause 9) restores the
+    stub over the edit. This is the header's own mechanism for "what is on disk is not what I have".
+
+    **It returns none of `notAuthenticated`, `cannotSynchronize`, `excludedFromSync` or
+    `noSuchItem`.** An earlier draft specified a "`notAuthenticated`-class rejection": that code is
+    `-1000`, "The user credentials cannot be verified", and reporting it on `modifyItem` makes the
+    system present an error and **back off the whole domain until it is next signalled** — so one
+    TextEdit save on a Google Doc would tell a signed-in user they are signed out and stall every
+    other modification in the domain. FileProviderUI reads the same code as the cue to show a sign-in
+    sheet. `excludedFromSync` deletes the document outright, and `cannotSynchronize` marks the item
+    permanently broken until the next disk change. There is no "write not allowed" terminal error in
+    the `modifyItem` taxonomy; the success-plus-`shouldFetchContent` path is the answer.
+
+    Rename and move of a stub are *not* content writes and are handled normally by SCR-0007; trashing
+    a stub trashes the Drive document.
 
 **Offline**
 

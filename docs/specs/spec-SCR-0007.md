@@ -294,10 +294,31 @@ paths: a rename or move issues no content bytes.
     single-device client at first release and `appProperties` would cost a Drive write on every tag
     change. Revisit if a second device ever shares an account. No xattr is synthesised into Drive's
     own file-metadata fields.
-24. A `.contents` change on a Google Workspace-native item (a web-shortcut stub) is **rejected**, not
-    silently dropped: `modifyItem` completes with `NSFileProviderError.notAuthenticated` — SCR-0011
-    clause 12's disposition, and the exact code stays 0011's to keep — rather than reporting success
-    for bytes that were never sent.
+24. A `.contents` change on a Google Workspace-native item (a web-shortcut stub) is **rejected by
+    restoring the stub, not by returning an error.** `modifyItem` completes **successfully** with the
+    current stub item, `stillPendingFields` empty and **`shouldFetchContent == YES`**, issues no Drive
+    request and creates no conflict copy; the `fetchContents` that follows restores the stub over the
+    user's edit. SCR-0011 clause 12 owns this disposition and this spec follows it.
+
+    **Two error codes were proposed here and both are wrong**, which is worth recording because the
+    second was written into this clause on 2026-08-15 and corrected the same day when a second
+    out-of-family review disagreed with the first and the header settled it:
+
+    - `excludedFromSync` **destroys the document** — the header has the system download the item and
+      every descendant and then issue `deleteItem` for it.
+    - `notAuthenticated` is `-1000`, "The user credentials cannot be verified". Reporting it on
+      `modifyItem` makes the system "present an appropriate error message and **back off until the
+      next time it is signalled**" — so one TextEdit save on a Google Doc would tell a signed-in user
+      they are signed out and stall every other modification in the domain. FileProviderUI treats the
+      same code as the cue to show the sign-in sheet.
+
+    The header's own mechanism for "the bytes on disk are not what I have" is
+    `shouldFetchContent`, and there is no "write not allowed" terminal error in the `modifyItem`
+    taxonomy at all — `NSFileWriteNoPermissionError` is retried forever and `cannotSynchronize`
+    marks the item permanently broken until the next disk change. The real prevention is upstream:
+    the stub's `capabilities` omit `AllowsWriting` (and therefore `AllowsAddingSubItems`) and its
+    `fileSystemFlags` omit `.userWritable`, so this path is the Terminal edge case rather than the
+    common one.
 
     **Do not use `excludedFromSync` here; it destroys the document.** Verbatim from
     `NSFileProviderError.h` (read 2026-08-15, shipping SDK): *"When a provider returns this error, it
@@ -391,12 +412,14 @@ misrepresented how much of this spec can be verified in CI.)
   operations produce three queue rows that do not reference one another — the guard on R3, the brief's headline rule, which the
   previous draft left with no acceptance criterion at all. Asserted by the R26 grep gate plus a unit
   test that no state survives between the three calls.
-- **AC17** A `.contents` change on a Workspace-native stub completes with
-  `NSFileProviderError.notAuthenticated` **specifically** — the code is pinned, not left as "an
-  error" — and the same case issues **zero** `deleteItem` calls and **zero** Drive write requests.
-  The old form asserted only "an error, not success and zero bytes", which an implementation
-  returning `excludedFromSync` satisfies while the system downloads the item and then deletes the
-  Google Doc from Drive. The zero-`deleteItem` assertion is the one that actually guards R24. (R24)
+- **AC17** A `.contents` change on a Workspace-native stub completes **successfully** with
+  `shouldFetchContent == YES` and empty `stillPendingFields`; the returned item's `capabilities` omit
+  `AllowsWriting`; and the case issues **zero** Drive write requests, **zero** `deleteItem` calls, and
+  returns none of `notAuthenticated`, `cannotSynchronize`, `excludedFromSync` or `noSuchItem`.
+  The original form asserted only "an error, not success and zero bytes" — satisfied by
+  `excludedFromSync`, which deletes the Doc. Its replacement pinned `notAuthenticated`, which stalls
+  the domain and tells a signed-in user they are signed out. Asserting the *absence* of all four
+  codes alongside the success path is what stops the next implementer reaching for one of them. (R24)
 - **AC18** A transfer whose total byte count exceeds 5 TB is asserted to fail its queue row with the
   size-limit reason before any request is issued (R25).
 
