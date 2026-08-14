@@ -24,6 +24,10 @@ targets:
         product: AppCore
       - package: ScrimPackage
         product: AppUI
+      # The durable shared store (SCR-0001). Linked by the app now; the File Provider extension
+      # target links the same product when SCR-0004 lands.
+      - package: ScrimPackage
+        product: SyncStore
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: app.scrim.mac

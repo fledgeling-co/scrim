@@ -1,0 +1,56 @@
+// AC9 negative-compilation fixture — this file MUST NOT compile.
+//
+// It carries a `.swift.fixture` extension so SPM does not build it as part of the test target;
+// `scripts/check-host-role-negative-compile.sh` stages it as `.swift`, type-checks it, and fails
+// the check if the compiler accepts it.
+//
+// What it asserts: the host role has no write member for items, anchors, transfers, pins,
+// conflicts or errors (spec R4, AC9). Every call below is a sync-state write attempted through the
+// host handle. Each one must be rejected by the type checker.
+//
+// If this file ever compiles, the role split has stopped existing in the type system and the only
+// remaining guard is the runtime check in `SyncStore.writeSyncState` — which is a backstop, not the
+// discipline.
+
+import Foundation
+import SyncStore
+
+func hostRoleMustNotWriteSyncState(host: HostStore) throws {
+    // items
+    try host.upsertItems([])
+    try host.deleteItems(fileIds: ["a"])
+    try host.setLocalState(fileId: "a", isMaterialized: true, localBytes: 0)
+
+    // anchors
+    try host.upsertAnchor(SyncAnchor(domainId: "d", scope: "root", anchorCursor: "c"))
+    try host.invalidateAnchor(domainId: "d", scope: "root")
+
+    // transfers
+    _ = try host.enqueueTransfer(
+        Transfer(domainId: "d", fileId: "a", direction: .download, requestedVersion: "v")
+    )
+    _ = try host.claimNextTransfer(domainId: "d", owner: "o")
+    try host.finishTransfer(id: 1, state: .completed)
+
+    // pins
+    try host.addPin(Pin(fileId: "a", domainId: "d", accountId: "acct"), members: [])
+    try host.removePin(fileId: "a")
+
+    // conflicts
+    _ = try host.recordConflict(
+        Conflict(
+            domainId: "d",
+            localFileId: "a",
+            localDisplayName: "a",
+            remoteFileId: "b",
+            remoteDisplayName: "b"
+        )
+    )
+
+    // errors
+    _ = try host.recordError(domainId: "d", errorClass: .offline, fileId: nil, message: "m")
+}
+
+func hostRoleProtocolMustNotWriteSyncState(host: any HostStoring) throws {
+    try host.upsertItems([])
+}

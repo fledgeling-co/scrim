@@ -1,6 +1,7 @@
 # spec-SCR-0001 — The durable store both processes share
 
-**Status:** Triaged · **Surface:** macos · **Pipeline:** native / logic-only · **Priority:** P0
+**Status:** In Review · **Surface:** macos · **Pipeline:** native / logic-only · **Priority:** P0
+**Plan:** `docs/plans/plan-SCR-0001.md` · **Spike:** `docs/spikes/SCR-0001-wal-spike.md`
 **Brief:** `docs/features-to-triage/consumed/SCR-sync-state-store.md`
 **Mock:** none (no user-facing surface; this feature ships no UI)
 
@@ -379,3 +380,32 @@ targets, not platform guarantees.
   the SPM-helper harness that could not prove AC4, AC6's dependency on out-of-scope OAuth, and the
   unparameterised timing and negative-compilation criteria. Re-run out-of-family after 2026-08-20
   before treating the spike design as settled.
+
+## Progress
+
+**2026-08-15 — implemented, [SPM] lane green, AC4/AC11 open.**
+Gate: `cd apps/macos && swift build && swift test` — 50 tests, 3 skipped, 0 failures.
+
+Delivered: `apps/macos/Sources/SyncStore` (schema, migrations, both role handles, transfer queue
+with leases, pin occupancy, error classes, WAL bound, change notification) plus
+`Sources/SyncStoreSpikeHelper` and `Tests/SyncStoreTests`.
+
+Acceptance:
+
+| AC | Lane | State |
+|---|---|---|
+| AC1, AC2, AC3, AC5, AC6, AC7, AC8, AC9, AC10, AC12 | [SPM] | passing in `swift test` |
+| AC4 | [ENTITLED] | **open** — tests committed and skipped, each naming why |
+| AC11 | review gate | **open** — verdict not recorded; see below |
+
+**AC4 and AC11 are parked, not passed.** Both require signed, sandboxed bundles carrying
+`com.apple.security.application-groups` against a real App Group container. Building them needs a
+Developer Team ID, which this repository never commits, and the extension target does not exist until
+SCR-0004. `docs/spikes/SCR-0001-wal-spike.md` records the unentitled measurements, states the verdict
+as OPEN, and lists the four steps that would close it. The implementation ships on the shared-WAL
+branch (R2–R19) **unverified at the sandbox boundary** — a recorded position, not an oversight.
+
+Two defects the three-process spike run found and the fix for each are in the spike doc: a racing
+open dying on `PRAGMA journal_mode = WAL` (which bypasses `busy_timeout`), and concurrent migrations
+racing because `DatabaseMigrator` reads the applied set outside the transaction that writes it. Both
+are now guarded by a test in the default gate.
