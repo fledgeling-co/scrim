@@ -194,6 +194,13 @@
                     domainIdentifier: domainIdentifier,
                     store: store,
                     client: RecordingDriveClient()
+                ),
+                // SCR-0016 wired the eviction engine into this composition root, and the engine's
+                // `evictItem` seam is domain-scoped. The value is unregistered and nothing here
+                // touches it — these two actions never reach the engine.
+                domain: NSFileProviderDomain(
+                    identifier: NSFileProviderDomainIdentifier(domainIdentifier),
+                    displayName: "Scrim"
                 )
             )
             let completed = expectation(description: "completed")

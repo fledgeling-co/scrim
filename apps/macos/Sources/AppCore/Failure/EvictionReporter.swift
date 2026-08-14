@@ -35,6 +35,14 @@ public struct RecordedLocalOperation: Equatable, Hashable, Sendable {
         case evictItem
         case unpin
         case localDelete
+        /// SCR-0016 clause 14 — a removal SCR-0005's delta loop applied because Drive said so: a
+        /// remote delete, trash or move out of the domain.
+        ///
+        /// It is on this list because it shrinks the materialized set exactly as an eviction does,
+        /// and clause 14 requires the sync engine's own removals to be excluded *before* anything
+        /// is called automatic. Without it a file someone else deleted in Drive is reported to the
+        /// user as macOS reclaiming space on their Mac.
+        case remoteRemoval
     }
 
     public let kind: Kind

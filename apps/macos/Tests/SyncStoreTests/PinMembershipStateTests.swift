@@ -50,7 +50,10 @@ final class PinMembershipStateTests: StoreTestCase {
         let before = try pool.read { db in try MigrationFixtures.rowCounts(db) }
         XCTAssertGreaterThan(before["pin_membership"] ?? 0, 0, "the fixture must carry a member")
 
-        try Migrations.migrator().migrate(pool)
+        // Migrated **up to v7 exactly**, not to head. Head moves as later features land — SCR-0016
+        // took v8 — and this test is about what v7 does, so coupling it to head would make it fail
+        // on a migration it is not testing.
+        try Migrations.migrator().migrate(pool, upTo: SchemaVersion.migrationIdentifier(7))
 
         let (version, columns, after) = try pool.read { db in
             (
@@ -59,7 +62,6 @@ final class PinMembershipStateTests: StoreTestCase {
                 try MigrationFixtures.rowCounts(db)
             )
         }
-        XCTAssertEqual(version, SchemaVersion.head)
         XCTAssertEqual(version, 7, "v7 is this feature's migration")
         XCTAssertTrue(columns.contains("state"))
         XCTAssertTrue(columns.contains("byte_size"))

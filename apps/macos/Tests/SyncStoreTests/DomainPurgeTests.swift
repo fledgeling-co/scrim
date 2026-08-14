@@ -100,6 +100,26 @@ final class DomainPurgeTests: StoreTestCase {
                 targetMimeType: "application/pdf"
             )
         )
+        // SCR-0016's run record and its blockers are domain-scoped sync state like everything
+        // above, so the purge has to reach them too — and this suite's own precondition is that
+        // every domain-scoped table carries a row before the purge runs.
+        let run = EvictionRun(
+            domainId: domainId,
+            targets: ["\(domainId)-f0"],
+            trigger: .finderAction,
+            startedAt: Date(),
+            completedAt: Date()
+        )
+        try store.recordEvictionRun(
+            run,
+            blockers: [
+                EvictionBlocker(
+                    itemIdentifier: "\(domainId)-f1",
+                    displayName: "held.bin",
+                    reason: .openElsewhere
+                )
+            ]
+        )
     }
 
     /// Every domain-scoped table, counted straight out of SQLite rather than through the paged

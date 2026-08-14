@@ -150,6 +150,9 @@ public enum StoreLayout {
         "sync_settings", "commands", "item_attributes",
         "sync_settings", "counters", "commands",
         "sync_settings", "export_formats", "shortcut_resolutions", "commands",
+        // SCR-0016 — the run record and its blockers. Both are domain-scoped sync state and are
+        // purged with everything else when a domain is torn down.
+        "eviction_blockers", "eviction_runs",
     ]
 
     /// The tables whose inserts and updates the tombstone rejects (R4a).
@@ -171,6 +174,7 @@ public enum StoreLayout {
     public static let tombstoneGuardedTables = [
         "items", "sync_anchors", "transfers", "pins", "pin_membership", "conflicts", "errors",
         "working_set_membership", "change_journal", "page_cursors", "sync_status", "counters",
+        "eviction_runs", "eviction_blockers",
     ]
 
     /// The subset that existed at schema v1, which is the list the v1 migration's trigger loop

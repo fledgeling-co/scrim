@@ -310,6 +310,42 @@ Two checks live outside `swift test` for the usual reason:
 - `scripts/run-pin-spike.sh --preflight` — verifies the committed manifest against AC1's floors and
   runs the verdict-function suite before anything is spent.
 
+## The eviction engine (SCR-0016)
+
+`Tests/AppCoreTests/Eviction/` covers the run engine, the taxonomy, the cache ceiling and the
+attribution of a shrink nobody explains. Three shapes are worth knowing before adding to it:
+
+- **The doubles model one system, not two.** `RecordingEvictor` and `BoxedMaterializedSet` share a
+  `MaterializedSetBox` the evictor mutates and the observer reads, so a fake can evict siblings and
+  *then* fail — which is Apple's documented behaviour ("the system may have evicted other
+  materialized items, based on the traversal order") and the partial outcome the whole feature
+  exists to report. A fake that only succeeded or only failed wholesale could not produce it.
+- **Counts come from the enumeration, never from the call log.** `itemsEvicted` and `bytesFreed`
+  are asserted from the closing materialized set, because the call log would count a call that
+  threw. AC4's fixture perturbs free disk space mid-run for the same reason: a free-space-delta
+  implementation agrees with the correct one in any fixture where nothing else moves.
+- **Every cap assertion carries a control that does not cap.** An engine that gives up after one
+  pass "terminates", and one that always reports `.capped` satisfies a `.capped` assertion — so
+  each cap test runs the same fixture without the blocker and asserts `.completed` in fewer passes.
+
+**Clause 1's gate is two gates, and the first is deliberately stronger than the criterion asks.**
+AC9(a) describes a filesystem shim; a shim only catches calls that go *through* it, so
+`EvictionSafetyGateTests` runs a real pass against a directory of real files and asserts every file
+and every byte length survives — that fails on a removal by any route. AC9(b) is the source scan
+over `Sources/AppCore/Eviction/`, `Sources/AppUI/Eviction/` and the two `SyncStore` eviction files,
+matching `removeItem` / `unlink` / `truncate` / `ftruncate` **as calls** rather than as substrings:
+the first form failed on the engine's own `scopeTruncated` flag, and a rule that has to be exempted
+stops being read. Both scopes are the module only — those APIs stay legitimate elsewhere in
+`apps/macos` for user-initiated delete, temporary files and domain teardown.
+
+**Device-gated and skipped, not dropped** (`EvictionDeviceLaneTests`): AC10 (a Finder invoke names
+exactly the two blockers, with the remaining descendants read from `enumeratorForMaterializedItems`
+rather than from `isDownloaded`, which a replicated extension ignores), AC11 (Free Up Space on a
+pinned folder clears the pin and then evicts) and AC12(b) (pinned roots survive a system eviction —
+a measured check with a written result, because filling a boot volume does not deterministically
+evict this domain). AC12(a), the attribution logic including the two zeros that stop a remote or
+local delete being blamed on macOS, is automated and needs no disk-pressure fixture.
+
 ## Rules of the harness
 
 `Tests/AppCoreTests/Upload/` covers `createItem`, `modifyItem`, `deleteItem` and the resumable

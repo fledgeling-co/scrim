@@ -1,4 +1,5 @@
 import Foundation
+import SyncStore
 
 /// R3 — the diagnostics bundle's payload, as one pure value.
 ///
@@ -64,6 +65,65 @@ public struct DiagnosticsReport: Codable, Equatable, Sendable {
         public var errors: [ErrorSummary]
         public var conflicts: [ConflictSummary]
         public var anchors: [AnchorSummary]
+        /// SCR-0016 clause 20 — the eviction runs, newest first.
+        ///
+        /// It defaults to empty so a bundle written before this section existed still decodes:
+        /// a bundle outlives the build that wrote it, and a support conversation about one
+        /// collected three releases ago should not fail to open because a section was added.
+        public var evictionRuns: [EvictionRunSummary] = []
+    }
+
+    /// SCR-0016 clause 20 — one run, as a bundle may carry it.
+    ///
+    /// It is the **same row** the surface renders (clause 3), read rather than re-derived: two
+    /// writes over one event is how a diagnostics log ends up disagreeing with what the user saw.
+    ///
+    /// Blocker names are hashed like every other user filename (R7). The reason codes are not:
+    /// they come from a closed vocabulary of ours and are the whole diagnostic value here —
+    /// "eleven items, all `openElsewhere`" is a support answer, and "eleven items" is not.
+    public struct EvictionRunSummary: Codable, Equatable, Sendable {
+        public var runId: String
+        public var trigger: String
+        public var bytesConsidered: Int64
+        public var bytesFreed: Int64
+        public var itemsEvicted: Int
+        public var itemsExamined: Int
+        public var passCount: Int
+        public var terminationReason: String
+        public var startedAt: Date
+        public var completedAt: Date?
+        /// Reason code → how many blockers carried it.
+        public var blockerReasonCounts: [String: Int]
+        /// R7 — hashed. Kept at all because a run whose blockers are all one file is a different
+        /// diagnosis from one spread across eleven.
+        public var blockerNames: [String]
+    }
+
+    /// Clause 20's mapping, pulled out of the assembly expression: the whole `DiagnosticsReport`
+    /// initializer is one literal and the type-checker gives up on it when a nested `reduce` is
+    /// added inline.
+    static func evictionSummary(
+        _ report: EvictionRunReport,
+        redaction: Redaction
+    ) -> EvictionRunSummary {
+        var counts: [String: Int] = [:]
+        for blocker in report.blockers {
+            counts[blocker.reason.rawValue, default: 0] += 1
+        }
+        return EvictionRunSummary(
+            runId: report.run.runId,
+            trigger: report.run.trigger.rawValue,
+            bytesConsidered: report.run.bytesConsidered,
+            bytesFreed: report.run.bytesFreed,
+            itemsEvicted: report.run.itemsEvicted,
+            itemsExamined: report.run.itemsExamined,
+            passCount: report.run.passCount,
+            terminationReason: report.run.terminationReason.rawValue,
+            startedAt: report.run.startedAt,
+            completedAt: report.run.completedAt,
+            blockerReasonCounts: counts,
+            blockerNames: report.blockers.map { redaction.hashedName($0.displayName) }
+        )
     }
 
     /// R3 — errored items counted by class, with the framework code where there is one.
@@ -154,6 +214,9 @@ public struct DiagnosticsInput: Sendable {
         public var errors: [ErrorInput]
         public var conflicts: [ConflictInput]
         public var anchors: [AnchorInput]
+        /// SCR-0016 clause 20 — the run rows, straight from the store. They cross `Redaction` on
+        /// the way out like everything else; nothing is pre-hashed here.
+        public var evictionRuns: [EvictionRunReport]
 
         public init(
             snapshot: DomainSnapshot,
@@ -163,7 +226,8 @@ public struct DiagnosticsInput: Sendable {
             pendingItems: Int = 0,
             errors: [ErrorInput] = [],
             conflicts: [ConflictInput] = [],
-            anchors: [AnchorInput] = []
+            anchors: [AnchorInput] = [],
+            evictionRuns: [EvictionRunReport] = []
         ) {
             self.snapshot = snapshot
             self.hasAccountRow = hasAccountRow
@@ -173,6 +237,7 @@ public struct DiagnosticsInput: Sendable {
             self.errors = errors
             self.conflicts = conflicts
             self.anchors = anchors
+            self.evictionRuns = evictionRuns
         }
     }
 
@@ -350,6 +415,9 @@ extension DiagnosticsReport {
                     },
                     anchors: domain.anchors.map {
                         AnchorSummary(scope: $0.scope, isValid: $0.isValid, obtainedAt: $0.obtainedAt)
+                    },
+                    evictionRuns: domain.evictionRuns.map {
+                        evictionSummary($0, redaction: redaction)
                     }
                 )
             },

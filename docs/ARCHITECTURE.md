@@ -125,3 +125,37 @@ type rather than by a call-site convention:
 The pre-flight's figures cross the process boundary through the extension's vended
 `NSFileProviderServicing` source (caller → extension, the direction this needs); an unreachable
 service falls back to a store-only **floor** marked `isExact == false`, which never softens a block.
+
+### What SCR-0016 shipped
+
+The eviction engine (`Sources/AppCore/Eviction/`), and it is a **pass structure rather than a
+call-and-check loop**: enumerate the materialized set, issue `evictItem`, re-enumerate, diff. That
+shape is forced by three properties of the shipping framework, not chosen:
+
+- `evictItem` on a directory recurses and **stops at the first child it cannot evict, having
+  possibly already evicted others** — so one call is neither a success nor a failure.
+- the failure names its offenders **by URL, not by item identifier**, and the list is documented as
+  "capped to an implementation-defined number" — so an error is a *sample* of the blockers, which is
+  why the re-drive loop is the only way a blocker past the cap is ever seen.
+- `isDownloaded` / `isDownloading` are ignored on a replicated extension, so the call cannot say
+  what it removed; materialization comes only from `enumeratorForMaterializedItems`.
+
+So the error supplies the **reasons** and the enumeration supplies the **counts**, and `bytesFreed`
+is a diff of two enumerations priced from our own recorded sizes — never a return value and never a
+free-disk delta, which moves for unrelated reasons.
+
+Two boundaries are load-bearing:
+
+- **Unpinning ends a commitment; it does not free disk.** Clause 11 runs SCR-0019's ordered
+  `clearPin(root:)` → (signal, `waitForStabilization`) → `evictItem`, in that order and to
+  completion, and the run records which roots it cleared. Conflating the two is how a repair button
+  deletes a user's offline files.
+- **Automatic eviction is not a fault.** `AutomaticEvictionAttributor` subtracts this feature's own
+  runs, the sync engine's applied removals and local deletes, and hands the residual to SCR-0018's
+  `EvictionReporter` — which produces `localDiskPressure(.automaticEviction)`, whose `isFault` is
+  false. No error row and no decoration is written on that path.
+
+Both entry points — the Finder custom action and the storage panel's `freeUpSpace` command row —
+meet at one `EvictionEngine`, which is an actor so clause 2's single-flight is a property of the
+type. The control plane is the `commands` table, not XPC: the host has no other channel into the
+extension, and the run's outcome reaches the host as a row in the shared store.
