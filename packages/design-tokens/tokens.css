@@ -1,18 +1,70 @@
 /* GENERATED from src/tokens.mjs — do not hand-edit (BP §22). */
 :root {
-  --color-bg: #ffffff;
-  --color-fg: #111114;
-  --color-muted: #6b6b76;
-  --color-accent: #2f6fed;
-  --color-accent-fg: #ffffff;
+  --color-paper: #FAF9F7;
+  --color-panel: #FFFFFF;
+  --color-sunk: #F1EFEB;
+  --color-ink: #17191C;
+  --color-ink-2: #4A5058;
+  --color-muted: #636A73;
+  --color-line: #E3E3E1;
+  --color-line-2: #ECECEA;
+  --color-lamp: #AD5615;
+  --color-lamp-2: #E08A3C;
+  --color-lamp-bg: #F4ECE5;
+  --color-on-lamp: #FFFFFF;
+  --color-on-lamp-2: #17191C;
+  --color-cool: #2F6FA8;
+  --color-good: #2E7D53;
+  --color-warn: #9A6B12;
+  --color-bad: #B4372E;
   --space-xs: 4px;
   --space-sm: 8px;
   --space-md: 16px;
   --space-lg: 24px;
   --space-xl: 40px;
-  --radius-sm: 6px;
-  --radius-md: 10px;
-  --radius-lg: 16px;
-  --font-sans: system-ui, -apple-system, sans-serif;
-  --font-mono: ui-monospace, 'SF Mono', monospace;
+  --radius-sm: 5px;
+  --radius-md: 8px;
+  --radius-lg: 12px;
+  --font-sans: -apple-system, "SF Pro Text", "Helvetica Neue", system-ui, sans-serif;
+  --font-mono: ui-monospace, "SF Mono", Menlo, monospace;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --color-paper: #131417;
+    --color-panel: #1B1D21;
+    --color-sunk: #0E0F12;
+    --color-ink: #ECEAE6;
+    --color-ink-2: #B6BCC4;
+    --color-muted: #939BA5;
+    --color-line: #2D2E30;
+    --color-line-2: #222325;
+    --color-lamp: #E08A3C;
+    --color-lamp-2: #F0A55E;
+    --color-lamp-bg: #30251C;
+    --color-on-lamp: #17191C;
+    --color-cool: #6BA6DC;
+    --color-good: #57B07E;
+    --color-warn: #D2A03F;
+    --color-bad: #E0695E;
+  }
+}
+
+:root[data-theme="dark"] {
+  --color-paper: #131417;
+  --color-panel: #1B1D21;
+  --color-sunk: #0E0F12;
+  --color-ink: #ECEAE6;
+  --color-ink-2: #B6BCC4;
+  --color-muted: #939BA5;
+  --color-line: #2D2E30;
+  --color-line-2: #222325;
+  --color-lamp: #E08A3C;
+  --color-lamp-2: #F0A55E;
+  --color-lamp-bg: #30251C;
+  --color-on-lamp: #17191C;
+  --color-cool: #6BA6DC;
+  --color-good: #57B07E;
+  --color-warn: #D2A03F;
+  --color-bad: #E0695E;
 }
