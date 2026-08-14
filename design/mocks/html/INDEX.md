@@ -246,7 +246,7 @@ The rule all three cases teach: **when a capture looks wrong, measure the comput
 changing the CSS.** Changing correct code to satisfy a broken renderer is the more expensive error, because
 the result is then wrong in every real browser.
 
-## Judged looking pass — 2026-08-15 (36 of 40 — every surface not owned by a live runner)
+## Judged looking pass — 2026-08-15 (40 of 40)
 
 The gates check what is computable. This records what was checked by *looking*, and at what
 denominator, because a review that does not state its sample reads exactly like one that covered
@@ -332,9 +332,13 @@ calls it a badge image.
 cancel a queued upload while offline — but the two surfaces answer it differently, and only a
 product decision settles which is right.
 
-**Not looked at: four**, and only because SCR-0016's runner owned them while this ran —
-`menubar-storage`, `settings-offline`, `state-disk-full`, `state-partial-eviction`. They should get
-the same pass once it merges.
+**The last four** — `menubar-storage`, `settings-offline`, `state-disk-full`,
+`state-partial-eviction` — were reviewed after SCR-0016 merged, and are clean. They also supply a
+fourth exact fidelity match: `state-partial-eviction` names its blockers as "not uploaded yet" and
+"open in another app", which are `notUploaded` and `openElsewhere` from SCR-0016's frozen
+`v8EvictionReasons`. `menubar-storage` explains a deliberate omission with a precise API fact —
+`storageQuota` returns only `limit`, `usage`, `usageInDrive` and `usageInDriveTrash`, so a
+per-service Gmail/Photos split is not obtainable and is not drawn.
 
 **Overall.** Six fixes, three findings recorded rather than fixed (the glyph family, the immediacy
 claim, the marketing surfaces' configured state), three exact code-fidelity checks, and five
