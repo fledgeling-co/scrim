@@ -70,7 +70,7 @@
             transport: ContentDownloading,
             accessToken: @escaping AccessTokenProvider,
             stagingDirectory: @escaping StagingDirectoryResolver,
-            workspaceProvider: WorkspaceContentProviding = UnavailableWorkspaceContentProvider(),
+            workspaceProvider: WorkspaceContentProviding = WorkspaceStubProvider(),
             recoveryNotifier: FetchRecoveryNotifying = InMemoryFetchRecoveryNotifier(),
             log: FetchLog,
             baseURL: URL = DriveClient.defaultBaseURL,

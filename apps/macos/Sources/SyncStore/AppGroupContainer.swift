@@ -149,6 +149,7 @@ public enum StoreLayout {
         "working_set_membership", "change_journal", "page_cursors", "sync_status",
         "sync_settings", "commands", "item_attributes",
         "sync_settings", "counters", "commands",
+        "sync_settings", "export_formats", "shortcut_resolutions", "commands",
     ]
 
     /// The tables whose inserts and updates the tombstone rejects (R4a).
@@ -164,6 +165,9 @@ public enum StoreLayout {
     /// The head set. Each migration creates the triggers for the tables **it** adds, against its
     /// own frozen list — this constant is what the head schema guarantees, not what any one
     /// migration iterates.
+    /// SCR-0011's two tables are guarded for the same reason SCR-0005's are: an export-format set
+    /// or a shortcut resolution landing after a purge is a corpse that survives the teardown, and
+    /// a stale shortcut resolution is the one this feature's Risks call load-bearing.
     public static let tombstoneGuardedTables = [
         "items", "sync_anchors", "transfers", "pins", "pin_membership", "conflicts", "errors",
         "working_set_membership", "change_journal", "page_cursors", "sync_status", "counters",
@@ -176,6 +180,7 @@ public enum StoreLayout {
         "items", "sync_anchors", "transfers", "pins", "pin_membership", "conflicts", "errors",
         "working_set_membership", "change_journal", "page_cursors", "sync_status",
         "item_attributes",
+        "export_formats", "shortcut_resolutions",
     ]
 
     /// The text the tombstone triggers raise. `SyncStore.performWrite` matches on it to translate

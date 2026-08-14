@@ -32,6 +32,46 @@
         /// while drawing a Finder window. The conformance itself is in `Decorations/`.
         let decorationIdentifiers: [String]
 
+        /// SCR-0011 clause 16 — the stored answer, published onto the item so the static menu
+        /// predicate has something to read. False by default, which is the safe direction: Export
+        /// Copy is absent rather than offered and then failing.
+        private let canExport: Bool
+
+        /// SCR-0011 clauses 23/24 — how a Drive shortcut resolved.
+        ///
+        /// Nil means "not resolved by this feature", and the item then keeps SCR-0005 clause 7's
+        /// shape. It is an input rather than a computation because resolving costs a `files.get`,
+        /// and a property the system calls while drawing a Finder window cannot make a network
+        /// request.
+        private let shortcutPresentation: ShortcutPresentation?
+
+        /// SCR-0011 clause 1, derived once. Read from the row's `mimeType` rather than from
+        /// `isWorkspaceDoc`, so an item written by an older enumeration that never set the flag
+        /// still gets the right shape.
+        private var workspaceKind: WorkspaceKind? {
+            WorkspaceKind.kind(forMimeType: row.mimeType)
+        }
+
+        /// True for anything this feature represents as a link stub rather than as bytes: a
+        /// Workspace-native document, and a shortcut clause 24 could not resolve into the domain.
+        ///
+        /// The two share a shape for a reason — both are a small JSON link on disk, and both would
+        /// be lying if they reported a writable file the size of something in Drive.
+        private var presentsAsStub: Bool {
+            if workspaceKind != nil { return true }
+            if case .linkStub = shortcutPresentation { return true }
+            return false
+        }
+
+        /// The stub bytes this item stands for, or nil when it stands for real content.
+        private var stubBytes: Data? {
+            guard presentsAsStub else { return nil }
+            if case let .linkStub(url) = shortcutPresentation {
+                return WorkspaceStub.bytes(url: url, documentId: row.fileId)
+            }
+            return WorkspaceStub.bytes(forFileId: row.fileId, webViewLink: row.webViewLink)
+        }
+
         // Both parameters default, so every existing call site of either feature still compiles.
         // They arrived from two branches that merged here and are independent: the override is
         // about the bytes this item reports, the identifiers about what Finder draws on it.
@@ -39,12 +79,16 @@
             row: Item,
             domainIdentifier: String,
             documentSizeOverride: Int64? = nil,
-            decorations: [String] = []
+            decorations: [String] = [],
+            canExport: Bool = false,
+            shortcutPresentation: ShortcutPresentation? = nil
         ) {
             self.row = row
             self.domainIdentifier = domainIdentifier
             self.documentSizeOverride = documentSizeOverride
             self.decorationIdentifiers = decorations
+            self.canExport = canExport
+            self.shortcutPresentation = shortcutPresentation
             super.init()
         }
 
@@ -77,7 +121,24 @@
 
         public var contentType: UTType {
             if row.mimeType == DriveMimeType.folder { return .folder }
-            if row.isShortcut { return .symbolicLink }
+            // SCR-0011 clause 23 — the symlink content type and `symlinkTargetPath` are one
+            // decision. The header scopes the field to `public.symlink`, so a path set on an item
+            // of any other type is ignored and produces no symlink at all.
+            if case .symbolicLink = shortcutPresentation { return .symbolicLink }
+            if let workspaceKind {
+                // Clause 5 — an **imported** declaration, conforming to `public.data`. Built
+                // through `importedAs:` rather than looked up, because the type belongs to Google
+                // and may not be declared on this machine at all; `UTType(_:)` would return nil
+                // there and the item would fall back to `public.data` with no Kind string.
+                return UTType(importedAs: workspaceKind.typeIdentifier, conformingTo: .data)
+            }
+            // Clause 24 — an unresolvable shortcut is a `.glink` stub. Its Kind comes from the
+            // same imported family, so Finder says "Google Drive Link" rather than "Document",
+            // and it is emphatically not a symlink.
+            if case .linkStub = shortcutPresentation {
+                return UTType(importedAs: WorkspaceKind.other.typeIdentifier, conformingTo: .data)
+            }
+            if row.isShortcut, shortcutPresentation == nil { return .symbolicLink }
             if let type = UTType(mimeType: row.mimeType) { return type }
             let ext = (row.name as NSString).pathExtension
             if !ext.isEmpty, let type = UTType(filenameExtension: ext) { return type }
@@ -87,8 +148,20 @@
         /// The target of a shortcut, where the target is in-domain. A Drive shortcut carries a
         /// `targetId` rather than a path, so this is the identifier and not a filesystem path —
         /// which is all a replicated extension can supply without resolving the target's own
-        /// ancestry, and resolution is SCR-0011's.
+        /// ancestry.
+        ///
+        /// SCR-0011 clause 24 — where the resolution says the target is **not** in domain, this
+        /// is nil and the item is a `.glink` stub. A symlink to an item the domain does not
+        /// contain is a broken alias in Finder, which is a thing the user has to repair.
         public var symlinkTargetPath: String? {
+            if let shortcutPresentation {
+                guard case let .symbolicLink(targetFileId) = shortcutPresentation else { return nil }
+                return DriveItemIdentifier(
+                    domainIdentifier: domainIdentifier,
+                    driveId: row.driveId,
+                    fileId: targetFileId
+                )?.rawValue
+            }
             guard row.isShortcut, let target = row.shortcutTargetId else { return nil }
             return DriveItemIdentifier(
                 domainIdentifier: domainIdentifier,
@@ -99,6 +172,11 @@
 
         public var documentSize: NSNumber? {
             if let documentSizeOverride { return NSNumber(value: documentSizeOverride) }
+            // SCR-0011 clause 8 — a stub's size is the byte length of the stub, never Drive's
+            // `size`. Drive does populate `size` for editor files, but that is the document's size
+            // in Drive, and reporting it here would tell Finder a 400 KB Google Doc is sitting on
+            // this Mac when what is there is a 120-byte link.
+            if let stubBytes { return NSNumber(value: Int64(stubBytes.count)) }
             return row.remoteSize.map { NSNumber(value: $0) }
         }
 
@@ -120,27 +198,32 @@
         }
 
         public var capabilities: NSFileProviderItemCapabilities {
-            if row.mimeType == DriveMimeType.folder {
-                return [.allowsReading, .allowsContentEnumerating, .allowsRenaming, .allowsReparenting]
-            }
-            // A Workspace-native document is a web-shortcut stub with no byte stream, so it is not
-            // writable and never gains sub-items. SCR-0007 R24 depends on this being upstream of
-            // the write path: the disposition it ships for an edited Doc is the *terminal* edge
-            // case, and omitting the capability is what keeps it rare. SCR-0011 owns the rest of
-            // stub semantics; if it lands a fuller set, this is the line it changes.
-            if row.isWorkspaceDoc {
-                return [.allowsReading, .allowsRenaming, .allowsReparenting, .allowsDeleting]
-            }
-            return [.allowsReading, .allowsWriting, .allowsRenaming, .allowsReparenting, .allowsDeleting]
+            // SCR-0011 clause 12a — a stub omits `.allowsWriting`, and therefore
+            // `.allowsAddingSubItems`. Capabilities "control the list of actions that the UI will
+            // allow" (`NSFileProviderItem.h`), so this is what actually stops the write; the POSIX
+            // bit below is the second gate, not the only one.
+            if presentsAsStub { return WorkspaceItemShape.capabilities }
+            return row.mimeType == DriveMimeType.folder
+                ? [.allowsReading, .allowsContentEnumerating, .allowsRenaming, .allowsReparenting]
+                : [.allowsReading, .allowsWriting, .allowsRenaming, .allowsReparenting, .allowsDeleting]
         }
 
-        /// R24 — the stub's POSIX flags omit user-writable for the same reason its capabilities
-        /// omit `AllowsWriting`.
+        /// SCR-0011 clause 12b and clause 7.
+        ///
+        /// The non-stub answer is the POSIX shape this product has always implied — readable and
+        /// writable, never executable. It is written out rather than left to the framework's
+        /// default because leaving one branch implicit is how the two would drift.
         public var fileSystemFlags: NSFileProviderFileSystemFlags {
-            var flags: NSFileProviderFileSystemFlags = [.userReadable]
-            if !row.isWorkspaceDoc { flags.insert(.userWritable) }
-            return flags
+            presentsAsStub
+                ? WorkspaceItemShape.fileSystemFlags
+                : [.userReadable, .userWritable]
         }
+
+        // SCR-0011 clause 16's `app.scrim.canExport` is NOT a second `userInfo` property. It is
+        // the eighth key of SCR-0010's dictionary, and `ItemUserInfo` already declares it and
+        // `ItemActionState` already carries the field — SCR-0010's spec named it as the key "the
+        // old closed set forbade". Two `userInfo` properties on one item is a redeclaration, and
+        // whichever won would have silently dropped the other feature's keys.
 
         // There is deliberately no `isTrashed` here: `NSFileProviderItem` marks that property
         // unavailable, and the trashed state is carried by `parentItemIdentifier` becoming
@@ -180,7 +263,11 @@
                 // us, so this cache drifts (SCR-0001 R5). A stale `true` shows Free Up Space on an
                 // item with nothing to reclaim, which is R-c's cost and is why every state change
                 // that flips a key has to republish the item.
-                hasLocalContent: row.isMaterialized || row.localBytes > 0
+                hasLocalContent: row.isMaterialized || row.localBytes > 0,
+                // SCR-0011 clause 16. False for anything that is not a Workspace document, which
+                // is what the Export Copy predicate wants: the action is offered only where there
+                // is something to export.
+                canExport: workspaceKind != nil && canExport
             )
         }
     }

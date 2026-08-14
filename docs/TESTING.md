@@ -260,7 +260,54 @@ decision does not gate — and R11's flagged 429 carve-out, which is inference r
 rule and inverts if a live 429 contradicts it.
 
 ## Rules of the harness
+## Google Docs, Sheets and Slides (SCR-0011)
 
+Every refusal this feature makes is spelled as a success, because the framework has no vocabulary
+for "not a file" — so its tests assert the *shape of the success* rather than the absence of an
+error, and each one names the destructive neighbour it exists to rule out.
+
+- `WorkspaceItemTests` — classification, the stub bytes, the two version components, the item
+  shape, and clause 12's write rejection. The rejection test asserts **five** things together, and
+  the load-bearing one is `error == nil`: a test asserting only "no conflict copy" passes on an
+  implementation returning `excludedFromSync`, which the header says downloads the item and then
+  issues `deleteItem` — deleting the user's Google Doc from Drive.
+- `WorkspaceStubProviderTests` — clause 9. `isFinished`, never `totalUnitCount ==
+  completedUnitCount`: measured on this toolchain (2026-08-15), `Progress(totalUnitCount: 0)`
+  reports `isFinished == false` and `fractionCompleted == 0.0`, so a 0/0 progress satisfies the
+  equality while being an *unfinished, 0%* progress. "Zero outbound HTTP" is asserted structurally
+  — the provider holds no transport, token provider or Drive client — because a recorded count of
+  zero passes on an implementation that made a request and dropped the answer.
+- `ExportTests` — the matrix, the family resolution, and the ceiling in three cases. The 500 case
+  is the one that matters: without it, a mapper returning the 10 MB message for everything passes.
+  The overrun is proved on a document *well* past the ceiling, because one byte over lands on the
+  last chunk's callback and leaves nothing to cancel.
+- `ShortcutResolutionTests` — the cache and its three invalidation triggers, plus the store-reopen
+  case, without which an implementation that re-resolves on every launch passes every freshness
+  assertion. Clause 23 is asserted on **both** halves: the header scopes `symlinkTargetPath` to
+  `public.symlink`, so a path set on any other content type produces no symlink at all.
+- `OfflineSelectionTests` — clause 13's arithmetic, including the Workspace-only selection that is
+  a plan with zero downloads and something to say rather than an empty plan.
+- `WorkspaceDeclarationTests` — the export path names no buffering API, and `Info-App.plist`
+  carries five **imported** UTI declarations and exports none.
+- `WorkspaceDocsCopyTests` — the copy lint. **It bans the promise, not the word.** The spec already
+  corrected a draft that banned the substring "offline", which would have made the shipped menu
+  fail its own lint; "download" carries the same trap, because "A Google Doc has no file to
+  download" is the truest sentence in the feature. A string is a violation when a promise term
+  appears in a sentence with no negation before it, and capital-D "Downloads" is read as the macOS
+  folder rather than the verb. The test drives the lint with strings that must fail as well as the
+  catalogue that must pass, and asserts the audited set names every `public static` string in
+  `WorkspaceDocsCopy` — a gate that skips whatever was added last is not a gate.
+
+**Device-gated and not asserted here:** that an *imported* UTI's description renders as "Google
+Doc" in Finder's Kind column (measured 2026-08-15, `UTType(importedAs:conformingTo:)` returns the
+right identifier under `swift test` but reports `conforms(to: .data) == false`, because the test
+host has no declaration and LaunchServices is where conformance is registered — so the conformance
+is asserted against the plist instead); LaunchServices behaviour with Google Drive for desktop
+installed; whether a Terminal write reaches `modifyItem` once `AllowsWriting` is dropped; whether
+`NSSavePanel` presents from a FileProviderUI extension; and predicate evaluation against `userInfo`,
+which needs a registered domain.
+
+## Rules of the harness
 - The pre-push gate runs `lint + typecheck + build`; unit suites run via `pnpm test`; e2e/device suites run on demand and before release — a default `test` must never require Docker (BP §15).
 - Run flows **twice** — the second run catches isolation and leftover-state bugs (acceptance-e2e discipline).
 - For known-good fixtures, assert value-shaped strings (a digit, a `$`, a date) and explicitly NOT the placeholder (`—`, `N/A`).

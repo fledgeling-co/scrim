@@ -33,5 +33,107 @@
 	     ClientID.validate detects and reports as .notConfigured with a named remedy. -->
 	<key>SCRIMGoogleClientID</key>
 	<string>$(SCRIM_GOOGLE_CLIENT_ID)</string>
+	<!-- SCR-0011 clause 5: one type per stub extension, so Finder's Kind column reads
+	     "Google Doc" rather than "Document".
+
+	     IMPORTED, never exported, and with no forced LaunchServices ordering. Scrim does not
+	     own the .gdoc family — Google does. An imported declaration says "here is what I know
+	     about someone else's type"; where Google Drive for desktop is installed it exports its
+	     own declaration, LaunchServices prefers the exporter, and the user's existing
+	     association wins (Q7). The identifiers below are Scrim's best knowledge rather than a
+	     verified quotation: nothing in the corpus establishes Google's own (Q6), which is
+	     exactly why claiming them as exported types would be wrong.
+
+	     Every description is checked by the copy lint alongside the app's other strings, and
+	     `UTIDeclarationTests` asserts these five are here and that nothing appears under
+	     UTExportedTypeDeclarations. -->
+	<key>UTImportedTypeDeclarations</key>
+	<array>
+		<dict>
+			<key>UTTypeIdentifier</key>
+			<string>com.google.drive.document</string>
+			<key>UTTypeDescription</key>
+			<string>Google Doc</string>
+			<key>UTTypeConformsTo</key>
+			<array>
+				<string>public.data</string>
+			</array>
+			<key>UTTypeTagSpecification</key>
+			<dict>
+				<key>public.filename-extension</key>
+				<array>
+					<string>gdoc</string>
+				</array>
+			</dict>
+		</dict>
+		<dict>
+			<key>UTTypeIdentifier</key>
+			<string>com.google.drive.spreadsheet</string>
+			<key>UTTypeDescription</key>
+			<string>Google Sheet</string>
+			<key>UTTypeConformsTo</key>
+			<array>
+				<string>public.data</string>
+			</array>
+			<key>UTTypeTagSpecification</key>
+			<dict>
+				<key>public.filename-extension</key>
+				<array>
+					<string>gsheet</string>
+				</array>
+			</dict>
+		</dict>
+		<dict>
+			<key>UTTypeIdentifier</key>
+			<string>com.google.drive.presentation</string>
+			<key>UTTypeDescription</key>
+			<string>Google Slides</string>
+			<key>UTTypeConformsTo</key>
+			<array>
+				<string>public.data</string>
+			</array>
+			<key>UTTypeTagSpecification</key>
+			<dict>
+				<key>public.filename-extension</key>
+				<array>
+					<string>gslides</string>
+				</array>
+			</dict>
+		</dict>
+		<dict>
+			<key>UTTypeIdentifier</key>
+			<string>com.google.drive.drawing</string>
+			<key>UTTypeDescription</key>
+			<string>Google Drawing</string>
+			<key>UTTypeConformsTo</key>
+			<array>
+				<string>public.data</string>
+			</array>
+			<key>UTTypeTagSpecification</key>
+			<dict>
+				<key>public.filename-extension</key>
+				<array>
+					<string>gdraw</string>
+				</array>
+			</dict>
+		</dict>
+		<dict>
+			<key>UTTypeIdentifier</key>
+			<string>com.google.drive.link</string>
+			<key>UTTypeDescription</key>
+			<string>Google Drive Link</string>
+			<key>UTTypeConformsTo</key>
+			<array>
+				<string>public.data</string>
+			</array>
+			<key>UTTypeTagSpecification</key>
+			<dict>
+				<key>public.filename-extension</key>
+				<array>
+					<string>glink</string>
+				</array>
+			</dict>
+		</dict>
+	</array>
 </dict>
 </plist>

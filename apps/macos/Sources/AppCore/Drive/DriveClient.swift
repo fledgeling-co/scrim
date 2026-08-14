@@ -135,6 +135,31 @@ public struct DriveClient: DriveListing {
         )
     }
 
+    // MARK: - SCR-0011
+
+    public func file(id: String, resourceKey: String?) async throws -> DriveFile {
+        // The key goes through the same one request path as everything else, which is what makes
+        // "never `fileId/`" a property of the client rather than of this call site: `get` omits
+        // the header entirely for an empty dictionary.
+        var keys: [String: String] = [:]
+        if let resourceKey, !resourceKey.isEmpty { keys[id] = resourceKey }
+        let data = try await get(
+            "files/\(id)",
+            query: ["fields": DriveFieldMask.filesGet],
+            resourceKeys: keys
+        )
+        return try Self.decode(DriveFile.self, from: data)
+    }
+
+    public func exportFormats() async throws -> [String: [String]] {
+        let data = try await get(
+            "about",
+            query: ["fields": DriveFieldMask.aboutExportFormats],
+            resourceKeys: [:]
+        )
+        return try Self.decode(AboutEnvelope.self, from: data).exportFormats ?? [:]
+    }
+
     // MARK: - The one request path
 
     /// Where a request is addressed. `absolute` exists for a resumable session URI, which Drive
@@ -298,5 +323,9 @@ public struct DriveClient: DriveListing {
 
     struct StartPageTokenEnvelope: Decodable {
         var startPageToken: String?
+    }
+
+    struct AboutEnvelope: Decodable {
+        var exportFormats: [String: [String]]?
     }
 }

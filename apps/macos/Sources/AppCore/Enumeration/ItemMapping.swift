@@ -32,21 +32,19 @@ public enum ItemMapping {
 
     static func contentVersion(for file: DriveFile) -> Data {
         if file.isWorkspaceNative {
-            // SCR-0011 clause 10 owns this: a digest over the stub-bearing fields **plus**
-            // `thumbnailVersion`, and explicitly not over `modifiedTime` or Drive `version` —
-            // those move on every server-side change and would invalidate every local stub.
-            // `thumbnailVersion` is in because the system's thumbnail cache invalidates on
-            // `contentVersion` alone, so without it macOS would hold the first preview of a Doc
-            // forever. This feature emits that derivation rather than defining a second mapping;
-            // when SCR-0011 fixes the exact stub bytes, this is the one function it changes.
-            return digest(
-                [
-                    "workspace",
-                    file.id,
-                    file.mimeType,
-                    file.webViewLink ?? "",
-                    file.thumbnailVersion ?? "",
-                ]
+            // SCR-0011 clause 10 owns this, and the derivation lives in `WorkspaceItemVersion`
+            // rather than here: it is taken over the **exact stub bytes** clause 3 writes, plus
+            // `thumbnailVersion`, and a second copy of that recipe in this file would drift from
+            // the one the stub provider stages.
+            //
+            // `modifiedTime` and Drive `version` stay out — they move on every server-side change
+            // and would invalidate every local stub. `thumbnailVersion` is in, because the
+            // system's thumbnail cache invalidates on `contentVersion` alone, so without it macOS
+            // would hold the first preview of a Doc forever.
+            return WorkspaceItemVersion.contentVersion(
+                fileId: file.id,
+                webViewLink: file.webViewLink,
+                thumbnailVersion: file.thumbnailVersion
             )
         }
         if let md5 = file.md5Checksum, !md5.isEmpty {
@@ -118,7 +116,11 @@ public enum ItemMapping {
             parentId: file.trashed
                 ? EnumerationContainer.trashSentinel
                 : CanonicalParent.choose(from: file.parents),
-            name: emittedName,
+            // SCR-0011 clause 4 — a Workspace-native item carries the stub extension on its name,
+            // and clause 7 hides it in Finder. It is applied *after* SCR-0005's disambiguation
+            // rather than before, because the disambiguator resolves collisions among Drive names
+            // and two documents called "Plan" collide as "Plan", not as "Plan.gdoc".
+            name: workspaceName(for: file, emittedName: emittedName),
             mimeType: file.mimeType,
             remoteModifiedAt: file.modifiedTime.flatMap(DriveTimestamp.parse),
             remoteSize: file.size,
@@ -139,6 +141,12 @@ public enum ItemMapping {
             md5Checksum: file.md5Checksum,
             sha256Checksum: file.sha256Checksum
         )
+    }
+
+    /// SCR-0011 clause 4's extension, applied only to a Workspace-native file.
+    static func workspaceName(for file: DriveFile, emittedName: String) -> String {
+        guard let kind = WorkspaceKind.kind(forMimeType: file.mimeType) else { return emittedName }
+        return kind.filename(forDriveName: emittedName)
     }
 }
 

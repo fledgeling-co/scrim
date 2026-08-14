@@ -622,6 +622,12 @@ final class SearchSessionTests: XCTestCase {
 private struct FailingSearchClient: DriveListing {
     let error: Error
 
+    // SCR-0011 widened `DriveListing` with these two after this double was written. Both throw
+    // the same error as every other member: the double's contract is "every Drive call fails",
+    // and a member that quietly succeeded would make a test pass for the wrong reason.
+    func file(id: String, resourceKey: String?) async throws -> DriveFile { throw error }
+    func exportFormats() async throws -> [String: [String]] { throw error }
+
     func listFiles(_ request: DriveFileListRequest) async throws -> DriveFileListPage {
         throw error
     }

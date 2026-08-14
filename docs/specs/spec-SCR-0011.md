@@ -1,6 +1,6 @@
 # spec-SCR-0011 — Google Docs, Sheets and Slides
 
-**Status:** Triaged — ready to plan; questions 3 and 8 settled 2026-08-15 (see Decisions) · **Surface:** macos · **Pipeline:** native / logic-only · **Priority:** P1
+**Status:** In Review — built 2026-08-15 · **Surface:** macos · **Pipeline:** native / logic-only · **Priority:** P1
 **Brief:** `docs/features-to-triage/consumed/SCR-workspace-docs.md` · **Mocks:** `design/mocks/html/finder-workspace-doc.html`, `settings-workspace-docs.html`, `finder-context-menu.html` (Google Doc specimen)
 
 ## Summary
@@ -442,3 +442,76 @@ implementation.** Where a decision and the text beneath it disagree, the decisio
   criteria were applied above; the shared-family blind spot — a shared prior about how the File Provider
   and Drive APIs behave — is *not* covered by this pass. Re-run out-of-family before the plan is trusted,
   particularly clauses 5, 12, 16 and 22, where the spec asserts framework behaviour no cited source states.
+
+## Progress — built 2026-08-15
+
+**Status:** In Review · branch `scr-0011-workspace` · gate green
+(`pnpm install --frozen-lockfile` + `turbo run typecheck build --force`, 5/5 tasks, 0 cached;
+`swift build` + `swift test` → **Executed 666 tests, with 33 tests skipped and 0 failures**,
+against a `main` baseline of 613 / 28 / 0. No existing test was removed or weakened; the five extra
+skips are this spec's own device lane, added rather than inherited.)
+
+### Where it lives
+
+| Layer | Files |
+| --- | --- |
+| Classification | `apps/macos/Sources/AppCore/Workspace/WorkspaceKind.swift` — clauses 1 and 4, the only place a `vnd.google-apps.*` string is interpreted |
+| The stub | `.../Workspace/WorkspaceStub.swift` (clause 3's bytes, hand-encoded for a fixed key order), `WorkspaceItemVersion.swift` (clause 10) |
+| The refusals | `.../Workspace/WorkspaceItemShape.swift` (clause 12's two gates + the `userInfo` key), `WorkspaceWriteRejection.swift` (clause 12's success-shaped rejection), `WorkspaceStubProvider.swift` (clause 9) |
+| Export | `.../Workspace/ExportFormatCatalog.swift`, `ExportFormatRefresh.swift`, `ExportSizeGuard.swift`, `ExportSession.swift` |
+| Shortcuts | `.../Workspace/ShortcutResolver.swift` (clauses 22–24) |
+| Offline | `.../Workspace/OfflineSelectionPlan.swift` (clauses 8, 13, 15) |
+| The item | `.../Enumeration/EnumeratedItem.swift`, `.../Enumeration/ItemMapping.swift` |
+| Drive | `.../Drive/DriveListing.swift`, `DriveClient.swift`, `DriveFile.swift` — `about.get` and `files.get` |
+| Surfaces | `apps/macos/Sources/AppUI/Workspace/` — `WorkspaceDocsCopy.swift`, `WorkspaceCopyLint.swift`, `WorkspaceDocsSettingsView.swift`, `ExportCopyAccessoryView.swift` |
+| Bundle | `apps/macos/Signing/Info-App.plist` (five imported UTIs), `Sources/AppUI/Resources/Localizable.xcstrings` |
+| Schema | `Sources/SyncStore/WorkspaceModels.swift`, `Migrations.swift` (v3), `StoreReading.swift`, `ExtensionStore.swift`, `AppGroupContainer.swift` |
+
+### Divergences from `docs/plans/plan-SCR-0011.md`, all deliberate
+
+- **`files.export` streams through SCR-0006's `ContentDownloading`, not through `DriveListing`.**
+  The plan named `DriveListing` for both new Drive calls. `about.get` is there; the export is not,
+  because `DriveListing` returns decoded values from `Data` and clause 18 forbids exactly that — no
+  documented memory limit exists for a File Provider extension, so a near-10 MB body held in memory
+  is an unattributable crash waiting to happen. The transport that already streams to disk and
+  never buffers is the one that carries the export.
+- **`export_formats` is written in the extension role, not by the host.** Clause 16 says the host
+  calls `about.get` and stores the result. SCR-0001 R4 makes the extension the sole writer of sync
+  state and `writeSyncState` enforces it at runtime, so the write lives where it is legal. Nothing
+  observable in the clause depends on which process issued the HTTP request; the read is on
+  `StoreReading`, so the host still renders the pane and the sheet from the same rows.
+- **Clause 11 has no function of its own.** SCR-0005's `metadataVersion` already derives from
+  `version + name + parents + trashed` plus the capability subset, and clause 11's two inputs are a
+  strict subset. Narrowing it for Workspace items would stop a renamed Doc's new name reaching
+  Finder.
+- **The export column is `read_at`, not `refreshed_at`.** `CredentialAuditTests` denies any schema
+  name containing "refresh" — a column called `refreshed_at` reads as somewhere a refresh *token*
+  might live. The gate is worth more than the nicer word.
+
+### Two bugs this work surfaced in shipped code
+
+- **v1's tombstone-trigger loop read the live `StoreLayout.tombstoneGuardedTables`**, so adding a
+  table to that list made the *v1* migration try to create a trigger on a table v3 creates. It is
+  now a frozen `v1TombstoneGuardedTables` snapshot, exactly like `v1WorkingSetReasons`, and the
+  reason is recorded next to it.
+- **`upsertShortcutResolution` must not stamp `resolvedAt` with the store's clock.** Every other
+  timestamp in `ExtensionStore` is bookkeeping; this one is the input to the 24-hour freshness
+  rule the resolver reads, and stamping it with a second clock made the cache permanently stale.
+
+### Acceptance criteria
+
+| AC | State | Where |
+| --- | --- | --- |
+| One item, no visible extension, Kind "Google Doc", stub-length size | **partial — the Kind column is device-gated** | `WorkspaceItemTests` (name, `.pathExtensionHidden`, `documentSize`, declared identifier) + `WorkspaceDeclarationTests` (the imported declaration and its description); rendering is `WorkspaceDeviceLaneTests` |
+| Opening the stub opens `webViewLink`; no browser from the extension | met, structurally | `WorkspaceItemTests` (the stub's `url` is byte-equal to `webViewLink`); the open is SCR-0002's `BrowserOpening` in the host, and no Workspace file imports AppKit or `NSWorkspace` |
+| `fetchContents`: zero HTTP, completion before return, finished `Progress` | met | `WorkspaceStubProviderTests` — `isFinished`, never the equality, on the 0/0 measurement recorded in the plan; zero-HTTP asserted structurally |
+| `contentVersion` stable across a `modifiedTime`/`version`-only delta | met | `WorkspaceItemTests`, with the two holes closed: it moves on `thumbnailVersion` and on the stub bytes, so a constant does not pass |
+| A `.contents` write is refused, no Drive request, no conflict copy | met | `WorkspaceItemTests` — five assertions, including `error == nil`, which is what rules out `excludedFromSync` |
+| Keep Offline offered on a Workspace item and downloads nothing | **partial — the menu is SCR-0010's** | `OfflineSelectionTests` (the plan is zero downloads plus something to say) + `WorkspaceDocsCopy.keepOffline*`; predicate evaluation needs a registered domain |
+| A folder of 3 Docs and 2 PDFs downloads 2 and reports 3 skipped | met | `OfflineSelectionTests`, verbatim |
+| One byte over the ceiling leaves no file and returns the 10 MB message | met | `ExportTests`, plus a well-over case that proves the guard cancels mid-stream and a 500 that proves the mapper is not a constant |
+| A 1.4 MB `.docx` lands read-only, with zero uploads | met, **relocated by Q3** | `ExportTests` — the injected Downloads directory, `NSURLIsUserImmutableKey` set, zero Drive writes |
+| Export Copy absent when `canExport` is false | met | `ExportTests` — false for `vnd.google-apps.video`, with no special case written for it |
+| A stale `targetMimeType` presents as a Google Doc | met | `ShortcutResolutionTests`, seeding the store row directly |
+| A 404 target presents as `.glink`, no broken alias | met | `ShortcutResolutionTests` — no `symlinkTargetPath`, not `public.symlink`, the link family's Kind |
+| No string promises a local copy | met | `WorkspaceDocsCopyTests` — the lint bans the promise rather than the word, is driven with strings that must fail, and asserts the audited set names every shipped constant |
