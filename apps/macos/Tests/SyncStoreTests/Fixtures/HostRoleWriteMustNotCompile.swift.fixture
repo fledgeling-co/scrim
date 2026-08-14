@@ -36,6 +36,26 @@ func hostRoleMustNotWriteSyncState(host: HostStore) throws {
     try host.addPin(Pin(fileId: "a", domainId: "d", accountId: "acct"), members: [])
     try host.removePin(fileId: "a")
 
+    // the pin set's fill state (SCR-0019 R1/R3). The FileProviderUI extension holds a host-role
+    // handle: it may write the command table and read everything else, and it may not write the
+    // pin set. A view service that could would be a second writer in front of a table with one
+    // owner, and the two would disagree about what a pin has downloaded.
+    try host.applyPinRoot(
+        Pin(fileId: "a", domainId: "d", accountId: "acct"),
+        rootState: .pendingEnumeration,
+        rootByteSize: nil
+    )
+    _ = try host.clearPinRoot(domainId: "d", pinRootId: "a")
+    _ = try host.addPinMembers([PinMembership(pinRootId: "a", fileId: "b", domainId: "d")])
+    _ = try host.advancePinMembership(
+        domainId: "d",
+        pinRootId: "a",
+        fileId: "b",
+        to: .materialized,
+        origin: .reconciliation,
+        byteSize: nil
+    )
+
     // conflicts
     _ = try host.recordConflict(
         Conflict(

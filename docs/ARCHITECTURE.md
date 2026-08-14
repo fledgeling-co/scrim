@@ -96,3 +96,32 @@ Three things from that work are load-bearing outside the spike:
 The spike's code lives in the `PinSpike` SPM target, `#if SCRIM_PIN_SPIKE`-gated and depended on by
 nothing that ships; `apps/macos/scripts/check-release-excludes-spike.sh` asserts the built Release
 product carries neither its symbols nor the testing-mode entitlement.
+
+### What SCR-0019 shipped
+
+Both halves, because they answer different questions (D1). **Retention** is the content policy and
+nothing else — `ContentPolicyResolver` is one pure function over three cases (domain root → lazy,
+pin root → eager, everything else → `.inherited`), and a descendant is never written individually
+because the framework resolves inheritance nearest-ancestor-wins. **Fill** is ours, in
+`Sources/AppCore/Pins/`: non-terminal `pin_membership` rows *are* the queue, so resume is a query
+and there is no second representation to disagree with the first.
+
+Three boundary rules follow from the framework rather than from taste, and each is enforced by a
+type rather than by a call-site convention:
+
+- **`materialized` comes from the system's own materialized set.** `PinTransitionOrigin.fill` has no
+  legal edge into it, so a download whose completion reported success cannot write the state that
+  claims local bytes. Reconciliation is bidirectional: an item the system evicts while its pin
+  stands returns to the queue and writes **no error record**, because automatic eviction is a
+  non-fault.
+- **The working set is the only channel.** A pin commits its `pins` row, its membership row and the
+  `pinned` working-set reason in one transaction, then signals
+  `NSFileProviderWorkingSetContainerItemIdentifier` — the only identifier a replicated extension's
+  signal reaches; "other container identifiers are ignored".
+- **Nothing is requested that the system has not enumerated.** Discovery goes *through*
+  `requestDownloadForItem` on a folder, whose documented effect is one level of enumeration, and the
+  children come back through our own enumerator before they become members.
+
+The pre-flight's figures cross the process boundary through the extension's vended
+`NSFileProviderServicing` source (caller → extension, the direction this needs); an unreachable
+service falls back to a store-only **floor** marked `isExact == false`, which never softens a block.

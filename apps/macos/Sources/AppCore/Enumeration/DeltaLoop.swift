@@ -258,6 +258,18 @@ public actor DeltaLoop {
             } else {
                 try store.applyEnumerationDelta(delta)
                 applyConflictEffects(delta)
+                // SCR-0019 R15 — a Drive-side create or move landing under a pin root joins that
+                // root's membership here, in the same tick that applied it. A pinned folder that
+                // silently stopped covering its new contents is not the feature the marketing row
+                // sells, and nothing else in the system would notice: the item is new, so no
+                // membership row exists to reconcile against.
+                //
+                // It takes the store the loop already holds rather than a `PinEngine`: adoption is
+                // a read of `pin_membership` and a bounded insert, and routing it through the
+                // engine would put the delta loop behind the fill's actor for a write that does
+                // not need serialising with one.
+                _ = try? PinAdoption(domainId: domainId, store: store)
+                    .adopt(fileIds: delta.upserts.map(\.fileId))
             }
             result.changed += delta.upserts.count
             result.deleted += delta.deletions.count

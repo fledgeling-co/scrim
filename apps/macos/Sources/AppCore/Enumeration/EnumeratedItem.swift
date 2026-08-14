@@ -72,6 +72,15 @@
             return WorkspaceStub.bytes(forFileId: row.fileId, webViewLink: row.webViewLink)
         }
 
+        /// SCR-0019 R5 — whether this item is a pin **root**, resolved from the `pins` table
+        /// before the item is built.
+        ///
+        /// Root, not member: the eager content policy belongs to the root alone and every
+        /// descendant answers `.inherited`, which the framework resolves nearest-ancestor-wins.
+        /// Reading membership here would mark a 10,000-child folder's children eager one at a
+        /// time, which is the per-descendant policy R5 exists to forbid.
+        private let isPinRoot: Bool
+
         // Both parameters default, so every existing call site of either feature still compiles.
         // They arrived from two branches that merged here and are independent: the override is
         // about the bytes this item reports, the identifiers about what Finder draws on it.
@@ -81,7 +90,8 @@
             documentSizeOverride: Int64? = nil,
             decorations: [String] = [],
             canExport: Bool = false,
-            shortcutPresentation: ShortcutPresentation? = nil
+            shortcutPresentation: ShortcutPresentation? = nil,
+            isPinRoot: Bool = false
         ) {
             self.row = row
             self.domainIdentifier = domainIdentifier
@@ -89,6 +99,7 @@
             self.decorationIdentifiers = decorations
             self.canExport = canExport
             self.shortcutPresentation = shortcutPresentation
+            self.isPinRoot = isPinRoot
             super.init()
         }
 
@@ -251,13 +262,35 @@
             ItemUserInfo.build(actionState)
         }
 
+        /// SCR-0019 R5 — the retention half, and the only mechanism there is for it.
+        ///
+        /// `NSFileProviderItem.h` on the eager policy: *"Download this item eagerly … Prevent
+        /// eviction on low disk pressure and other triggers."* The old route,
+        /// `NSFileProviderItemCapabilitiesAllowsEvicting`, is
+        /// `API_DEPRECATED("use NSFileProviderContentPolicy instead", macos(11.0, 13.0))`, so this
+        /// property is what makes a pinned subtree non-evictable at all.
+        ///
+        /// The property is **read-only** on the protocol — there is no setter anywhere in the
+        /// framework — which is why pinning is a store write plus a working-set signal rather than
+        /// an API call, and why an item outside the working set has no channel by which its
+        /// changed policy reaches the system (R7).
+        ///
+        /// The resolution is nearest-ancestor-wins in the framework, so a descendant answers
+        /// `.inherited` and is never written individually.
+        public var contentPolicy: NSFileProviderContentPolicy {
+            ContentPolicyResolver.policy(
+                isDomainRoot: itemIdentifier == .rootContainer,
+                isPinRoot: isPinRoot
+            )
+        }
+
         /// Derived from the durable row (R7), so it survives an extension relaunch rather than
         /// depending on in-memory state.
         private var actionState: ItemActionState {
             ItemActionState(
-                // SCR-0019 writes the pin set; until it does, no item is a pin root and Keep
-                // Offline is offered everywhere — which is exactly what `!= YES` already means.
-                isPinRoot: false,
+                // SCR-0019 writes the pin set, and this is where SCR-0010's activation predicate
+                // reads it: a pin root does not offer Keep Offline again.
+                isPinRoot: isPinRoot,
                 isWorkspaceDoc: row.isWorkspaceDoc,
                 // The system is authoritative about materialization and can evict without telling
                 // us, so this cache drifts (SCR-0001 R5). A stale `true` shows Free Up Space on an

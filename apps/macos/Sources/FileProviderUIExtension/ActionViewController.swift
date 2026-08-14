@@ -62,9 +62,80 @@ public final class ActionViewController: FPUIActionExtensionViewController {
             identifier: actionIdentifier,
             entries: entries,
             capacity: services?.capacity ?? Self.unknownCapacity,
-            estimate: Self.estimate(for: entries)
+            estimate: Self.estimate(for: entries, services: services)
         )
         present(screen)
+        refinePreflight(
+            identifier: actionIdentifier,
+            entries: entries,
+            services: services,
+            coordinator: coordinator
+        )
+    }
+
+    /// SCR-0019 R26 — replaces the floor with the extension's exact figure when the vended service
+    /// answers.
+    ///
+    /// The screen goes up first with what the store can answer synchronously, because
+    /// `prepare(forAction:itemIdentifiers:)` cannot await and a sheet that appeared a second late
+    /// would read as the action having failed. Where the service is unreachable the floor is what
+    /// stays, which is the fallback R26 names — and it never softens a block, because a floor over
+    /// the threshold blocks already.
+    private func refinePreflight(
+        identifier: String,
+        entries: [SelectionEntry],
+        services: UIActionServices?,
+        coordinator: UIActionCoordinator
+    ) {
+        guard ActionIdentifier(rawValue: identifier) == .keepOffline,
+            let services,
+            let domain = extensionContext.domainIdentifier
+        else { return }
+        let pinnable = KeepOfflineSelection.split(entries).pinnable
+        guard !pinnable.isEmpty else { return }
+        let capacity = services.capacity
+        Task { [weak self] in
+            let client = PinPreflightClient(
+                transport: FileProviderPinPreflightTransport(
+                    // `NSFileProviderManager(for:)` resolves by identifier, and the extension
+                    // context hands this process an identifier rather than a domain — so the
+                    // domain value is reconstructed around it. The display name is cosmetic here
+                    // and is never shown.
+                    domain: NSFileProviderDomain(
+                        identifier: domain,
+                        displayName: services.domainId
+                    ),
+                    domainIdentifier: services.domainId
+                ),
+                fallback: StorePinnableSize(domainId: services.domainId, store: services.store)
+            )
+            var bytes: Int64 = 0
+            var items = 0
+            var isExact = true
+            for entry in pinnable {
+                guard let parsed = DriveItemIdentifier(rawValue: entry.identifier.rawValue),
+                    let result = try? await client.pinnableSize(root: parsed.fileId)
+                else {
+                    isExact = false
+                    continue
+                }
+                bytes += result.byteCount
+                items += result.itemCount
+                if !result.isExact { isExact = false }
+            }
+            let refined = PinnableEstimate(byteCount: bytes, itemCount: items, isExact: isExact)
+            await MainActor.run {
+                guard let self, !coordinator.isFinished else { return }
+                self.present(
+                    coordinator.prepare(
+                        identifier: identifier,
+                        entries: entries,
+                        capacity: capacity,
+                        estimate: refined
+                    )
+                )
+            }
+        }
     }
 
     private func openInDrive(
@@ -174,18 +245,45 @@ public final class ActionViewController: FPUIActionExtensionViewController {
         )
     }
 
-    /// A3's figures need a recursive subtree total the pin engine owns (A4), which does not exist
-    /// yet. Until it does, the estimate is the sum of the known per-item sizes — exact for a
-    /// selection of files, and a **floor** the moment a folder is in it, which is what `isExact`
-    /// carries into the sheet so the copy cannot claim a total it does not have.
-    static func estimate(for entries: [SelectionEntry]) -> PinnableEstimate {
+    /// SCR-0019 R23/R26 — what Keep Offline would actually download.
+    ///
+    /// Recursive over the pin engine's own store-backed reader rather than a sum of the selected
+    /// items' own sizes: a folder's `remoteSize` is nil, so the old figure counted a 41.8 GB folder
+    /// as zero bytes and one item. `isExact` is false for anything a folder contributed, because
+    /// nothing in the store distinguishes "this folder is empty" from "nobody has listed it" —
+    /// which is the floor D5 permits and the modal presents as at-least.
+    ///
+    /// The exact figure comes from the extension's vended service (R26), which is asynchronous and
+    /// therefore arrives after this screen is already up; `refinePreflight` replaces the figures
+    /// when it does.
+    static func estimate(for entries: [SelectionEntry], services: UIActionServices?)
+        -> PinnableEstimate
+    {
         let pinnable = KeepOfflineSelection.split(entries).pinnable
-        let known = pinnable.compactMap(\.byteCount)
-        return PinnableEstimate(
-            byteCount: known.reduce(0, +),
-            itemCount: pinnable.count,
-            isExact: known.count == pinnable.count
-        )
+        guard let services else {
+            let known = pinnable.compactMap(\.byteCount)
+            return PinnableEstimate(
+                byteCount: known.reduce(0, +),
+                itemCount: pinnable.count,
+                isExact: known.count == pinnable.count
+            )
+        }
+        let reader = StorePinnableSize(domainId: services.domainId, store: services.store)
+        var bytes: Int64 = 0
+        var items = 0
+        var isExact = true
+        for entry in pinnable {
+            guard let parsed = DriveItemIdentifier(rawValue: entry.identifier.rawValue),
+                let result = try? reader.estimate(root: parsed.fileId)
+            else {
+                isExact = false
+                continue
+            }
+            bytes += result.byteCount
+            items += result.itemCount
+            if !result.isExact { isExact = false }
+        }
+        return PinnableEstimate(byteCount: bytes, itemCount: items, isExact: isExact)
     }
 
     /// With no volume reading, a pin cannot be shown to fit. Reporting zero free space blocks,
@@ -203,7 +301,13 @@ struct UIActionServices {
     let store: HostStore
 
     func entries(for identifiers: [NSFileProviderItemIdentifier]) -> [SelectionEntry] {
-        identifiers.compactMap { identifier in
+        // SCR-0019 — one read for the whole selection, so a 3,000-item right-click does not issue
+        // 3,000 statements while Finder waits for a sheet.
+        let fileIds = identifiers.compactMap {
+            DriveItemIdentifier(rawValue: $0.rawValue)?.fileId
+        }
+        let covered = (try? store.pinMembers(domainId: domainId, fileIds: fileIds)) ?? []
+        return identifiers.compactMap { identifier in
             guard let parsed = DriveItemIdentifier(rawValue: identifier.rawValue),
                 let row = try? store.item(domainId: domainId, fileId: parsed.fileId)
             else { return nil }
@@ -211,10 +315,11 @@ struct UIActionServices {
                 identifier: identifier,
                 filename: row.name,
                 isWorkspaceDoc: row.isWorkspaceDoc,
-                // The pin set is SCR-0019's; until it writes one, nothing reads as covered and
-                // Keep Offline is offered on everything — which is the `!= YES` reading the
-                // predicate already takes.
-                isPinned: false,
+                // SCR-0019 R9 — membership, not root: an item inside a pinned folder is covered
+                // and there is nothing to schedule for it. `pin_membership` already carries both,
+                // so this is one indexed lookup rather than an ancestor walk a Drive item could
+                // not support.
+                isPinned: covered.contains(parsed.fileId),
                 byteCount: row.remoteSize
             )
         }

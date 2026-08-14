@@ -368,8 +368,35 @@ installed; whether a Terminal write reaches `modifyItem` once `AllowsWriting` is
 `NSSavePanel` presents from a FileProviderUI extension; and predicate evaluation against `userInfo`,
 which needs a registered domain.
 
+## The pin engine (SCR-0019)
+
+`Tests/AppCoreTests/Pins/` covers the pin set, the fill and the reconciliation. Three shapes in it
+are worth copying rather than reinventing:
+
+- **The doubles record; they do not stub.** What this feature has to be right about is which call it
+  made and in what order — the working-set signal's *argument*, folder-before-child request order,
+  and that no request goes out for an identifier the system has never enumerated. `RecordingRequester`
+  **fails the test** on an unknown identifier rather than throwing something the engine could catch,
+  because a swallowed error looks exactly like progress from outside.
+- **The negative is the criterion.** `materialized` is asserted by driving a fill to completion with
+  every request reporting success against an *empty* system materialized set, and requiring that no
+  row moved. Written the obvious way round it would pass against an engine that trusted its own
+  downloads, which is the defect the rule exists to prevent.
+- **Every "unchanged" assertion carries a positive control in the same test.** The blocked branch's
+  zero rows are asserted against the confirmed branch's non-zero count, in one test, over one
+  fixture. `review-SCR-0010.md` finding 8 found four criteria comparing an empty pin set with
+  itself, all of which would have gone green the day the fixture was written.
+
+Expected totals for the pre-flight come from `PinFixtures.Manifest`, whose byte and item totals are
+**written out by hand** (A2). A test that summed the fixture with the code under test would assert
+only that the code agrees with itself.
+
+**Device-gated and skipped, not dropped** (`PinDeviceLaneTests`): AC10 (the pin and its progress
+survive a reboot), AC18 (the eager policy makes the subtree non-evictable — the only external
+evidence that the system read `contentPolicy` at all), and A7 (whether `waitForStabilization` needs
+the testing-mode entitlement). Each names what it needs and what the SPM lane covers in its place.
+
 ## Rules of the harness
-- The pre-push gate runs `lint + typecheck + build`; unit suites run via `pnpm test`; e2e/device suites run on demand and before release — a default `test` must never require Docker (BP §15).
 - Run flows **twice** — the second run catches isolation and leftover-state bugs (acceptance-e2e discipline).
 - For known-good fixtures, assert value-shaped strings (a digit, a `$`, a date) and explicitly NOT the placeholder (`—`, `N/A`).
 - Never remove or weaken a test to make a change pass; if a test is wrong, say so and fix the test deliberately.

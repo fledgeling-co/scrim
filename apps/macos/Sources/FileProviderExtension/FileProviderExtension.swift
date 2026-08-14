@@ -53,6 +53,7 @@ public final class FileProviderExtension: NSObject, NSFileProviderReplicatedExte
         self.localChanges = nil
         self.actionHandlers = FileProviderExtension.unavailableHandlers
         self.thumbnails = nil
+        self.pinPreflightSource = nil
         super.init()
         Self.sweepStagingDirectory(for: domain)
     }
@@ -85,6 +86,18 @@ public final class FileProviderExtension: NSObject, NSFileProviderReplicatedExte
             actionHandlers
             ?? services.map(FileProviderExtension.handlers(for:))
             ?? FileProviderExtension.unavailableHandlers
+        // SCR-0019 R26 — vended only where an account is resolved, because the bounded listing it
+        // performs needs the Drive client that comes with one. With no services the FPUI side's
+        // own fallback applies and returns a store-only floor.
+        self.pinPreflightSource = services.map { resolved in
+            PinPreflightServiceSource(
+                sizing: PinnableSize(
+                    domainId: resolved.domainId,
+                    store: resolved.store,
+                    client: resolved.client
+                )
+            )
+        }
         super.init()
         if let stagingDirectory {
             guard let directory = try? stagingDirectory() else { return }
@@ -105,6 +118,28 @@ public final class FileProviderExtension: NSObject, NSFileProviderReplicatedExte
             let directory = try? manager.temporaryDirectoryURL()
         else { return }
         StagingSweeper.sweep(directory: directory)
+    }
+
+    /// SCR-0019 R26 — the pre-flight service the FileProviderUI extension asks for its figures.
+    ///
+    /// Vended here because the listing that turns a floor into a total needs the Drive client, and
+    /// that lives in this process. A view service that made its own Drive call would duplicate the
+    /// quota accounting and the backoff SCR-0005 owns.
+    ///
+    /// Held as a stored property rather than built per call: the source owns the XPC listener, and
+    /// a listener that goes out of scope takes its endpoint with it — the failure being a
+    /// connection that simply never arrives.
+    private let pinPreflightSource: PinPreflightServiceSource?
+
+    public func supportedServiceSources(
+        for itemIdentifier: NSFileProviderItemIdentifier,
+        completionHandler: @escaping ([NSFileProviderServiceSource]?, Error?) -> Void
+    ) -> Progress {
+        completionHandler(pinPreflightSource.map { [$0] } ?? [], nil)
+        let progress = Progress(parent: nil, userInfo: nil)
+        progress.totalUnitCount = 1
+        progress.completedUnitCount = 1
+        return progress
     }
 
     /// Called "just before terminating your extension process" — which is also why the host's

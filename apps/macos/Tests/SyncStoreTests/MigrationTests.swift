@@ -356,14 +356,20 @@ enum MigrationFixtures {
         )
         try Pin(fileId: "fixture-item", domainId: TestData.domain, accountId: TestData.account)
             .insert(db)
-        try PinMembership(
-            pinRootId: "fixture-item",
-            fileId: "fixture-item",
-            domainId: TestData.domain
-        ).insert(db)
-        // Raw SQL for the same reason as `transfers` above: a `Conflict` value carries whatever
-        // columns the model has today, and SCR-0017's v6 added eleven of them to a table this
-        // fixture is deliberately holding at v1.
+        // **Raw SQL, for the same reason as `transfers` above.** `PinMembership` grew `state`,
+        // `byte_size` and `state_changed_at` in SCR-0019's migration; inserting the model value
+        // here would carry those columns into a database deliberately held at v1.
+        try db.execute(
+            sql: """
+                INSERT INTO pin_membership (pin_root_id, file_id, domain_id)
+                VALUES (?, ?, ?)
+                """,
+            arguments: ["fixture-item", "fixture-item", TestData.domain]
+        )
+        // Same reason again: SCR-0017's migration added eleven columns to `conflicts`. Two
+        // branches each fixed one of these two inserts and left the other as a model value, so
+        // the merge keeps the raw form of both. A fixture written against a moving model stops
+        // being a fixture — this is the third table it has happened to.
         try db.execute(
             sql: """
                 INSERT INTO conflicts
