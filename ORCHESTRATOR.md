@@ -1,12 +1,22 @@
 # ORCHESTRATOR — Scrim remaining-work plan & ledger
 
-**Status:** Wave 4 building — 6 of 19 merged, 7 running, 6 ready
-**Updated:** 2026-08-15 05:00 — SCR-0005 merged (375 tests green on main). Wave 4 dispatched as
-**five** items, not the seven the wave plan below names: SCR-0011 and SCR-0012 consume three seams
-SCR-0006 declares, so they move to wave 5. SCR-0014 and SCR-0018 are re-runs — their wave-3 agents
-died on API errors (a 502 gateway timeout and a mid-response server error) having written 1,223
-lines and nothing respectively; the partial is preserved on branch `scr-0014`, unverified, and must
-not be merged on the strength of that commit.
+**Status:** **Fleet complete — 20 of 20 merged.** Ledger and orchestrator drained; one clean
+worktree; 1,312 XCTest tests, 68 skipped, 0 failures on `main`; web gate exit 0 with the turbo
+cache defeated; visual gate exit 0 over 40 mocks.
+**Updated:** 2026-08-15 09:45 — SCR-0020 merged, which is the one that made the other nineteen
+reachable: before it, every long-lived coordinator was constructed at zero sites in `Sources/`,
+nothing called `FileProviderDomainManager.add`, and the only `AccountRecordStore` conformance was
+an in-memory dictionary the extension process could never see. There is now a composition root in
+each process, an `accounts` table at schema v9, and a reachability test that fails when a
+coordinator has no call site.
+
+**Drained is not the same as finished, and the distinction is the point of the table below.**
+Every merged row is *unit-level* evidence. The device lane is entirely unrun: SCR-0020's own AC7
+and AC8, plus roughly 60 skips across the fleet, all wait on one signed, entitled,
+domain-registered build, and no row here should be read as "works on a Mac" until they do. Nine
+deferred children remain open and three more are parked with reasons; the sharpest open one is a
+`forcingRefresh` flag that is accepted and silently ignored, so a thumbnail 401 retries into the
+same 401 until the token expires on its own.
 
 ## How to resume
 You are the fleet orchestrator (ship-fleet skill). Read this file top to bottom, reconcile
