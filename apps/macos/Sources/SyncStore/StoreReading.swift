@@ -50,6 +50,8 @@ public protocol StoreReading: StoreBacked {
     func pageCursor(domainId: String, cursorKey: String) throws -> PageCursorRecord?
     func changeLogAnchors(domainId: String) throws -> [SyncAnchor]
     func itemAttributes(domainId: String, fileId: String) throws -> [String: Data]
+    func counter(domainId: String, key: CounterKey) throws -> Int64
+    func counterPage(domainId: String, after: String?, limit: Int) throws -> [CounterRecord]
 }
 
 extension StoreReading {
@@ -477,6 +479,37 @@ extension StoreReading {
                     """,
                 arguments: [domainId]
             )
+        }
+    }
+
+    /// One counter's value, or 0 when it has never been incremented — an absent row and a zero
+    /// are the same fact and callers should not have to distinguish them.
+    public func counter(domainId: String, key: CounterKey) throws -> Int64 {
+        try store.read { db in
+            try Int64.fetchOne(
+                db,
+                sql: "SELECT value FROM counters WHERE domain_id = ? AND key = ?",
+                arguments: [domainId, key.rawValue]
+            ) ?? 0
+        }
+    }
+
+    /// Every counter for a domain, bounded and ordered by key like every other read here (R19).
+    public func counterPage(
+        domainId: String,
+        after: String? = nil,
+        limit: Int = StoreTuning.defaultPageSize
+    ) throws -> [CounterRecord] {
+        let limit = try Paging.validate(limit)
+        return try store.read { db in
+            var sql = "SELECT * FROM counters WHERE domain_id = ?"
+            var arguments: [DatabaseValueConvertible?] = [domainId]
+            if let after {
+                sql += " AND key > ?"
+                arguments.append(after)
+            }
+            sql += " ORDER BY key LIMIT \(limit)"
+            return try CounterRecord.fetchAll(db, sql: sql, arguments: StatementArguments(arguments))
         }
     }
 }

@@ -148,6 +148,7 @@ public enum StoreLayout {
         "items", "sync_anchors", "transfers", "pin_membership", "pins", "conflicts", "errors",
         "working_set_membership", "change_journal", "page_cursors", "sync_status",
         "sync_settings", "commands", "item_attributes",
+        "sync_settings", "counters", "commands",
     ]
 
     /// The tables whose inserts and updates the tombstone rejects (R4a).
@@ -164,6 +165,14 @@ public enum StoreLayout {
     /// own frozen list — this constant is what the head schema guarantees, not what any one
     /// migration iterates.
     public static let tombstoneGuardedTables = [
+        "items", "sync_anchors", "transfers", "pins", "pin_membership", "conflicts", "errors",
+        "working_set_membership", "change_journal", "page_cursors", "sync_status", "counters",
+    ]
+
+    /// The subset that existed at schema v1, which is the list the v1 migration's trigger loop
+    /// runs over. It is frozen: a table added later carries its own triggers in the migration that
+    /// creates it, because the v1 loop has already run on every database that reaches that point.
+    static let tombstoneGuardedTablesV1 = [
         "items", "sync_anchors", "transfers", "pins", "pin_membership", "conflicts", "errors",
         "working_set_membership", "change_journal", "page_cursors", "sync_status",
         "item_attributes",

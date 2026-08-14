@@ -82,6 +82,9 @@ final class DomainPurgeTests: StoreTestCase {
             fileId: "\(domainId)-f0",
             attributes: [ItemAttribute.tagDataKey: Data([0x01])]
         )
+        // SCR-0013's counters table. A counter that outlived its domain would report search
+        // activity for an account the user removed.
+        try store.incrementCounter(domainId: domainId, key: .searchQueries, by: 2)
     }
 
     /// Every domain-scoped table, counted straight out of SQLite rather than through the paged

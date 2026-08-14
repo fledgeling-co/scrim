@@ -103,6 +103,7 @@ public protocol ExtensionStoring: StoreReading {
     /// legal attribute; a *removed* attribute is one absent from `attributes` for a key that was
     /// written before, which this replaces wholesale rather than merging.
     func setItemAttributes(domainId: String, fileId: String, attributes: [String: Data]) throws
+    func incrementCounter(domainId: String, key: CounterKey, by amount: Int64) throws
 }
 
 /// One committed delta batch, in the shape the store can apply in a single transaction.
@@ -1015,6 +1016,26 @@ public final class ExtensionStore: ExtensionStoring {
                     updatedAt: now
                 ).upsert(db)
             }
+        }
+    }
+
+    /// SCR-0013 R21/R25 — add to a counter, atomically.
+    ///
+    /// The addition happens inside SQLite rather than in Swift: the host and the extension are
+    /// separate processes and a read-modify-write here would lose one side's increment whenever
+    /// they interleaved. There is no setter, so a counter cannot be quietly reset by a call site.
+    public func incrementCounter(domainId: String, key: CounterKey, by amount: Int64 = 1) throws {
+        let now = store.clock.now()
+        try store.writeSyncState("incrementCounter") { db in
+            try db.execute(
+                sql: """
+                    INSERT INTO counters (domain_id, key, value, updated_at)
+                    VALUES (?, ?, ?, ?)
+                    ON CONFLICT(domain_id, key)
+                    DO UPDATE SET value = value + excluded.value, updated_at = excluded.updated_at
+                    """,
+                arguments: [domainId, key.rawValue, amount, now]
+            )
         }
     }
 }

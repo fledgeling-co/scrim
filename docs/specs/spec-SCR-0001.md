@@ -318,6 +318,17 @@ interval), `sync_status` (the anchor generation, the first-sync counts, the page
 `change_journal` (what `enumerateChanges` answers "since anchor G" from — `items` cannot, because a
 permanently deleted file leaves no row) and `page_cursors` (clause 8's spill for a page that would
 exceed 500 bytes).
+
+**Shipped 2026-08-15 with SCR-0013 — schema v2, `counters`.** One row per `(domain_id, key)` with a
+signed integer `value` and an `updated_at`, domain-scoped and tombstone-guarded like every other
+sync-state table, written only through `ExtensionStoring.incrementCounter(domainId:key:by:)`. It
+exists because `errors` answers *what state a domain is in* and nothing answered *how many times
+something happened*: SCR-0013 R21 needs a query count and a quota-units total, and R25 needs a
+distinct truncation count, none of which is a condition to surface. **`key` is a closed vocabulary
+declared in code (`CounterKey`), never caller text** — that is what makes SCR-0013 R21's "the query
+string is never logged" a property of the schema rather than a promise about call sites, and it is
+why there is no `setCounter`. This is the schema's **first forward migration**, so it is also the
+first real exercise of the v1→v2 path `MigrationTests` was written for.
 | `domain_tombstones` | clause 4a | `purgeDomain` races a dying extension writer and the rows come back |
 | `export_formats`, account-scoped | SCR-0011 clause 16 | the `about.get` format set has nowhere to live |
 | A shortcut-resolution cache keyed `(domain_id, shortcutFileId)` | SCR-0011 clause 22 | every shortcut resolution repeats a `files.get` |

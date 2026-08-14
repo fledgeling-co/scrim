@@ -3,7 +3,7 @@ import GRDB
 
 public enum SchemaVersion {
     /// The version the head schema produces. Recorded in `PRAGMA user_version` by each migration.
-    public static let head: Int = 3
+    public static let head: Int = 4
 
     /// Versions that have shipped in a released build. A fixture database must exist for each
     /// (AC2). Empty at SCR-0001's completion — nothing has shipped — which is why the
@@ -30,6 +30,7 @@ public enum Migrations {
         registerV1(&migrator)
         registerV2(&migrator)
         registerV3(&migrator)
+        registerV4(&migrator)
         return migrator
     }
 
@@ -218,6 +219,46 @@ public enum Migrations {
             t.primaryKey(["domain_id", "file_id", "attribute_key"])
         }
         try createTombstoneTriggers(db, tables: ["item_attributes"])
+    }
+
+    /// v4 — SCR-0013's counters.
+    ///
+    /// `errors` answers "what condition is this domain in"; nothing before this answers "how many
+    /// times did this happen". SCR-0013 needs both a query count and a quota-units total, and a
+    /// feature that opened its own store beside this one would put two files behind one App Group
+    /// lock. One row per `(domain_id, key)`, and the key is a **closed vocabulary from the code**,
+    /// never caller text — which is what makes "the user's query string never reaches diagnostics"
+    /// a property of the schema rather than a promise about call sites.
+    ///
+    /// It is v4 rather than the v2 the branch wrote: SCR-0009 took v2 and SCR-0007 took v3 while
+    /// this was in flight. Three items each authored "the next migration" against the same number,
+    /// which is a corrupt sequence rather than a merge nuisance, and the number is decided by
+    /// landing order.
+    private static func registerV4(_ migrator: inout DatabaseMigrator) {
+        migrator.registerMigration(SchemaVersion.migrationIdentifier(4)) { db in
+            try createCounters(db)
+            // The v1 trigger loop has already run for an existing database, so the new table gets
+            // its own guard here. Without it a counter increment arriving after `purgeDomain`
+            // would recreate a row for a domain that no longer exists.
+            try createTombstoneTriggers(db, tables: ["counters"])
+            try setSchemaVersion(db, 4)
+        }
+    }
+
+    /// SCR-0013 R21 and R25 — how often something happened, as opposed to what state it left.
+    ///
+    /// `value` is a signed integer and every write is an increment, so two processes counting the
+    /// same event cannot lose one to a read-modify-write: the `ON CONFLICT` clause adds inside
+    /// SQLite rather than in Swift.
+    private static func createCounters(_ db: Database) throws {
+        try db.create(table: "counters") { t in
+            t.column("domain_id", .text).notNull()
+            // A key from a code-declared vocabulary, never text from a user or a remote service.
+            t.column("key", .text).notNull()
+            t.column("value", .integer).notNull().defaults(to: 0)
+            t.column("updated_at", .text).notNull()
+            t.primaryKey(["domain_id", "key"])
+        }
     }
 
     // MARK: - V1 tables
