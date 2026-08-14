@@ -1,6 +1,6 @@
 # spec-SCR-0005 — Listing Drive and tracking changes
 
-**Status:** Triaged — ready to plan
+**Status:** In Review — built 2026-08-15 (see Progress)
 **Surface:** macos · **Pipeline:** native / logic-only · **Priority:** P0
 **Brief:** `docs/features-to-triage/consumed/SCR-enumeration-and-sync-anchor.md`
 **Depends on:** SCR-0001 (shared store), SCR-0002 (OAuth/token), SCR-0004 (domain lifecycle)
@@ -470,3 +470,69 @@ measurement.
   content changes could go undetected rather than over-detected — the worse direction. AC18
   tests the rename case for blob files; a content-change case belongs to SCR-0006's fetch path,
   and the Workspace-native case is SCR-0011's (its own acceptance criteria assert it).
+
+## Progress — built 2026-08-15
+
+**Status:** In Review · branch `feat/SCR-0005-enumeration` · gate green
+(`pnpm install --frozen-lockfile` + `turbo run typecheck build --force`; `swift build` +
+`swift test` → **Executed 373 tests, with 16 tests skipped and 0 failures**, against a `main`
+baseline of 298 / 15 / 0 — no existing test was removed or weakened).
+
+### Where it lives
+
+| Layer            | Files                                                                                                                                                                           |
+| ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Drive boundary   | `apps/macos/Sources/AppCore/Drive/` — `DriveFile`, `DriveListing`, `DriveClient`, `DriveError`, `DriveBackoff`                                                                  |
+| Pure enumeration | `apps/macos/Sources/AppCore/Enumeration/` — `DriveItemIdentifier`, `NameDisambiguator`, `ItemMapping`, `ChangeApplication`, `EnumerationAnchor`, `DeltaLoop`                    |
+| Enumerators      | `apps/macos/Sources/AppCore/Enumeration/Enumerators/` — `DriveEnumerator`, `RootEnumerator`, `FolderEnumerator`, `TrashEnumerator`, `WorkingSetEnumerator`, `EnumeratorFactory` |
+| Schema           | `apps/macos/Sources/SyncStore/Migrations.swift`, `EnumerationModels.swift`, and the read/write members on `StoreReading` / `ExtensionStoring`                                   |
+| Extension        | `apps/macos/Sources/FileProviderExtension/FileProviderExtension.swift` — `enumerator(for:request:)` only                                                                        |
+
+The enumerators live in `AppCore` rather than in `Sources/FileProviderExtension/Enumerators/` as
+the plan sketched, so `swift test` drives the real `NSFileProviderEnumerator` implementations
+against a recording Drive client and a temp store. The Xcode extension target already links
+`AppCore`, so nothing moved outside the signed build.
+
+### Acceptance criteria
+
+| AC                               | State       | Where                                                                                                                                                                                                                                                      |
+| -------------------------------- | ----------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| AC1 root layout                  | met         | `EnumeratorTests.testRootYieldsMyDriveBothSharedDrivesAndTrashAndNoBlobFile`                                                                                                                                                                               |
+| AC2 paging + page size           | met         | `EnumeratorTests` — 5,000 children, plus the no-suggestion and over-maximum cases                                                                                                                                                                          |
+| AC3 rename/move field stability  | met         | `EnumeratorTests` (two tests, on the emitted item)                                                                                                                                                                                                         |
+| AC4 change reflected + signalled | **partial** | the repeatable half runs 20×: `DeltaLoopTests.testEveryRunPicksUpAChangeWithinTheTickItAppearsIn`. The wall-clock bound is not asserted — the loop's sleep is injected so no elapsed time exists to exceed — and the live-Drive soak stays a release check |
+| AC5 rejected token → `-1002`     | met         | `EnumeratorTests` + `DeltaLoopTests`                                                                                                                                                                                                                       |
+| AC6 memory curve                 | **partial** | measured, bound not met, numbers and reason in `MemoryCurveTests` and `docs/TESTING.md`                                                                                                                                                                    |
+| AC7 one signal, working set only | met         | `DeltaLoopTests` — positive, plus a structural negative over `SyncSignalling`'s surface                                                                                                                                                                    |
+| AC8 working-set delivery         | met         | `EnumeratorTests`                                                                                                                                                                                                                                          |
+| AC9 case disambiguation          | met         | `EnumeratorTests` (second machine) + `EnumerationValueTests`                                                                                                                                                                                               |
+| AC10 backoff                     | met         | `DeltaLoopTests.testRateLimitingBacksOffOnGooglesFormulaAndReportsNoFault`                                                                                                                                                                                 |
+| AC11 kill and resume             | met         | `DeltaLoopTests`                                                                                                                                                                                                                                           |
+| AC12 trash vs delete             | met         | `DeltaLoopTests` (rows) + `EnumeratorTests` (observer callbacks)                                                                                                                                                                                           |
+| AC13 ≤ 500 bytes                 | met         | `EnumerationValueTests` + `EnumeratorTests` on the bytes handed to the observer                                                                                                                                                                            |
+| AC14 discriminator table         | met         | `DeltaLoopTests.testOnlyABodyNamingThePageTokenDiscardsIt` (9 cases)                                                                                                                                                                                       |
+| AC15 offline                     | met         | `DeltaLoopTests`                                                                                                                                                                                                                                           |
+| AC16 interval                    | met         | `DeltaLoopTests`                                                                                                                                                                                                                                           |
+| AC17 canonical parent            | met         | `EnumeratorTests` (3 fresh stores)                                                                                                                                                                                                                         |
+| AC18 rename version split        | met         | `EnumeratorTests`                                                                                                                                                                                                                                          |
+
+### Decisions taken during the build
+
+- **Google's backoff formula, not SCR-0002's.** Clause 23 pins `min(2^n + random_ms, 64)`; the
+  OAuth path uses full jitter, where a delay may legally go _down_. Reusing `Backoff` would have
+  failed AC10 on its first sample, so `DriveBackoff` is separate and says why.
+- **`enumerateChanges` needs stored history.** The anchor is a generation key, so "what changed
+  since G" cannot be answered from `items` — a permanently deleted file leaves no row. Hence
+  `change_journal`, and the uniform expiry rule `anchor.generation < oldestRetainedGeneration`,
+  which covers a pruned journal and clause 17's discarded token with one comparison.
+- **An enumeration-sourced batch does not journal and does not advance the generation.** Those rows
+  are being handed to the system by the very call that writes them, so nothing is behind on them.
+  Journaling a first sync would double its write volume and hand the system a fresh anchor per
+  page; measured, it also halved what a 100,000-item enumeration holds.
+- **Root children are rows.** My Drive and each shared drive are `items` rows under a root
+  sentinel, so a shared drive appearing or disappearing travels the same path as a file. Trash is
+  appended by the enumerator because it always exists and never changes.
+- **The poll interval is written by the extension role.** `HostStoring` declares `enqueue` and
+  `purgeDomain` and nothing else, and AC9 of SCR-0001 holds it there. The half this feature owns —
+  that the loop **re-reads** the row every tick — is what clause 22 requires; the host-facing write
+  path belongs to the settings surface.

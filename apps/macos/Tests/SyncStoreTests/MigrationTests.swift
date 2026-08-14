@@ -30,10 +30,13 @@ final class MigrationTests: StoreTestCase {
         XCTAssertEqual(
             tables,
             [
-                "commands", "conflicts", "domain_tombstones", "errors", "items", "pin_membership",
-                "pins", "sync_anchors", "transfers",
+                "change_journal", "commands", "conflicts", "domain_tombstones", "errors", "items",
+                "page_cursors", "pin_membership", "pins", "sync_anchors", "sync_settings",
+                "sync_status", "transfers", "working_set_membership",
             ],
-            "the head schema must carry every table the requirements name (R5–R13, R4a)"
+            """
+            the head schema must carry every table the requirements name (R5–R13, R4a) plus the             five SCR-0005 added: working-set membership with its reason column (clause 20), the             poll interval (clause 22), the per-domain enumeration scalars (clauses 9/18/26), the             change journal `enumerateChanges` answers from (clauses 15/16) and the spill for an             oversized page (clause 8)
+            """
         )
     }
 
@@ -188,6 +191,26 @@ enum MigrationFixtures {
     private static func seedV1(_ db: Database) throws {
         try TestData.item(fileId: "fixture-item").insert(db)
         try TestData.workspaceDoc(fileId: "fixture-doc").insert(db)
+        try WorkingSetMembership(
+            domainId: TestData.domain,
+            fileId: "fixture-item",
+            reason: .materialized
+        ).insert(db)
+        try SyncSettings(domainId: TestData.domain).insert(db)
+        try SyncStatus(domainId: TestData.domain).insert(db)
+        var journalEntry = ChangeJournalEntry(
+            domainId: TestData.domain,
+            generation: 1,
+            fileId: "fixture-item",
+            parentId: "root",
+            kind: .update
+        )
+        try journalEntry.insert(db)
+        try PageCursorRecord(
+            domainId: TestData.domain,
+            cursorKey: "fixture-cursor",
+            driveCursor: "drive-cursor-1"
+        ).insert(db)
         try SyncAnchor(domainId: TestData.domain, scope: "root", anchorCursor: "cursor-1")
             .insert(db)
         var transfer = TestData.transfer(fileId: "fixture-item")

@@ -146,7 +146,8 @@ public enum StoreLayout {
     /// `WHERE domain_id = ?` on each of them and nothing else.
     public static let domainScopedTables = [
         "items", "sync_anchors", "transfers", "pin_membership", "pins", "conflicts", "errors",
-        "commands",
+        "working_set_membership", "change_journal", "page_cursors", "sync_status",
+        "sync_settings", "commands",
     ]
 
     /// The tables whose inserts and updates the tombstone rejects (R4a).
@@ -155,8 +156,13 @@ public enum StoreLayout {
     /// the command queue is the host's record of intent (R13), the host is the process running the
     /// purge, and rejecting an enqueue would turn a teardown race into a thrown error on a path
     /// that has nothing to resurrect. `commands` is still purged.
+    ///
+    /// `sync_settings` is exempt for the same reason — it holds user intent (the poll interval),
+    /// not sync state. Everything SCR-0005 writes is guarded, because every one of those rows is
+    /// a corpse if it lands after a purge.
     public static let tombstoneGuardedTables = [
         "items", "sync_anchors", "transfers", "pins", "pin_membership", "conflicts", "errors",
+        "working_set_membership", "change_journal", "page_cursors", "sync_status",
     ]
 
     /// The text the tombstone triggers raise. `SyncStore.performWrite` matches on it to translate

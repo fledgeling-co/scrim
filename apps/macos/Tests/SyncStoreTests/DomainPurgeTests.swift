@@ -39,6 +39,34 @@ final class DomainPurgeTests: StoreTestCase {
             message: "slow down"
         )
         _ = try fixture.hostStore.enqueue(Command(domainId: domainId, name: .pinRoot))
+        // SCR-0005's tables. Every table in `domainScopedTables` must carry a row, or the purge
+        // assertion below proves nothing about the ones that do not.
+        try store.addWorkingSetReason(
+            domainId: domainId,
+            fileId: "\(domainId)-f0",
+            reason: .materialized
+        )
+        try store.setPollInterval(domainId: domainId, seconds: 15)
+        try store.recordEnumerationProgress(
+            domainId: domainId,
+            addingRecords: 3,
+            addingContainersKnown: 1,
+            addingContainersEnumerated: 1,
+            lastPageSize: 200
+        )
+        try store.applyEnumerationDelta(
+            EnumerationDelta(
+                domainId: domainId,
+                upserts: [TestData.item(fileId: "\(domainId)-f0", domainId: domainId)]
+            )
+        )
+        try store.upsertPageCursor(
+            PageCursorRecord(
+                domainId: domainId,
+                cursorKey: "cursor-\(domainId)",
+                driveCursor: "drive-\(domainId)"
+            )
+        )
     }
 
     /// Every domain-scoped table, counted straight out of SQLite rather than through the paged

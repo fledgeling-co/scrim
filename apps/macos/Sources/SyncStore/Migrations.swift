@@ -50,6 +50,13 @@ public enum Migrations {
             try createConflicts(db)
             try createErrors(db)
             try createCommands(db)
+            try createWorkingSetMembership(db)
+            try createSyncSettings(db)
+            try createSyncStatus(db)
+            try createChangeJournal(db)
+            try createPageCursors(db)
+            // Last: its triggers are created over `StoreLayout.tombstoneGuardedTables`, so every
+            // guarded table has to exist by the time it runs.
             try createDomainTombstones(db)
             try setSchemaVersion(db, 1)
         }
@@ -77,10 +84,33 @@ public enum Migrations {
             t.column("remote_size", .integer)
             t.column("drive_version", .integer)
             t.column("content_version", .text).notNull()
+            // Stored rather than recomputed from the row on the way out. The derivation
+            // (SCR-0005 clause 5) reads `parents` and the Drive capability subset, and the row
+            // keeps only the canonical parent and no capabilities — so a second derivation at
+            // emit time would quietly disagree with the one that wrote the row, and AC18 asserts
+            // on the bytes the enumerator emits. One derivation, one column.
+            t.column("metadata_version", .text).notNull().defaults(to: "")
             t.column("is_trashed", .boolean).notNull().defaults(to: false)
             t.column("is_shortcut", .boolean).notNull().defaults(to: false)
             t.column("shortcut_target_id", .text)
             t.column("is_workspace_doc", .boolean).notNull().defaults(to: false)
+            // The rest of the consolidated field list in spec-SCR-0001 ("Everything other specs
+            // need from this schema, in one place"). Every one is free to request — widening
+            // `fields` on a `files.list` does not change the call's 100-unit cost — so the only
+            // reason any of them was missing is that nobody wrote it down, and three downstream
+            // specs were found depending on a field nobody captured. Column names carry this
+            // schema's snake_case + `is_`/`has_` conventions; the Drive field each maps from is
+            // named beside it.
+            t.column("resource_key", .text)  // Drive `resourceKey`   — SCR-0011 c18/c22
+            t.column("web_view_link", .text)  // Drive `webViewLink`  — SCR-0010 R9, SCR-0011 c22
+            t.column("thumbnail_link", .text)  // Drive `thumbnailLink`    — SCR-0012 R3
+            t.column("thumbnail_version", .text)  // Drive `thumbnailVersion` — SCR-0012 R3
+            // `hasThumbnail` is separate from `thumbnail_link` being null on purpose: Drive
+            // documents `thumbnailLink` as short-lived, so an absent link means "the link we
+            // stored expired", while `hasThumbnail == false` means "there is no preview".
+            t.column("has_thumbnail", .boolean).notNull().defaults(to: false)
+            t.column("is_shared", .boolean).notNull().defaults(to: false)  // Drive `shared`
+            t.column("is_owned_by_me", .boolean).notNull().defaults(to: false)  // `ownedByMe`
             // Nullable, and null for every Workspace-native document. No NOT NULL and no CHECK:
             // a null checksum must never be readable as corruption (R6, AC12).
             t.column("md5_checksum", .text)
@@ -112,6 +142,12 @@ public enum Migrations {
     private static func createSyncAnchors(_ db: Database) throws {
         try db.create(table: "sync_anchors") { t in
             t.column("domain_id", .text).notNull()
+            // One row per **change log** (SCR-0005 clause 18): the user log under
+            // `ChangeLogScope.userLog`'s sentinel and one row per shared drive under its
+            // `driveId`. Shared drives keep change logs separate from the user's — Google's
+            // `about-changelogs`: "After a file is moved to a shared drive, that shared drive
+            // change log continues logging changes for that file, not the user change log" — so
+            // an N-drive account has N+1 token rows, not one.
             t.column("scope", .text).notNull()
             // The serialised Drive startPageToken. Named "cursor" so the AC6(b) credential
             // denylist stays absolute; it is a pagination cursor, not credential material.
@@ -232,6 +268,10 @@ public enum Migrations {
             t.column("message", .text).notNull()
             t.column("first_seen_at", .text).notNull()
             t.column("last_seen_at", .text).notNull()
+            // SCR-0005 clause 24 — while backing off, the extension records a rate-limited state
+            // and the time it will next try. Neither is an error to the user (`is_fault` is false
+            // for `rateLimited`); this is the row a surface reads to say "resuming in …".
+            t.column("next_attempt_at", .text)
             t.column("occurrence_count", .integer).notNull().defaults(to: 1)
         }
         // IFNULL rather than a plain unique index: SQLite treats NULLs as distinct, so two
@@ -282,6 +322,132 @@ public enum Migrations {
                         """
                 )
             }
+        }
+    }
+
+    /// SCR-0005 clause 20 — working-set membership, **with a reason**.
+    ///
+    /// The removal rule this table exists to make expressible is "remove when no reason remains",
+    /// not "remove when not materialized". An item can be in the working set for several
+    /// independent reasons at once (materialized *and* pinned *and* carrying a pending upload),
+    /// and each owning feature clears only its own. One row per `(domain, file, reason)` is what
+    /// makes that a delete of one row rather than a read-modify-write of a bitmask.
+    ///
+    /// The reason vocabulary is `WorkingSetReason` and it is complete from the start —
+    /// SCR-0005 writes only `materialized`, but SCR-0015 (`pinned`), SCR-0007 (`pendingUpload`)
+    /// and SCR-0017 (`conflict`) must be able to write theirs without a schema change. Stored as
+    /// text so an unknown reason from a newer build is preserved rather than truncated to a
+    /// neighbour, and constrained by a CHECK so a typo is rejected at the boundary.
+    private static func createWorkingSetMembership(_ db: Database) throws {
+        let vocabulary = WorkingSetReason.allCases
+            .map { "'\($0.rawValue)'" }
+            .joined(separator: ", ")
+        try db.create(table: "working_set_membership") { t in
+            t.column("domain_id", .text).notNull()
+            t.column("file_id", .text).notNull()
+            t.column("reason", .text).notNull().check(sql: "reason IN (\(vocabulary))")
+            t.column("added_at", .text).notNull()
+            t.primaryKey(["domain_id", "file_id", "reason"])
+        }
+        // Membership questions are always "is this item in the set" and "what is in the set for
+        // this domain", both of which the primary key already orders; this index serves the
+        // reason-scoped sweep a feature does when it clears its own reason wholesale.
+        try db.create(
+            index: "working_set_on_domain_reason",
+            on: "working_set_membership",
+            columns: ["domain_id", "reason", "file_id"]
+        )
+    }
+
+    /// SCR-0005 clause 22 — the poll interval, read from the store on every tick.
+    ///
+    /// Deliberately a row rather than a `UserDefaults` value: the extension is a separate process
+    /// with its own defaults domain, and clause 22 requires a change to apply *without restarting
+    /// the extension*, which means the extension must be able to re-read it at will.
+    private static func createSyncSettings(_ db: Database) throws {
+        try db.create(table: "sync_settings") { t in
+            t.primaryKey("domain_id", .text).notNull()
+            t.column("poll_interval_seconds", .integer).notNull()
+            t.column("updated_at", .text).notNull()
+        }
+    }
+
+    /// SCR-0005 clauses 9, 18, 26 and 27 — the per-domain scalars enumeration publishes.
+    ///
+    /// `anchor_generation` is the fixed-width key clause 18 hands the system in place of the
+    /// change-log tokens themselves: ten shared drives' tokens serialised together exceed the
+    /// 500-byte sync-anchor cap, and an oversized anchor is treated as *permanently expired* with
+    /// no error reported (`NSFileProviderEnumerating.h`).
+    ///
+    /// The counts are plain integers with no formatting, thousands separators or units (clause
+    /// 27); how they are rendered belongs to SCR-0008/SCR-0009.
+    private static func createSyncStatus(_ db: Database) throws {
+        try db.create(table: "sync_status") { t in
+            t.primaryKey("domain_id", .text).notNull()
+            t.column("anchor_generation", .integer).notNull().defaults(to: 0)
+            /// The oldest generation the change journal can still answer for. An anchor older
+            /// than this is genuinely expired and `syncAnchorExpired` is the honest reply.
+            t.column("oldest_retained_generation", .integer).notNull().defaults(to: 0)
+            t.column("enumerated_count", .integer).notNull().defaults(to: 0)
+            t.column("containers_known", .integer).notNull().defaults(to: 0)
+            t.column("containers_enumerated", .integer).notNull().defaults(to: 0)
+            t.column("estimated_total", .integer)
+            // Clause 26 — the estimate has no Drive endpoint behind it, so it is written with a
+            // flag saying so and the surface says "about".
+            t.column("total_is_estimate", .boolean).notNull().defaults(to: true)
+            // Clause 9 / AC2 — the page size the extension actually asked Drive for.
+            t.column("last_page_size", .integer)
+            t.column("updated_at", .text).notNull()
+        }
+    }
+
+    /// SCR-0005 clauses 15 and 16 — what `enumerateChanges(for:from:)` answers from.
+    ///
+    /// The sync anchor is a generation key, so "what changed since anchor G" has to be answerable
+    /// from stored history: `items` alone cannot answer it, because a permanently deleted file
+    /// leaves no row. Each applied change appends one row at the generation the delta batch
+    /// committed, carrying the parent the item had *at that moment* so a folder enumerator can
+    /// filter to its own container for a move-out as well as a move-in.
+    ///
+    /// Rows older than `sync_status.oldest_retained_generation` are pruned; an anchor pointing
+    /// before that boundary gets `syncAnchorExpired`, which is expensive (the system drops its own
+    /// cache) and therefore bounded by a generous retention rather than a tight one.
+    private static func createChangeJournal(_ db: Database) throws {
+        try db.create(table: "change_journal") { t in
+            t.autoIncrementedPrimaryKey("id")
+            t.column("domain_id", .text).notNull()
+            t.column("generation", .integer).notNull()
+            t.column("file_id", .text).notNull()
+            t.column("drive_id", .text)
+            t.column("parent_id", .text)
+            t.column("kind", .text).notNull()
+            t.column("in_working_set", .boolean).notNull().defaults(to: false)
+            t.column("recorded_at", .text).notNull()
+        }
+        try db.create(
+            index: "change_journal_on_domain_generation",
+            on: "change_journal",
+            columns: ["domain_id", "generation", "id"]
+        )
+    }
+
+    /// SCR-0005 clause 8 — the spill for a page that would not fit in 500 bytes.
+    ///
+    /// A Drive `nextPageToken` is normally short enough to travel inside the page itself, but
+    /// Google documents no upper bound on it, and a page over 500 bytes *silently interrupts the
+    /// enumeration* rather than erroring. When the composed page would exceed the cap the
+    /// continuation state is written here and the page carries a fixed-width key instead.
+    ///
+    /// The column is `drive_cursor`, not `page_token`: AC6(b)'s credential denylist is kept
+    /// absolute, and this is a pagination cursor rather than credential material — the same
+    /// reasoning as `sync_anchors.anchor_cursor`.
+    private static func createPageCursors(_ db: Database) throws {
+        try db.create(table: "page_cursors") { t in
+            t.column("domain_id", .text).notNull()
+            t.column("cursor_key", .text).notNull()
+            t.column("drive_cursor", .text).notNull()
+            t.column("created_at", .text).notNull()
+            t.primaryKey(["domain_id", "cursor_key"])
         }
     }
 

@@ -44,7 +44,15 @@ let package = Package(
         // compiles these sources directly and does not link this product, so nothing is built
         // twice into one binary. Without it the one file that decides whether a domain can mount
         // at all would be the only source in the repo outside the gate.
-        .target(name: "FileProviderExtension", path: "Sources/FileProviderExtension"),
+        //
+        // SCR-0005 added the AppCore/SyncStore dependencies, which the *Xcode* target has carried
+        // since it was created (`project.yml` lists both products): the enumerators live in
+        // AppCore so `swift test` can drive them, and the principal class looks them up.
+        .target(
+            name: "FileProviderExtension",
+            dependencies: ["AppCore", "SyncStore"],
+            path: "Sources/FileProviderExtension"
+        ),
         // Second OS process for the cross-process advisory-lock test (SCR-0002 A11b).
         .executableTarget(name: "ScrimLockProbe", path: "Sources/ScrimLockProbe"),
         // Multi-process fixture driven by the SPM tests (AC3) and by the entitled
@@ -57,7 +65,10 @@ let package = Package(
         ),
         .testTarget(
             name: "AppCoreTests",
-            dependencies: ["AppCore", "ScrimLockProbe", "SyncStore"],
+            // SCR-0005 wired `enumerator(for:request:)` on the principal class, so the test
+            // target links it: that method is the one item behaviour the extension implements,
+            // and leaving it untested would put it back outside the gate.
+            dependencies: ["AppCore", "FileProviderExtension", "ScrimLockProbe", "SyncStore"],
             path: "Tests/AppCoreTests"
         ),
         .testTarget(

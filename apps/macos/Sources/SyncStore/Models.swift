@@ -11,6 +11,10 @@ public struct Item: Codable, FetchableRecord, PersistableRecord, Equatable, Send
 
     public var fileId: String
     public var domainId: String
+    /// The shared drive this item lives in, or nil for My Drive. Needed to reconstruct SCR-0005
+    /// clause 3's identifier `gdrive:<domainUUID>:<driveId-or-myDrive>:<fileId>` — the column has
+    /// existed since SCR-0001's key correction; this is the field that reads it.
+    public var driveId: String?
     public var parentId: String?
     public var name: String
     public var mimeType: String
@@ -20,10 +24,33 @@ public struct Item: Codable, FetchableRecord, PersistableRecord, Equatable, Send
     public var driveVersion: Int64?
     /// Opaque content-version token; what `fetchContents` must return unchanged.
     public var contentVersion: String
+    /// The other half of `NSFileProviderItemVersion`, stored for the same reason: it derives from
+    /// inputs (`parents`, the Drive capability subset) the row does not otherwise keep.
+    public var metadataVersion: String
     public var isTrashed: Bool
     public var isShortcut: Bool
     public var shortcutTargetId: String?
     public var isWorkspaceDoc: Bool
+
+    /// The consolidated Drive field set (spec-SCR-0001, "Everything other specs need from this
+    /// schema, in one place"). Captured here because widening a `files.list` field mask costs
+    /// nothing and a field nobody requested is indistinguishable, downstream, from a feature with
+    /// nothing to show.
+    ///
+    /// - `resourceKey`: needed to reach a link-shared file at all (SCR-0011 c18/c22).
+    /// - `webViewLink`: Copy Drive Link / Open in Drive without a network call (SCR-0010 R9).
+    /// - `thumbnailLink` / `thumbnailVersion` / `hasThumbnail`: Finder previews (SCR-0012 R3).
+    ///   `hasThumbnail` is stored separately from a null link because Drive documents the link as
+    ///   short-lived — an absent link means "expired", `hasThumbnail == false` means "no preview".
+    /// - `isShared` / `isOwnedByMe`: the Sharing decoration (SCR-0009 Q1), which is
+    ///   shared-*by*-me and needs both fields to distinguish it from shared-*with*-me.
+    public var resourceKey: String?
+    public var webViewLink: String?
+    public var thumbnailLink: String?
+    public var thumbnailVersion: String?
+    public var hasThumbnail: Bool
+    public var isShared: Bool
+    public var isOwnedByMe: Bool
 
     /// Null for every Workspace-native document. Docs Editors files carry no `md5Checksum`
     /// ("only applicable to files with binary content"), no `sha256Checksum` (excluded for
@@ -42,6 +69,7 @@ public struct Item: Codable, FetchableRecord, PersistableRecord, Equatable, Send
     public init(
         fileId: String,
         domainId: String,
+        driveId: String? = nil,
         parentId: String? = nil,
         name: String,
         mimeType: String,
@@ -49,10 +77,18 @@ public struct Item: Codable, FetchableRecord, PersistableRecord, Equatable, Send
         remoteSize: Int64? = nil,
         driveVersion: Int64? = nil,
         contentVersion: String,
+        metadataVersion: String = "",
         isTrashed: Bool = false,
         isShortcut: Bool = false,
         shortcutTargetId: String? = nil,
         isWorkspaceDoc: Bool = false,
+        resourceKey: String? = nil,
+        webViewLink: String? = nil,
+        thumbnailLink: String? = nil,
+        thumbnailVersion: String? = nil,
+        hasThumbnail: Bool = false,
+        isShared: Bool = false,
+        isOwnedByMe: Bool = false,
         md5Checksum: String? = nil,
         sha256Checksum: String? = nil,
         isMaterialized: Bool = false,
@@ -61,6 +97,7 @@ public struct Item: Codable, FetchableRecord, PersistableRecord, Equatable, Send
     ) {
         self.fileId = fileId
         self.domainId = domainId
+        self.driveId = driveId
         self.parentId = parentId
         self.name = name
         self.mimeType = mimeType
@@ -68,10 +105,18 @@ public struct Item: Codable, FetchableRecord, PersistableRecord, Equatable, Send
         self.remoteSize = remoteSize
         self.driveVersion = driveVersion
         self.contentVersion = contentVersion
+        self.metadataVersion = metadataVersion
         self.isTrashed = isTrashed
         self.isShortcut = isShortcut
         self.shortcutTargetId = shortcutTargetId
         self.isWorkspaceDoc = isWorkspaceDoc
+        self.resourceKey = resourceKey
+        self.webViewLink = webViewLink
+        self.thumbnailLink = thumbnailLink
+        self.thumbnailVersion = thumbnailVersion
+        self.hasThumbnail = hasThumbnail
+        self.isShared = isShared
+        self.isOwnedByMe = isOwnedByMe
         self.md5Checksum = md5Checksum
         self.sha256Checksum = sha256Checksum
         self.isMaterialized = isMaterialized
@@ -91,6 +136,7 @@ extension Item {
     public init(row: Row) {
         fileId = row["file_id"]
         domainId = row["domain_id"]
+        driveId = row["drive_id"]
         parentId = row["parent_id"]
         name = row["name"]
         mimeType = row["mime_type"]
@@ -98,10 +144,18 @@ extension Item {
         remoteSize = row["remote_size"]
         driveVersion = row["drive_version"]
         contentVersion = row["content_version"]
+        metadataVersion = row["metadata_version"]
         isTrashed = row["is_trashed"]
         isShortcut = row["is_shortcut"]
         shortcutTargetId = row["shortcut_target_id"]
         isWorkspaceDoc = row["is_workspace_doc"]
+        resourceKey = row["resource_key"]
+        webViewLink = row["web_view_link"]
+        thumbnailLink = row["thumbnail_link"]
+        thumbnailVersion = row["thumbnail_version"]
+        hasThumbnail = row["has_thumbnail"]
+        isShared = row["is_shared"]
+        isOwnedByMe = row["is_owned_by_me"]
         md5Checksum = row["md5_checksum"]
         sha256Checksum = row["sha256_checksum"]
         isMaterialized = row["is_materialized"]
@@ -112,6 +166,7 @@ extension Item {
     public func encode(to container: inout PersistenceContainer) {
         container["file_id"] = fileId
         container["domain_id"] = domainId
+        container["drive_id"] = driveId
         container["parent_id"] = parentId
         container["name"] = name
         container["mime_type"] = mimeType
@@ -119,10 +174,18 @@ extension Item {
         container["remote_size"] = remoteSize
         container["drive_version"] = driveVersion
         container["content_version"] = contentVersion
+        container["metadata_version"] = metadataVersion
         container["is_trashed"] = isTrashed
         container["is_shortcut"] = isShortcut
         container["shortcut_target_id"] = shortcutTargetId
         container["is_workspace_doc"] = isWorkspaceDoc
+        container["resource_key"] = resourceKey
+        container["web_view_link"] = webViewLink
+        container["thumbnail_link"] = thumbnailLink
+        container["thumbnail_version"] = thumbnailVersion
+        container["has_thumbnail"] = hasThumbnail
+        container["is_shared"] = isShared
+        container["is_owned_by_me"] = isOwnedByMe
         container["md5_checksum"] = md5Checksum
         container["sha256_checksum"] = sha256Checksum
         container["is_materialized"] = isMaterialized
@@ -385,6 +448,10 @@ public struct ErrorRecord: Codable, FetchableRecord, MutablePersistableRecord, E
     public var message: String
     public var firstSeenAt: Date
     public var lastSeenAt: Date
+    /// When the extension will next try (SCR-0005 clause 24). Set for a backing-off
+    /// `rateLimited` row so a surface can say "resuming in …" instead of reporting a fault;
+    /// null for everything else.
+    public var nextAttemptAt: Date?
     public var occurrenceCount: Int
 
     public init(
@@ -395,6 +462,7 @@ public struct ErrorRecord: Codable, FetchableRecord, MutablePersistableRecord, E
         message: String,
         firstSeenAt: Date = Date(),
         lastSeenAt: Date = Date(),
+        nextAttemptAt: Date? = nil,
         occurrenceCount: Int = 1
     ) {
         self.id = id
@@ -405,6 +473,7 @@ public struct ErrorRecord: Codable, FetchableRecord, MutablePersistableRecord, E
         self.message = message
         self.firstSeenAt = firstSeenAt
         self.lastSeenAt = lastSeenAt
+        self.nextAttemptAt = nextAttemptAt
         self.occurrenceCount = occurrenceCount
     }
 

@@ -296,6 +296,26 @@ adds it here rather than assuming it.**
 | `thumbnailLink`, `thumbnailVersion`, `hasThumbnail` on `items` | SCR-0012 R3 | **every item reads as "no thumbnail"** and Finder shows no previews at all |
 | `shared`, `ownedByMe` on `items` | SCR-0009 Q1 | the Sharing decoration cannot be computed |
 | A working-set membership table with a **reason** column | SCR-0005 clause 20 | membership cannot be "remove when no reason remains", so SCR-0019 / SCR-0007 / SCR-0017 cannot add theirs without a schema change |
+
+**Shipped 2026-08-15 with SCR-0005.** Every row above except `export_formats`, the shortcut-resolution
+cache and the `transfers` reshape is now in the head schema. The column names carry this schema's
+snake_case and `is_`/`has_` conventions rather than Drive's spelling, so the mapping is:
+`resourceKey` → `resource_key`, `webViewLink` → `web_view_link`, `thumbnailLink` →
+`thumbnail_link`, `thumbnailVersion` → `thumbnail_version`, `hasThumbnail` → `has_thumbnail`,
+`shared` → `is_shared`, `ownedByMe` → `is_owned_by_me`. Two additions the table did not name were
+needed for the same reason and are in with them: `metadata_version` on `items` (the other half of
+`NSFileProviderItemVersion`, stored because its inputs — the full `parents` list and the Drive
+capability subset — are not otherwise on the row, so recomputing it at emit time would disagree
+with the value the delta wrote), and `next_attempt_at` on `errors` (SCR-0005 clause 24's
+"resuming in …" figure). `Tests/AppCoreTests/Enumeration/DriveFieldContractTests.swift` fails if a
+field leaves the request mask, and `Tests/SyncStoreTests/EnumerationSchemaTests.swift` fails if a
+column leaves the row.
+
+SCR-0005 also added four tables the original list did not have — `sync_settings` (clause 22's poll
+interval), `sync_status` (the anchor generation, the first-sync counts, the page size used),
+`change_journal` (what `enumerateChanges` answers "since anchor G" from — `items` cannot, because a
+permanently deleted file leaves no row) and `page_cursors` (clause 8's spill for a page that would
+exceed 500 bytes).
 | `domain_tombstones` | clause 4a | `purgeDomain` races a dying extension writer and the rows come back |
 | `export_formats`, account-scoped | SCR-0011 clause 16 | the `about.get` format set has nowhere to live |
 | A shortcut-resolution cache keyed `(domain_id, shortcutFileId)` | SCR-0011 clause 22 | every shortcut resolution repeats a `files.get` |

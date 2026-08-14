@@ -1,29 +1,40 @@
+import AppCore
 import FileProvider
 import Foundation
+import SyncStore
 
 /// R1 — the File Provider extension's principal class.
 ///
-/// **It is deliberately empty of item behaviour.** This spec owns the domain lifecycle: whether a
-/// Finder sidebar entry exists, what it is called, and what happens when it is removed. What
-/// lives *inside* the entry — enumeration and sync anchors (SCR-0005), fetching contents
-/// (SCR-0006), local changes (SCR-0007) — is other features' work, and the honest way to ship
-/// that boundary is an extension that mounts and then says it cannot do the rest.
+/// **It is deliberately thin.** SCR-0004 owns the domain lifecycle: whether a Finder sidebar entry
+/// exists, what it is called, and what happens when it is removed. SCR-0005 gave it the one item
+/// method it can serve — `enumerator(for:)` — and put the enumerators themselves in `AppCore`, so
+/// `swift test` drives them against a recording Drive client and a temp store rather than needing a
+/// registered domain.
 ///
-/// So every item method returns `NSFeatureUnsupportedError` rather than an empty success. The
-/// difference matters: an empty enumerator would tell Finder the account's Drive is empty, which
-/// is a claim about the user's data, and a wrong one. An unsupported error is a claim about us.
-///
-/// The class exists as much for what it makes runnable as for what it does. A domain cannot be
-/// registered against a provider that is not installed, so SCR-0001's entitled lane and every
-/// device criterion in this spec were unrunnable until this target existed.
+/// Everything still unimplemented returns `NSFeatureUnsupportedError` rather than an empty
+/// success. The difference matters: an empty result would be a claim about the user's data, and a
+/// wrong one; an unsupported error is a claim about us.
 public final class FileProviderExtension: NSObject, NSFileProviderReplicatedExtension {
     private let domain: NSFileProviderDomain
+    /// Nil until an account can be resolved for this domain. Assembling it needs a durable
+    /// account record — SCR-0002's `AccountRecordStore` is in-memory today — so the honest state
+    /// here is "not yet", reported as `notAuthenticated` rather than as an empty Drive.
+    private let services: EnumerationServices?
 
     /// The system instantiates one of these **per registered domain** — that is what makes
     /// multi-account isolation a property of the platform rather than of our code, and why every
     /// sync-state write in the shared store is domain-scoped.
     public required init(domain: NSFileProviderDomain) {
         self.domain = domain
+        self.services = nil
+        super.init()
+    }
+
+    /// The injection point the app uses once it can resolve an account for the domain, and the
+    /// one a test uses to drive the real principal class.
+    public init(domain: NSFileProviderDomain, services: EnumerationServices?) {
+        self.domain = domain
+        self.services = services
         super.init()
     }
 
@@ -93,11 +104,17 @@ public final class FileProviderExtension: NSObject, NSFileProviderReplicatedExte
         return Progress()
     }
 
+    /// SCR-0005 clause 1 — the four enumerator kinds, resolved by `EnumeratorFactory`.
+    ///
+    /// With no services assembled this throws `notAuthenticated` rather than returning an
+    /// enumerator that reports nothing: an empty enumeration tells Finder the account's Drive is
+    /// empty, which is a claim about the user's data.
     public func enumerator(
         for containerItemIdentifier: NSFileProviderItemIdentifier,
         request: NSFileProviderRequest
     ) throws -> NSFileProviderEnumerator {
-        throw Self.notImplemented
+        guard let services else { throw Self.notAuthenticated }
+        return try EnumeratorFactory.make(for: containerItemIdentifier, services: services)
     }
 
     /// Named once, so a reader sees a single deliberate decision rather than six coincidences.
@@ -107,6 +124,15 @@ public final class FileProviderExtension: NSObject, NSFileProviderReplicatedExte
         userInfo: [
             NSLocalizedDescriptionKey:
                 "This Scrim build registers Finder locations but does not sync their contents yet."
+        ]
+    )
+
+    private static let notAuthenticated = NSError(
+        domain: NSFileProviderErrorDomain,
+        code: NSFileProviderError.notAuthenticated.rawValue,
+        userInfo: [
+            NSLocalizedDescriptionKey:
+                "Scrim has no signed-in account for this location yet."
         ]
     )
 }
