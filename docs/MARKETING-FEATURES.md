@@ -8,7 +8,7 @@ Each row pairs the feature with its benefit in the reader's terms and the proof 
 
 | Feature | Benefit (reader's terms) | Proof / mechanics | Tier | Status |
 |---|---|---|---|---|
-| Whole Drive in the Finder | Every file is there the moment you sign in, using no disk | One `NSFileProviderDomain` per account; the system creates dataless placeholders from enumerated metadata | Free | spec'd (SCR-0004, SCR-0005) |
+| Whole Drive in the Finder | Every file is there the moment you sign in, using no disk | One `NSFileProviderDomain` per account; the system creates dataless placeholders from enumerated metadata | Free | partly shipped — the location is registered (SCR-0004, merged); the files inside it are SCR-0005 |
 | Open anything on demand | Double-click a cloud-only file and it just opens, from any app | The kernel pauses the read, calls `fetchContents`, and unpauses when the bytes land — Finder's progress pie is the system's own | Free | spec'd (SCR-0006) |
 | Keep a folder offline | The folders you chose are still there on a plane, and after a reboot | Content policy `downloadEagerlyAndKeepDownloaded` with descendants inherited, plus a pin set held in our own store so it stays queryable | Free (one folder) / Pro (unlimited) | spec'd (SCR-0015) |
 | Free up space, honestly | Reclaim disk without wondering what actually went | `evictItem` recurses on a directory; partial failures are reported with the specific blockers named, never as a boolean | Free | spec'd (SCR-0016) |
@@ -16,7 +16,7 @@ Each row pairs the feature with its benefit in the reader's terms and the proof 
 | Nothing is overwritten | Edit in two places and you lose neither version | Conflict copies named with machine and date; the server version stays canonical | Free | spec'd (SCR-0017) |
 | A menu bar that tells the truth | See what's actually transferring, including what's queued | Queued work comes from our own store, because the system's pending set excludes newly created local files even during a long upload | Free | spec'd (SCR-0008) |
 | Errors you can act on | Four different problems get four different fixes | Rate limiting, full Drive, full disk and revoked token are distinguished; three of them are labelled as normal operation | Free | spec'd (SCR-0018) |
-| Multiple accounts, side by side | Personal and work Drive both mounted, no switching | One domain per account — two Finder sidebar entries, independent sync | Pro | spec'd (SCR-0004) |
+| Multiple accounts, side by side | Personal and work Drive both mounted, no switching | One domain per account — two Finder sidebar entries, added and removed independently, with `disconnect`/`reconnect` scoped per account. There is no "current account" anywhere in the product | Pro | partly shipped — the lifecycle is shipped (SCR-0004, merged); the entries only carry files once SCR-0005 enumerates |
 | Find cloud-only files in Spotlight | Search finds files that were never downloaded | `NSFileProviderSearching`, verified present in the macOS 26.5 SDK; macOS 26+ only | Pro | spec'd (SCR-0013) |
 
 ## Pricing (recommendation)

@@ -1,6 +1,6 @@
 # spec-SCR-0004 — Finder location per Google account
 
-**Status:** Triaged · ready to plan · **Surface:** macos · **Pipeline:** native / device-gated · **Priority:** P0
+**Status:** In review — implemented on `feat/SCR-0004-domain-lifecycle` · **Surface:** macos · **Pipeline:** native / device-gated · **Priority:** P0
 **Brief:** `docs/features-to-triage/consumed/SCR-fileprovider-domain-lifecycle.md`
 **Depends on:** SCR-0001 (shared durable store), SCR-0002 (Google sign-in + shared token storage)
 **Adversarial review:** 2026-08-15 in-family, then 2026-08-15 **out-of-family** (grok-4.6, a different
@@ -419,6 +419,31 @@ each, written below.
   for that identifier and **no** `add`; unregisterable repair (21b) issues exactly one
   `removeDomain` followed by exactly one `add` with the same identifier. Asserted separately, because
   a single shared repair action passes whichever one it is tested against. (R21a, R21b)
+
+## Delivery notes (2026-08-15, implementation)
+
+Written by the build, not by review, and kept short: what a later reader needs is the two places
+the code answers a question this spec left open, and the one experiment that is still unrun.
+
+- **AC5 is UNRUN.** The re-registration inference — sentence 1 governs a registered domain,
+  sentence 2 a leftover directory — is still inference. `Reconciler`'s `.updateDisplayName` arm is
+  built on it, and the test is committed and explicitly skipped
+  (`Tests/AppCoreTests/Domains/DomainDeviceLaneTests.swift`) naming that. If the experiment shows
+  that re-adding a live domain throws, that arm does not exist and collapses into clause 21b, and
+  A2's "free later" display-label claim goes with it. Nothing else in the feature depends on it.
+- **R14's ban on `.removeAll` is structural rather than grepped.** `DomainRemovalMode` declares two
+  cases where the framework enum has three, so no product call site can name the banned mode. AC11's
+  scan still runs, with its positive control; the type is what makes it true.
+- **R4a's tombstone is a schema trigger.** SCR-0001 asks for the transaction coordinator to consult
+  the tombstone on every sync-state write, but the coordinator takes an opaque closure and several
+  `ExtensionStoring` members carry no domain identifier at all. A `BEFORE INSERT`/`BEFORE UPDATE`
+  trigger keyed on the row's own `domain_id` covers every path, including a raw `db.execute` inside
+  a `writeSyncState` block; the coordinator translates the constraint failure into
+  `StoreError.domainTombstoned`, which is the runtime rejection the clause asks for.
+- **The three cross-spec prerequisites are delivered**, and are recorded as delivered in
+  `spec-SCR-0002.md` R16/R25 and `spec-SCR-0001.md` 4a rather than only here.
+- **Device lane still open:** AC4a, AC5, AC10b, and R5's rendered sidebar string. All four are
+  committed as skipped tests naming their reason.
 
 ## Out of scope
 
