@@ -89,6 +89,10 @@ public protocol ExtensionStoring: StoreReading {
     func persistChangeLogToken(domainId: String, scope: String, cursor: String) throws
     @discardableResult func discardChangeLogToken(domainId: String, scope: String) throws -> Int64
     func upsertPageCursor(_ cursor: PageCursorRecord) throws
+    /// R23 — extended attributes and Finder tags, keyed by Drive `fileId`. An empty value is a
+    /// legal attribute; a *removed* attribute is one absent from `attributes` for a key that was
+    /// written before, which this replaces wholesale rather than merging.
+    func setItemAttributes(domainId: String, fileId: String, attributes: [String: Data]) throws
 }
 
 /// One committed delta batch, in the shape the store can apply in a single transaction.
@@ -963,6 +967,25 @@ public final class ExtensionStore: ExtensionStoring {
             var record = cursor
             record.createdAt = store.clock.now()
             try record.upsert(db)
+        }
+    }
+
+    public func setItemAttributes(
+        domainId: String,
+        fileId: String,
+        attributes: [String: Data]
+    ) throws {
+        let now = store.clock.now()
+        try store.writeSyncState("setItemAttributes") { db in
+            for (key, value) in attributes.sorted(by: { $0.key < $1.key }) {
+                try ItemAttribute(
+                    domainId: domainId,
+                    fileId: fileId,
+                    attributeKey: key,
+                    attributeValue: value,
+                    updatedAt: now
+                ).upsert(db)
+            }
         }
     }
 }

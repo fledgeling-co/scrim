@@ -94,6 +94,14 @@
 				<string>Shared with others</string>
 			</dict>
 		</array>
+		<!-- SCR-0007 — chosen, not inherited. The default is already non-atomic; the spec's
+		     known-gaps list asks for the choice to be legible rather than arrived at by
+		     omission. Non-atomic means the working set can observe a half-applied create, which
+		     is acceptable here because the queue row is committed before the first byte and is
+		     what a replayed callback attaches to — the working set is not where this feature's
+		     consistency lives. -->
+		<key>NSExtensionFileProviderAppliesChangesAtomically</key>
+		<false/>
 	</dict>
 	<!-- SCR-0009 clause 3 / R4 — one exported UTI per `Badge` decoration, each conforming to
 	     `com.apple.icon-decoration.badge`, which is what makes macOS look an icon up at all.

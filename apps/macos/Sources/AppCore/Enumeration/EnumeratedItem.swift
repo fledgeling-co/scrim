@@ -120,9 +120,26 @@
         }
 
         public var capabilities: NSFileProviderItemCapabilities {
-            row.mimeType == DriveMimeType.folder
-                ? [.allowsReading, .allowsContentEnumerating, .allowsRenaming, .allowsReparenting]
-                : [.allowsReading, .allowsWriting, .allowsRenaming, .allowsReparenting, .allowsDeleting]
+            if row.mimeType == DriveMimeType.folder {
+                return [.allowsReading, .allowsContentEnumerating, .allowsRenaming, .allowsReparenting]
+            }
+            // A Workspace-native document is a web-shortcut stub with no byte stream, so it is not
+            // writable and never gains sub-items. SCR-0007 R24 depends on this being upstream of
+            // the write path: the disposition it ships for an edited Doc is the *terminal* edge
+            // case, and omitting the capability is what keeps it rare. SCR-0011 owns the rest of
+            // stub semantics; if it lands a fuller set, this is the line it changes.
+            if row.isWorkspaceDoc {
+                return [.allowsReading, .allowsRenaming, .allowsReparenting, .allowsDeleting]
+            }
+            return [.allowsReading, .allowsWriting, .allowsRenaming, .allowsReparenting, .allowsDeleting]
+        }
+
+        /// R24 — the stub's POSIX flags omit user-writable for the same reason its capabilities
+        /// omit `AllowsWriting`.
+        public var fileSystemFlags: NSFileProviderFileSystemFlags {
+            var flags: NSFileProviderFileSystemFlags = [.userReadable]
+            if !row.isWorkspaceDoc { flags.insert(.userWritable) }
+            return flags
         }
 
         // There is deliberately no `isTrashed` here: `NSFileProviderItem` marks that property

@@ -57,11 +57,37 @@ public enum Migrations {
             try createSyncStatus(db)
             try createChangeJournal(db)
             try createPageCursors(db)
-            // Last: its triggers are created over `StoreLayout.tombstoneGuardedTables`, so every
-            // guarded table has to exist by the time it runs.
+            // Last: its triggers are created over this migration's own frozen list, so every
+            // table it guards has to exist by the time it runs.
             try createDomainTombstones(db)
             try setSchemaVersion(db, 1)
         }
+    }
+
+    private static func createWorkingSetMembershipTable(
+        _ db: Database,
+        vocabulary: [String],
+        named name: String = "working_set_membership"
+    ) throws {
+        let list = vocabulary.map { "'\($0)'" }.joined(separator: ", ")
+        try db.create(table: name) { t in
+            t.column("domain_id", .text).notNull()
+            t.column("file_id", .text).notNull()
+            t.column("reason", .text).notNull().check(sql: "reason IN (\(list))")
+            t.column("added_at", .text).notNull()
+            t.primaryKey(["domain_id", "file_id", "reason"])
+        }
+    }
+
+    private static func createWorkingSetMembershipIndex(_ db: Database) throws {
+        // Membership questions are always "is this item in the set" and "what is in the set for
+        // this domain", both of which the primary key already orders; this index serves the
+        // reason-scoped sweep a feature does when it clears its own reason wholesale.
+        try db.create(
+            index: "working_set_on_domain_reason",
+            on: "working_set_membership",
+            columns: ["domain_id", "reason", "file_id"]
+        )
     }
 
     /// v2 — SCR-0009 widens the working-set reason vocabulary with `attention`.
@@ -166,8 +192,32 @@ public enum Migrations {
                 on: "transfers",
                 columns: ["domain_id", "state", "completed_at"]
             )
-            try setSchemaVersion(db, 2)
+            try createItemAttributes(db)
+            try setSchemaVersion(db, 3)
         }
+    }
+
+    /// SCR-0007 R23 — extended attributes and Finder tags, keyed by Drive `fileId`.
+    ///
+    /// A table rather than columns on `items`, because the set is open: an item carries however
+    /// many xattrs the applications that touched it wrote, and a column per key is not a schema.
+    /// The local store is chosen over Drive `appProperties` — the cross-device alternative the
+    /// research names — because Scrim is a single-device client at first release and
+    /// `appProperties` would cost a Drive write on every tag change. Revisit if a second device
+    /// ever shares an account.
+    ///
+    /// It is guarded by the domain tombstone like every other sync-state table: an in-flight
+    /// `modifyItem` can still commit after `purgeDomain` has run.
+    private static func createItemAttributes(_ db: Database) throws {
+        try db.create(table: "item_attributes") { t in
+            t.column("domain_id", .text).notNull()
+            t.column("file_id", .text).notNull()
+            t.column("attribute_key", .text).notNull()
+            t.column("attribute_value", .blob).notNull()
+            t.column("updated_at", .text).notNull()
+            t.primaryKey(["domain_id", "file_id", "attribute_key"])
+        }
+        try createTombstoneTriggers(db, tables: ["item_attributes"])
     }
 
     // MARK: - V1 tables
@@ -416,7 +466,22 @@ public enum Migrations {
             t.primaryKey("domain_id", .text).notNull()
             t.column("purged_at", .text).notNull()
         }
-        for table in StoreLayout.tombstoneGuardedTables {
+        try createTombstoneTriggers(db, tables: v1TombstoneGuardedTables)
+    }
+
+    /// The guarded set **as it stood at v1**, frozen.
+    ///
+    /// A migration written against a moving constant stops being a migration: adding a table to
+    /// `StoreLayout.tombstoneGuardedTables` would make v1 try to create a trigger on a table v1
+    /// does not have, and a database that migrated cleanly last week would fail to open. Each
+    /// migration guards the tables it creates.
+    private static let v1TombstoneGuardedTables = [
+        "items", "sync_anchors", "transfers", "pins", "pin_membership", "conflicts", "errors",
+        "working_set_membership", "change_journal", "page_cursors", "sync_status",
+    ]
+
+    static func createTombstoneTriggers(_ db: Database, tables: [String]) throws {
+        for table in tables {
             for event in ["INSERT", "UPDATE"] {
                 try db.execute(
                     sql: """

@@ -34,7 +34,8 @@ final class MigrationTests: StoreTestCase {
         XCTAssertEqual(
             tables,
             [
-                "change_journal", "commands", "conflicts", "domain_tombstones", "errors", "items",
+                "change_journal", "commands", "conflicts", "domain_tombstones", "errors",
+                "item_attributes", "items",
                 "page_cursors", "pin_membership", "pins", "sync_anchors", "sync_settings",
                 "sync_status", "transfers", "working_set_membership",
             ],

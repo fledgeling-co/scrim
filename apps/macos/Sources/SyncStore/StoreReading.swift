@@ -49,6 +49,7 @@ public protocol StoreReading: StoreBacked {
         -> [ChangeJournalEntry]
     func pageCursor(domainId: String, cursorKey: String) throws -> PageCursorRecord?
     func changeLogAnchors(domainId: String) throws -> [SyncAnchor]
+    func itemAttributes(domainId: String, fileId: String) throws -> [String: Data]
 }
 
 extension StoreReading {
@@ -447,6 +448,24 @@ extension StoreReading {
     /// Every change-log token row for a domain — the user log plus one per shared drive
     /// (clause 18). Bounded by the number of shared drives an account can see, which is why this
     /// one is not paged.
+    public func itemAttributes(domainId: String, fileId: String) throws -> [String: Data] {
+        try store.read { db in
+            let rows = try ItemAttribute.fetchAll(
+                db,
+                sql: """
+                    SELECT * FROM item_attributes
+                    WHERE domain_id = ? AND file_id = ?
+                    ORDER BY attribute_key
+                    """,
+                arguments: [domainId, fileId]
+            )
+            return Dictionary(
+                rows.map { ($0.attributeKey, $0.attributeValue) },
+                uniquingKeysWith: { _, latest in latest }
+            )
+        }
+    }
+
     public func changeLogAnchors(domainId: String) throws -> [SyncAnchor] {
         try store.read { db in
             try SyncAnchor.fetchAll(

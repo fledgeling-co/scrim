@@ -67,6 +67,14 @@ final class DomainPurgeTests: StoreTestCase {
                 driveCursor: "drive-\(domainId)"
             )
         )
+        // SCR-0007's table. It arrived after this fixture was written, and the assertion below
+        // caught the omission on the merge rather than after the fact — which is the whole point
+        // of asserting every domain-scoped table carries a row before purging.
+        try store.setItemAttributes(
+            domainId: domainId,
+            fileId: "\(domainId)-f0",
+            attributes: [ItemAttribute.tagDataKey: Data([0x01])]
+        )
     }
 
     /// Every domain-scoped table, counted straight out of SQLite rather than through the paged

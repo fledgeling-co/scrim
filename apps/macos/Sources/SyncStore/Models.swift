@@ -638,3 +638,41 @@ public struct PinOccupancy: Codable, FetchableRecord, Equatable, Sendable {
     /// owns; it is a best-effort figure, not an authoritative disk measurement.
     public var residentBytes: Int64
 }
+
+/// SCR-0007 R23 — one extended attribute or Finder tag blob, keyed by Drive `fileId`.
+///
+/// Local rather than Drive `appProperties`: the cross-device alternative costs a Drive write on
+/// every tag change, and Scrim is a single-device client at first release. **No xattr is ever
+/// synthesised into Drive's own file-metadata fields** — a tag is a local fact about a file, not a
+/// claim about what is on the server.
+public struct ItemAttribute: Codable, FetchableRecord, PersistableRecord, Equatable, Sendable {
+    public static let databaseTableName = "item_attributes"
+
+    public static let databaseColumnEncodingStrategy = DatabaseColumnEncodingStrategy.convertToSnakeCase
+    public static let databaseColumnDecodingStrategy = DatabaseColumnDecodingStrategy.convertFromSnakeCase
+
+    /// Finder tags arrive as one opaque blob rather than as an xattr, so they get a reserved key
+    /// that no xattr name can collide with — an xattr key is stored under `xattr:`.
+    public static let tagDataKey = "scrim:tagData"
+    public static let extendedAttributePrefix = "xattr:"
+
+    public var domainId: String
+    public var fileId: String
+    public var attributeKey: String
+    public var attributeValue: Data
+    public var updatedAt: Date
+
+    public init(
+        domainId: String,
+        fileId: String,
+        attributeKey: String,
+        attributeValue: Data,
+        updatedAt: Date = Date()
+    ) {
+        self.domainId = domainId
+        self.fileId = fileId
+        self.attributeKey = attributeKey
+        self.attributeValue = attributeValue
+        self.updatedAt = updatedAt
+    }
+}

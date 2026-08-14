@@ -147,7 +147,7 @@ public enum StoreLayout {
     public static let domainScopedTables = [
         "items", "sync_anchors", "transfers", "pin_membership", "pins", "conflicts", "errors",
         "working_set_membership", "change_journal", "page_cursors", "sync_status",
-        "sync_settings", "commands",
+        "sync_settings", "commands", "item_attributes",
     ]
 
     /// The tables whose inserts and updates the tombstone rejects (R4a).
@@ -160,9 +160,13 @@ public enum StoreLayout {
     /// `sync_settings` is exempt for the same reason — it holds user intent (the poll interval),
     /// not sync state. Everything SCR-0005 writes is guarded, because every one of those rows is
     /// a corpse if it lands after a purge.
+    /// The head set. Each migration creates the triggers for the tables **it** adds, against its
+    /// own frozen list — this constant is what the head schema guarantees, not what any one
+    /// migration iterates.
     public static let tombstoneGuardedTables = [
         "items", "sync_anchors", "transfers", "pins", "pin_membership", "conflicts", "errors",
         "working_set_membership", "change_journal", "page_cursors", "sync_status",
+        "item_attributes",
     ]
 
     /// The text the tombstone triggers raise. `SyncStore.performWrite` matches on it to translate
