@@ -159,8 +159,9 @@ canonical / Open Graph tags admitted by the last Out-of-scope bullet.
   `docs/MARKETING-FEATURES.md`, and no sentence claims more than that row's status supports. All
   ten rows are currently `spec'd`, meaning "a spec exists and nothing is built". Product copy still
   describes what Scrim does once installed, in the present tense the mocks and the rows' own benefit
-  column already use ("Every file is there the moment you sign in") — that is a description of the
-  product, not an assertion about availability, and R18 keeps those headings on that basis. What a
+  column already use ("Every file is listed rather than downloaded, so the whole Drive uses no
+  disk") — that is a description of the product, not an assertion about availability, and R18 keeps
+  those headings on that basis. What a
   `spec'd` row does **not** support is a claim about the world outside the binary: adoption or usage
   ("trusted by", "thousands of users"), availability or timeline ("available today", "shipping now",
   a date), third-party validation, or a mechanism no row states (R17 governs that last one). No row

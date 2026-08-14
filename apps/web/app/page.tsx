@@ -32,8 +32,8 @@ export default function Home() {
           <HeroMark size={88} className="hero-mark" />
           <h1 id="hero-title">Your whole Drive, taking up nothing</h1>
           <p className="lede">
-            Scrim puts Google Drive in the Finder sidebar. Every file is there immediately; none of
-            them use disk until you open one.
+            Scrim puts Google Drive in the Finder sidebar. Every file is listed, not downloaded;
+            none of them use disk until you open one.
           </p>
           {/* R20: no CTA at all until a URL that returns 200 is configured (OQ2). */}
           {downloadTarget.url === null ? null : (
@@ -56,8 +56,8 @@ export default function Home() {
               </div>
               <h3>Everything shows up</h3>
               <p>
-                Your entire Drive appears in Finder the moment you sign in — names, folders, sizes,
-                all of it. Nothing has downloaded.
+                Finder gets the names, folders and sizes, all of it. On a big Drive that listing
+                takes a few minutes; nothing has downloaded.
               </p>
             </article>
 

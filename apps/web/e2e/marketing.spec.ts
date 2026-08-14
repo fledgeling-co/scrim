@@ -118,9 +118,12 @@ test('AC15 — no sign-in affordance in any interactive element', async ({ page 
       nodes.map((n) => ({ name: n.textContent?.trim() ?? '', href: n.getAttribute('href') ?? '' })),
     );
 
-  // Scoped to interactive elements on purpose: the how-it-works copy legitimately
-  // says "the moment you sign in" about the Google sign-in inside the app, and a
-  // document-wide regex would fail the page for shipping its own sourced copy.
+  // Scoped to interactive elements on purpose. Prose may legitimately mention the
+  // Google sign-in that happens inside the app, so a document-wide regex would fail
+  // the page for describing its own product. What R3 actually bans is an affordance:
+  // a link or button offering a sign-in this site does not have. (The how-it-works
+  // copy carried such a sentence until the immediacy correction on 2026-08-15; none
+  // remains today, which changes nothing about why this assertion is scoped.)
   for (const element of interactive) {
     expect(element.name).not.toMatch(/sign ?in/i);
     expect(element.href).not.toMatch(/sign-?in|login/i);

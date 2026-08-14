@@ -12,7 +12,7 @@ import './globals.css';
 // <SiteHeader> as a sibling of <main>, so `banner` never nests inside `main`.
 
 const description =
-  'Scrim puts Google Drive in the Finder sidebar. Every file is there immediately; none of them use disk until you open one.';
+  'Scrim puts Google Drive in the Finder sidebar. Every file is listed, not downloaded; none of them use disk until you open one.';
 
 export const metadata: Metadata = {
   metadataBase: new URL(siteOrigin),
