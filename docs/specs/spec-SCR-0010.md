@@ -145,9 +145,16 @@ treated as mock decoration — see Out of scope.
     has been amended to follow; mixed selections already agreed, pinning only the blob members).
     Not offered on an item already
     covered by a pin — accepted divergence from the mock, case 2 above.
-11. Invoking Keep Offline on a selection containing a Workspace doc does not attempt a download. It
-    routes to the FileProviderUI extension, which presents the explanation from the mock ("A Google
-    Doc has no file to download") and finishes with `completeRequest()` once the user acknowledges.
+11. Invoking Keep Offline on a selection containing a Workspace doc does not attempt a download.
+    **`app.scrim.action.keepOffline` is declared only in the FileProviderUI extension** (R5: the
+    declaring target *is* the receiver, and an action is declared exactly once), so the same
+    controller that handles every other Keep Offline invocation presents the explanation from the
+    mock ("A Google Doc has no file to download") and finishes with `completeRequest()` once the user
+    acknowledges. There is no hand-off from a `performAction` in the File Provider extension into
+    `prepare(forAction:)` — that route does not exist, and declaring the identifier in both targets
+    would contradict R5's "exactly once". Every Keep Offline invoke is therefore a UI action, which
+    is what the FileProviderUI header already asks for: "Provide some sort of feedback, even if the
+    action doesn't require interaction.".
     `cancelRequest(withError:)` is reserved for a genuine user cancellation: nothing failed here —
     the user asked and we answered — and returning an error invites Finder to draw a second system
     error over our sheet (Q10). Mixed selections pin the blob items and name the skipped docs in the
@@ -229,12 +236,12 @@ treated as mock decoration — see Out of scope.
     folder (R8), so a selection of many individually-small unpinned items — 3,000 files at 20 MB is
     60 GB — sets it on none of them and no plist criterion fires. Keep Offline's handler therefore
     computes the selection aggregate before scheduling anything, and where the aggregate crosses a
-    warn or block threshold in A3 it routes to the FileProviderUI extension and presents the same
-    content as R25 and R28 as a real view. The plist alert is an optimisation for the single-folder
-    case, never the only gate.
+    warn or block threshold in A3 the **same FileProviderUI controller** (R11 — it already receives
+    every invocation) presents the same content as R25 and R28 as a real view. The plist alert is an
+    optimisation for the single-folder case, never the only gate.
 27. If the plist alert's message string cannot interpolate per-item values (Q2), Keep Offline above
-    the warn threshold is instead routed to the FileProviderUI extension, which presents the same
-    content as a real view. The static plist alert is not shipped with a placeholder number in place
+    the warn threshold instead presents that content as a real view in the same FileProviderUI
+    controller (R11). The static plist alert is not shipped with a placeholder number in place
     of a real one.
 28. When the pinnable subtree or the selection aggregate cannot fit (A3 block threshold), the pin is
     refused before any download is scheduled and the "Not enough room" state from the mock is shown
