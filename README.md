@@ -7,10 +7,20 @@ pnpm + Turborepo monorepo, scaffolded by slipway on 2026-08-14. Read `SETUP-NEXT
 ```bash
 pnpm install
 pnpm dev          # all dev servers
-pnpm gate         # lint + typecheck + build (the pre-push gate runs this)
+pnpm gate         # lint + typecheck + build + test (the pre-push gate runs this)
 ```
 
 Local origin: http://scrim.local (shared machine Caddy — see `Caddyfile`).
+
+Most of this project is Swift, and `pnpm gate` does not reach it. The macOS suite is its own
+command, and it is the one that matters:
+
+```bash
+cd apps/macos && swift test     # 1,270 tests; 66 are device-gated skips that name their reason
+./scripts/visual-gate.sh        # 40 mocks x 2 themes, plus the static mock and docs checks
+```
+
+`docs/TESTING.md` is the harness map — what each lane covers, and what it deliberately cannot.
 
 ## What's here
 
