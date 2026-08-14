@@ -243,9 +243,23 @@ treated as mock decoration — see Out of scope.
 
 **Pre-flight alert**
 
-24. A pre-flight alert is declared in `Info.plist` against `app.scrim.action.keepOffline`, with its
-    activation criterion testing `app.scrim.needsPinPreflight == YES`.
-25. The alert states the real byte count and item count of what will be downloaded, the resulting
+24. **The pre-flight is a view in the FileProviderUI controller, not a plist alert. There is no
+    plist pre-flight for a custom action.** An earlier draft declared one in `Info.plist` against
+    `app.scrim.action.keepOffline` with an activation criterion on `needsPinPreflight`. That
+    mechanism does not exist: Apple's *Adding Actions to the Context Menu* lists three keys and stops
+    — identifier, name, activation rule — and the `Info.plist` alert the WWDC line points at is
+    `NSFileProviderUserInteractions`, whose `action` values are a **closed set** (`Move`, `MoveOut`,
+    `MoveIn`, `Copy`, `CopyOut`, `CopyIn`, `Trash`, `Create`, `Delete`, `ExcludeFromSync`, `Rename`).
+    Keep Offline is a custom action and is not among them, so no activation criterion can attach to
+    it, and its `Alert` substitution tokens are `matchingItemsCount` / `firstMatchingItem.filename`
+    and similar — not `userInfo` byte totals.
+
+    Since R11 already makes the FileProviderUI extension the receiver of **every** Keep Offline
+    invocation, the pre-flight is simply what that controller presents before scheduling: it has the
+    selection, it can compute the aggregate, and it can render real numbers. `needsPinPreflight`
+    survives as the cheap per-folder hint that tells the controller a single-folder invocation is
+    worth pre-flighting; it is no longer a plist criterion.
+25. The pre-flight view states the real byte count and item count of what will be downloaded, the resulting
     free space (`finder-preflight-alert.html`), and that the download resumes across sleep and
     restart — sleep per the mock ("resumes if you close the lid"), restart per `DESIGN.md`
     §"The asymmetry the interaction model must express" ("durable resume across a restart"); the
@@ -258,10 +272,11 @@ treated as mock decoration — see Out of scope.
     warn or block threshold in A3 the **same FileProviderUI controller** (R11 — it already receives
     every invocation) presents the same content as R25 and R28 as a real view. The plist alert is an
     optimisation for the single-folder case, never the only gate.
-27. If the plist alert's message string cannot interpolate per-item values (Q2), Keep Offline above
-    the warn threshold instead presents that content as a real view in the same FileProviderUI
-    controller (R11). The static plist alert is not shipped with a placeholder number in place
-    of a real one.
+27. ~~If the plist alert's message string cannot interpolate per-item values…~~ **Withdrawn.** The
+    question it answered (Q2: does the plist pre-flight support `NSStringFormat` from `userInfo`?)
+    was the wrong question — there is no custom-action plist alert to interpolate into (clause 24).
+    Every Keep Offline invocation, above or below the warn threshold, is presented by the
+    FileProviderUI controller, which has the real numbers by construction.
 28. When the pinnable subtree or the selection aggregate cannot fit (A3 block threshold), the pin is
     refused before any download is scheduled and the "Not enough room" state from the mock is shown
     with both real figures.
@@ -314,9 +329,10 @@ treated as mock decoration — see Out of scope.
   Drive API calls, reading the URL from the store (R9). Fake provider, off-device.
 - **AC9** — Pinning a folder whose subtree exceeds the warn threshold presents a pre-flight carrying
   the same byte and item counts the pin set computes for that folder, asserted by equality against
-  the store rather than by screenshot. The assertion branches on the route taken, because Q2 has not
-  established that the plist route can carry dynamic values at all:
-  (a) **FPUI route** (R26, and R27 if Q2 resolves negative) — assert on the view model the
+  the store rather than by screenshot. **There is no route branch**: clause 24 established that the
+  plist pre-flight does not exist for a custom action, so every invocation goes through the
+  FileProviderUI controller. Assert on the view model that controller is handed — byte count, item
+  count, free-space-after — and on the branch it takes (proceed / warn / block).
   controller is handed, off-device;
   (b) **plist route** — the system draws the alert and no test can read its rendered text, so the
   assertion is on the substitution values passed to the alert configuration, plus one device-gated
