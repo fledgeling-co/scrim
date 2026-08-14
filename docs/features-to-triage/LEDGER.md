@@ -5,11 +5,11 @@
 | SCR-0001 | The durable store both processes share | Merged |
 | SCR-0002 | Google sign-in and shared token storage | Merged |
 | SCR-0003 | Port the marketing page into apps/web | Merged |
-| SCR-0004 | Finder location per Google account | Ready for work |
+| SCR-0004 | Finder location per Google account | Running |
 | SCR-0005 | Listing Drive and tracking changes | Ready for work |
 | SCR-0006 | Opening a cloud-only file | Ready for work |
 | SCR-0007 | Saving, creating, moving and deleting | Ready for work |
-| SCR-0008 | The menu bar control plane | Ready for work |
+| SCR-0008 | The menu bar control plane | Running |
 | SCR-0009 | The states macOS does not draw | Ready for work |
 | SCR-0010 | The right-click menu | Ready for work |
 | SCR-0011 | Google Docs, Sheets and Slides | Ready for work |
