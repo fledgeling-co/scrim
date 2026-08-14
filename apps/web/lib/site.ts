@@ -68,22 +68,26 @@ const env = envSchema.parse({
 export type DownloadMode = 'artifact' | 'holding';
 
 export interface DownloadTarget {
-  readonly url: string;
+  /** `null` when nothing publishable is configured — the CTA is then omitted. */
+  readonly url: string | null;
   readonly mode: DownloadMode;
   readonly label: string;
 }
 
 /**
- * OQ2 is unanswered: no signed, notarized artifact and no release host exist yet
- * (`docs/DEPLOYMENT.md` documents the scripts, `docs/LAUNCH.md` names no host).
- * R20 permits a documented holding target rather than a dead `#`. Repoint this —
- * and set NEXT_PUBLIC_DOWNLOAD_MODE=artifact — before the page is published.
+ * OQ2 is settled (`docs/reviews/decisions-SCR-0003.md`): no signed, notarized
+ * artifact and no release host exist, and the previously-hardcoded holding target
+ * `https://github.com/fledgeling-co/scrim/releases/latest` **404s** — the repo is
+ * still private, so it 404s for a visitor. A CTA labelled "Follow the release on
+ * GitHub" that 404s is the same class of lie as "Download for macOS" on `#`, so
+ * there is no default href: an unconfigured page ships **no** CTA at all, and a
+ * missing control is honest. Set `NEXT_PUBLIC_DOWNLOAD_URL` to a URL that returns
+ * 200 to bring it back, and `NEXT_PUBLIC_DOWNLOAD_MODE=artifact` only once that
+ * URL serves a notarized build.
  */
-const HOLDING_URL = 'https://github.com/fledgeling-co/scrim/releases/latest';
-
 function resolveDownloadTarget(): DownloadTarget {
-  const url = env.downloadUrl ?? HOLDING_URL;
-  return env.downloadMode === 'artifact'
+  const url = env.downloadUrl ?? null;
+  return env.downloadMode === 'artifact' && url !== null
     ? { url, mode: 'artifact', label: 'Download for macOS' }
     : { url, mode: 'holding', label: 'Follow the release on GitHub' };
 }

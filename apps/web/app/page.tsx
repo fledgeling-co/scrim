@@ -35,7 +35,14 @@ export default function Home() {
             Scrim puts Google Drive in the Finder sidebar. Every file is there immediately; none of
             them use disk until you open one.
           </p>
-          <DownloadButton section="hero" href={downloadTarget.url} label={downloadTarget.label} />
+          {/* R20: no CTA at all until a URL that returns 200 is configured (OQ2). */}
+          {downloadTarget.url === null ? null : (
+            <DownloadButton
+              section="hero"
+              href={downloadTarget.url}
+              label={downloadTarget.label}
+            />
+          )}
           {/* R19: omitted unless every field was read off a built artifact. */}
           {compatibility === null ? null : <p className="compat">{compatibility}</p>}
         </section>
@@ -82,11 +89,13 @@ export default function Home() {
           <SolidMark size={40} className="pricing-mark" />
           <h2 id="pricing-title">Pricing isn&apos;t decided yet</h2>
           <p>There is no paid plan to buy, and no Scrim account to create.</p>
-          <DownloadButton
-            section="pricing"
-            href={downloadTarget.url}
-            label={downloadTarget.label}
-          />
+          {downloadTarget.url === null ? null : (
+            <DownloadButton
+              section="pricing"
+              href={downloadTarget.url}
+              label={downloadTarget.label}
+            />
+          )}
           <p className="note">No account needed to try it.</p>
         </section>
       </main>

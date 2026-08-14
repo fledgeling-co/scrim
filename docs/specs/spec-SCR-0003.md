@@ -1,6 +1,6 @@
 # spec-SCR-0003 — Port the marketing page into apps/web
 
-**Status:** Triaged · **Surface:** web · **Pipeline:** web-pipeline · **Priority:** P2
+**Status:** Triaged — ready to plan (OQ1–OQ5 settled in `docs/reviews/decisions-SCR-0003.md`) · **Surface:** web · **Pipeline:** web-pipeline · **Priority:** P2
 **Brief:** `docs/features-to-triage/consumed/SCR-marketing-site.md`
 **Mocks:** `design/mocks/html/marketing-hero.html`, `marketing-how-it-works.html`, `marketing-pricing.html` (INDEX.md §6, surfaces 38–40)
 
@@ -351,29 +351,34 @@ it is listed here because it blocks merge, not because a test asserts it.
 - **A8.** The download and pricing CTAs are the only two interactive surfaces on `/` besides nav
   anchors and the optional toggle, so R7's `'use client'` allowlist is at most two components.
 
-## Open questions
+## Decisions (formerly open questions)
 
-- **OQ1. — partly answered, still open on the decision.** *Is the two-tier model real or a
-  placeholder?* The repo answers the literal question: `docs/MARKETING-FEATURES.md` § Pricing says
-  it is a placeholder and to keep it off the site, and `OVERVIEW.md` § Market context requires a
-  commercial research pass first. R26 acts on that. What remains genuinely open, and is the owner's
-  to settle, is **when** a price is decided and what the Pro column becomes — that does not block
-  this feature, which ships priceless.
-- **OQ2.** Is there a signed, notarized artifact and a hosted URL for it yet? `docs/DEPLOYMENT.md`
-  documents the sign → notarize → dmg scripts but names no release host, and no domain is
-  purchased (`docs/LAUNCH.md`). R20 cannot be satisfied honestly without one, and R19's
-  compatibility line has nothing to read. **This is the one blocker on the page's only job.**
-- **OQ3. — answered, closed.** `OVERVIEW.md` is fully authored: what it is, who it's for, the
-  problem, how Scrim answers it, surfaces, market context and a one-line positioning statement, each
-  research-cited. The premise of this question was wrong; the page grounds in it as CLAUDE.md
-  intends.
-- **OQ4.** Which monitored addresses go on the site — support, and the privacy contact that both
-  legal drafts currently mark "replace with a monitored address before launch"? Until the support
-  one is named, R4 omits the Support nav item rather than shipping an unmonitored `mailto:`.
-- **OQ5.** The existing privacy draft describes account emails, sign-in and analytics; the pricing
-  mock states "your files never touch our servers." Both cannot be the shipped story. Which is
-  true, and which Drive scopes will be requested? Google's verification review compares the policy
-  against the requested scopes (`openai-gpt56.md`), so a mismatch here is a review failure.
+Settled 2026-08-15 in `docs/reviews/decisions-SCR-0003.md`. Nothing below blocks planning, including
+the one this spec previously called a blocker. Where a decision and earlier wording disagree, the
+decision wins.
+
+- **OQ1 — the two-tier model.** **Placeholder; ship priceless.** `/` carries no price, no Pro
+  column and no trial. The scope question that a price would depend on has landed (full `drive`,
+  Restricted on Google's 2026-07-22 table); the commercial research pass, the distribution decision
+  and the CASA class have not. R26 already acts on this and needs no change.
+- **OQ2 — artifact and hosted URL.** **Neither exists, and this is not a blocker.** The page stays
+  in holding mode: the control must not say "Download", R19's compatibility line stays omitted, and
+  the current holding target `https://github.com/fledgeling-co/scrim/releases/latest` **404s** and
+  is not a publishable href. The spec's own framing was wrong — the page's launch-dependency job is
+  Google's production homepage rule, which requires a description and legal links and names no
+  binary. A CTA pointing at a URL that does not resolve is the same class of lie as "Download for
+  macOS" on `#`; a missing control is honest.
+- **OQ3 — `OVERVIEW.md`.** Already closed, unchanged. The page grounds in it as `CLAUDE.md` intends.
+- **OQ4 — monitored addresses.** **None.** No product support inbox and no product privacy contact
+  exist. R4 keeps the Support nav item omitted; do not publish a personal address and do not invent
+  `support@scrim.app`. The legal drafts keep their placeholder and stay `noindex`.
+- **OQ5 — privacy story vs "files never touch our servers".** **A false binary; answer both halves
+  separately.** The scopes are full `drive` plus `openid` and `email`. Drive bytes travel
+  Google↔Mac; the site itself has Vercel Analytics and no web account. So public copy ships
+  *neither* the draft's account/sign-in story *nor* the mock's absolute claim. The drafts are not
+  the OAuth review policy and stay `noindex` until one is written against the shipped scopes —
+  Google's verification compares the policy against the scopes requested, so a mismatch is a review
+  failure.
 
 ## Risks
 

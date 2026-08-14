@@ -11,6 +11,13 @@ import { defineConfig } from '@playwright/test';
 // those three become noise.
 const useDev = process.env.E2E_DEV === '1';
 
+// OQ2 is settled: with nothing configured the page ships **no** CTA, because the
+// only href anyone had 404s (`docs/reviews/decisions-SCR-0003.md`). That default
+// is asserted by its own test. Every other CTA criterion — the beacon (AC5), the
+// contrast and focus checks (AC6, AC7), the one-constant rule (AC4) — needs a
+// button to exist, so the suite configures a URL rather than deleting them.
+const E2E_DOWNLOAD_URL = 'https://example.com/scrim-release';
+
 export default defineConfig({
   testDir: './e2e',
   retries: 1,
@@ -20,5 +27,6 @@ export default defineConfig({
     url: 'http://localhost:3150',
     reuseExistingServer: true,
     timeout: 180_000,
+    env: { NEXT_PUBLIC_DOWNLOAD_URL: E2E_DOWNLOAD_URL },
   },
 });
