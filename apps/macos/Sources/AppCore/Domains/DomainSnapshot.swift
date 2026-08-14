@@ -1,0 +1,32 @@
+import Foundation
+
+/// The four `NSFileProviderDomain` properties this feature reads, as a value we can construct.
+///
+/// `NSFileProviderDomain` is an **immutable snapshot** — a retained instance never reflects a
+/// later `disconnect` or `displayName` update, which is why every assertion in this feature is
+/// made against a freshly fetched one. It is also not constructible with arbitrary state, so
+/// `userEnabled == false` (R24/AC15) cannot be expressed with the framework type at all. This
+/// mirror is what makes the decision logic testable without a device, a signed build, or a
+/// registered domain.
+public struct DomainSnapshot: Sendable, Equatable {
+    public let identifier: DomainIdentifier
+    public let displayName: String
+    /// "The domain is present, but disconnected from its extension. In this state, the user
+    /// continues to be able to browse the domain's contents" (`NSFileProviderDomain.h`).
+    public let isDisconnected: Bool
+    /// The user's System Settings switch. `readonly` in the header — we can read it and we can
+    /// never write it, which is the whole of why R24 answers it with copy (clause 24).
+    public let userEnabled: Bool
+
+    public init(
+        identifier: DomainIdentifier,
+        displayName: String,
+        isDisconnected: Bool = false,
+        userEnabled: Bool = true
+    ) {
+        self.identifier = identifier
+        self.displayName = displayName
+        self.isDisconnected = isDisconnected
+        self.userEnabled = userEnabled
+    }
+}
