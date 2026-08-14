@@ -419,10 +419,12 @@ final class DecorationDeliveryTests: XCTestCase {
         }
     }
 
-    /// The conflict leg is a seam, and the seam is honest about why: `conflicts` carries
-    /// `local_file_id` and `remote_file_id` and nothing that says which side is the original, so
-    /// answering it today would badge the conflict copy half the time. The protocol is proven
-    /// against a double so the wiring is real; the shipped answer is "no" until SCR-0017 lands.
+    /// The conflict leg, **filled** by SCR-0017's v5 schema.
+    ///
+    /// It was a seam for a stated reason: `conflicts` carried `local_file_id` and `remote_file_id`
+    /// and nothing that said which side was the original, so answering it would have badged the
+    /// conflict copy half the time. The answer is now on the row and it is counter-intuitive enough
+    /// to assert both ways: **`remote_file_id` is the original** and `local_file_id` is the copy.
     func testTheConflictSeamFeedsTheResolverWhenItAnswersYes() throws {
         try seedItem("conflicted")
         struct AlwaysConflicted: ConflictAttentionReading {
@@ -443,11 +445,35 @@ final class DecorationDeliveryTests: XCTestCase {
             [ShippedDecorations.needsAttention.identifier]
         )
 
+        // The shipped default now reads the store. With no record, still nothing.
         let shipped = StoreDecorationSource(store: store)
         XCTAssertEqual(
             try shipped.attentionCauses(domainId: domainId, fileId: "conflicted"),
             [],
-            "ConflictAttentionUnavailable is the shipped answer until SCR-0017 adds the column"
+            "no conflict record, no badge"
+        )
+
+        // With one, the **original** badges and the conflict copy does not.
+        try seedItem("the-copy")
+        _ = try store.recordConflict(
+            Conflict(
+                domainId: domainId,
+                localFileId: "the-copy",
+                localDisplayName: "conflicted (conflicted copy — MacBook — 14 Aug).bin",
+                remoteFileId: "conflicted",
+                remoteDisplayName: "conflicted.bin",
+                resolution: .bothPresented
+            )
+        )
+        XCTAssertEqual(
+            try shipped.attentionCauses(domainId: domainId, fileId: "conflicted"),
+            [.openConflictOnOriginal],
+            "the original is the file the user was already working with"
+        )
+        XCTAssertEqual(
+            try shipped.attentionCauses(domainId: domainId, fileId: "the-copy"),
+            [],
+            "badging the copy would send the user to the file they did not create"
         )
     }
 

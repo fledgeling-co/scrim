@@ -42,7 +42,7 @@ public struct AttentionWorkingSet: @unchecked Sendable {
         domainId: String,
         store: ExtensionStoring,
         signalling: SyncSignalling,
-        conflicts: ConflictAttentionReading = ConflictAttentionUnavailable()
+        conflicts: ConflictAttentionReading? = nil
     ) {
         self.domainId = domainId
         self.store = store

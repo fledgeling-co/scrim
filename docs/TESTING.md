@@ -65,6 +65,8 @@ the action, and the wrong plist nesting hides all seven at once. So the arrangem
 | `apps/macos` recursive-offline spike (SCR-0015) | XCTest over SPM `PinSpike` | `cd apps/macos && swift test` | The measurement protocol and its verdict function. `#if SCRIM_PIN_SPIKE`-gated and depended on by nothing that ships, so `swift test` compiles it and Release compiles it to nothing. See the lane note below for what it cannot assert |
 | `apps/macos` thumbnails (SCR-0012) | XCTest over SPM `AppCore`, plus two source scans | `cd apps/macos && swift test` | Every thumbnail decision lives in `Sources/AppCore/Thumbnails/` behind injected collaborators, so AC1–AC13 and AC15–AC17 pass with only `AppCore` built; only `ThumbnailExtensionWiringTests` links the extension target, and a scan fails if a second file starts to. Two structural checks carry the criteria a behavioural test cannot: **the disk-cache key and the URL builder take no size argument** (no documented Drive parameter requests a thumbnail at a chosen size, so keying on `requestedSize` would fragment the cache by a value Finder chooses and we cannot influence — a scan over the module for `CGSize`/`requestedSize` is what makes that unfakeable), and the extension's `fetchThumbnails` body carries no branch on HTTP status, size, host, cache state or concurrency. `scripts/run-thumbnail-tsan.sh` runs AC11's 200-item concurrency batch under `--sanitize=thread` on demand — out of the ordinary gate because an instrumented rebuild costs minutes |
 
+| `apps/macos` conflicts (SCR-0017) | XCTest over SPM `AppCore` + `SyncStore`, plus two source scans | `cd apps/macos && swift test` | Everything above the sequencer is pure and runs here: the decision table (clauses 1–3, 13, and the `beforeFirstSyncComponent` row), the naming function under a pinned `en_US_POSIX` locale, the streaming checksum, the three-step `Keep mine` plan, and the delta-driven close. The ordering itself — clause 8's "copy committed before the handler returns" — is asserted twice, in `ConflictSequencerTests` and again at the callback in `LocalChangeConflictBranchTests`, and both assert **what survives** rather than what was sent: the conflict-copy upload *is* a Drive write and is the thing being stubbed. Two scans: `ConflictHonestyScanTests` (clause 21 / AC15) over the conflict sources, `docs/MARKETING-FEATURES.md` and `apps/web`, and `LocalChecksumTests`' structural check that no whole-file read enters the hashing path |
+
 ## The [SPM] / [ENTITLED] split (macOS shared store)
 
 `SyncStore`'s acceptance criteria come in two lanes and the difference is load-bearing:
@@ -105,6 +107,16 @@ message rather than being deleted:
   **SCR-0004 AC5 is the one to watch**: it is not a regression test but the experiment that settles
   whether re-adding a live domain updates it or throws, and the reconciler's display-name arm is
   built on the unverified reading.
+- **SCR-0017's live-domain half.** Five things about conflicts cannot be observed off a device and
+  none of them is written as a passing test here: **AC1** (a real concurrent edit producing two
+  files, neither a mix), **AC2 layer (b)** — atomic saves from TextEdit, Preview and one Office app,
+  which is R3's only real guard because a synthesised write cannot reproduce a checksum that is
+  absent or stale for a class of files — **AC6**'s case-variant siblings in Finder with no
+  `filenameCollision` raised, **Q6**'s measurement of how long the `modifyItem` handler may be held
+  open against clone size (R7: the ordering has no time bound and this project does not invent one),
+  and whether macOS 26 passes `NSFileProviderModifyItemFailOnConflict` at all now that the Info.plist
+  key ships. The feature does not depend on that last one: the retention clause 8 needs comes from
+  the header's rule that any other error is transient and causes a retry.
 - **SCR-0014's two parked criteria.** AC7's admin half needs an administrator account and a
   populated system log store — `OSLogStore.local()` "requires permission from the system. The
   caller must be run by an admin account" (`Store.h:71`), so a standard-account run cannot assert

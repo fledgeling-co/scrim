@@ -12,6 +12,14 @@ public enum HostIntent: Equatable, Sendable {
     case unpinRoot(fileID: String)
     case cancelTransfer(transferID: Int64)
     case retryTransfer(transferID: Int64)
+    /// SCR-0017 clause 17 — swap the two Drive names and close the record.
+    ///
+    /// A command, not a host-side write, and not for convenience: `HostStoring` vends `enqueue(_:)`
+    /// and no sync-state write at all, and `ExtensionStoring` is the sole writer of conflict rows.
+    /// The menu bar records the intent; the extension performs the renames.
+    case keepMine(conflictID: Int64)
+    /// Clause 17 — close the record, change no names.
+    case keepTheirs(conflictID: Int64)
 
     public var commandName: CommandName {
         switch self {
@@ -19,6 +27,8 @@ public enum HostIntent: Equatable, Sendable {
         case .unpinRoot: return .unpinRoot
         case .cancelTransfer: return .cancelTransfer
         case .retryTransfer: return .retryTransfer
+        case .keepMine: return .keepMine
+        case .keepTheirs: return .keepTheirs
         }
     }
 
@@ -29,6 +39,8 @@ public enum HostIntent: Equatable, Sendable {
             return "{\"fileId\":\(Self.quote(fileID))}"
         case let .cancelTransfer(id), let .retryTransfer(id):
             return "{\"transferId\":\(id)}"
+        case let .keepMine(id), let .keepTheirs(id):
+            return "{\"conflictId\":\(id)}"
         }
     }
 

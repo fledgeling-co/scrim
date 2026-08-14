@@ -373,6 +373,54 @@
       "extractionState" : "manual",
       "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Sync status" } } }
     },
+    "conflicts.action.compare" : {
+      "extractionState" : "manual",
+      "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Compare" } } }
+    },
+    "conflicts.action.keepMine" : {
+      "extractionState" : "manual",
+      "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Keep mine" } } }
+    },
+    "conflicts.action.keepTheirs" : {
+      "extractionState" : "manual",
+      "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Keep theirs" } } }
+    },
+    "conflicts.closedByDeletion" : {
+      "extractionState" : "manual",
+      "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "One of these two was deleted from Drive, so this is no longer waiting on you." } } }
+    },
+    "conflicts.copySaved" : {
+      "extractionState" : "manual",
+      "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Your version was saved as" } } }
+    },
+    "conflicts.editedBoth" : {
+      "extractionState" : "manual",
+      "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Edited on this Mac at %1$@ and in Drive at %2$@." } } }
+    },
+    "conflicts.pill" : {
+      "extractionState" : "manual",
+      "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "both kept" } } }
+    },
+    "conflicts.subtitle" : {
+      "extractionState" : "manual",
+      "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Nothing was overwritten" } } }
+    },
+    "conflicts.title" : {
+      "extractionState" : "manual",
+      "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "%lld conflicts" } } }
+    },
+    "conflicts.title.one" : {
+      "extractionState" : "manual",
+      "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "1 conflict" } } }
+    },
+    "conflicts.trashed" : {
+      "extractionState" : "manual",
+      "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "One of these two is in the Trash. It is still there if you want it back." } } }
+    },
+    "conflicts.uploadRace" : {
+      "extractionState" : "manual",
+      "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Drive changed while this Mac was still uploading." } } }
+    },
     "eta.hours" : {
       "extractionState" : "manual",
       "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "about %lld hours left" } } }

@@ -154,6 +154,23 @@
 		     consistency lives. -->
 		<key>NSExtensionFileProviderAppliesChangesAtomically</key>
 		<false/>
+		<!-- SCR-0017 clause 8 — the opt-in that makes our conflict error the one the framework
+		     expects.
+
+		     `NSFileProviderModifyItemFailOnConflict` (macOS 26.0) is only ever passed to
+		     `modifyItem` if this key is present, and
+		     `NSFileProviderErrorLocalVersionConflictingWithServer` is documented as what a
+		     provider returns for that option. Without the key the option never arrives and the
+		     error is merely an unrecognised one.
+
+		     **The feature does not depend on it.** The retention clause 8 needs comes from the
+		     header's Error-cases rule instead — "Any other error … will be considered to be
+		     transient and will cause the modification to be retried" — so the local copy survives
+		     and the modification is retried whether or not the system passes the option, and on
+		     macOS 25 and earlier, where neither symbol exists. Whether the option is passed at all
+		     is on the device checklist; nothing off a device can see it. -->
+		<key>NSExtensionFileProviderSupportsFailingUploadOnConflict</key>
+		<true/>
 	</dict>
 	<!-- SCR-0009 clause 3 / R4 — one exported UTI per `Badge` decoration, each conforming to
 	     `com.apple.icon-decoration.badge`, which is what makes macOS look an icon up at all.

@@ -438,6 +438,60 @@ public enum ConflictResolution: String, Codable, CaseIterable, Sendable {
     case bothPresented
     /// The user acted on one of the surviving sides.
     case userResolved
+    /// SCR-0017 clause 20 — one of the two files was **permanently deleted** from Drive, so the
+    /// record has nothing left to describe and closes with no user action and no error.
+    ///
+    /// This is not the discard-a-side case the comment above forbids, and that comment stands:
+    /// nothing here chose a winner, the user deleted a file in Drive and the record followed. A
+    /// **trash** is not a deletion for this purpose — SCR-0005 clause 16 reports a trash as a
+    /// re-parent through `didUpdate(_:)` and only a permanent removal through
+    /// `didDeleteItems(withIdentifiers:)` — so a trashed side leaves the record open and marked.
+    case closedByDeletion
+}
+
+/// Which of a conflict record's two files a call means.
+///
+/// Named rather than boolean because the column names read backwards: `local*` is the **conflict
+/// copy** (this Mac's bytes, now a second file in Drive) and `remote*` is the **original**
+/// identifier. Both files are visible locally, so `isLocal: true` at a call site would be read
+/// wrongly by almost everyone.
+public enum ConflictSide: String, CaseIterable, Sendable {
+    /// The conflict copy — the `local_*` columns.
+    case conflictCopy
+    /// The original identifier the user was already working with — the `remote_*` columns.
+    case original
+
+    var trashedColumn: String {
+        switch self {
+        case .conflictCopy: return "is_local_trashed"
+        case .original: return "is_remote_trashed"
+        }
+    }
+}
+
+/// SCR-0017 clause 14 — what opened the record.
+public enum ConflictCause: String, Codable, CaseIterable, Sendable {
+    /// Clauses 1–3: the remote content identity moved and the checksums differ.
+    case contentDivergence
+    /// Clause 4: a remote change was observed while our own upload was still in flight. The
+    /// in-flight transfer is cancelled before the conflict copy is uploaded.
+    case uploadRace
+}
+
+/// SCR-0017 clause 17a — how far the `Keep mine` rename sequence got.
+///
+/// Journalled **before the first rename**, so a crash mid-swap leaves a describable state rather
+/// than two files whose names nobody can account for. `nil` means no swap has been attempted.
+public enum ConflictSwapStep: String, Codable, CaseIterable, Sendable {
+    /// The journal row exists; no rename has been sent.
+    case planned
+    /// The conflict copy now carries the temporary name.
+    case copyRenamedToTemporary
+    /// The server's file now carries the conflict name. **The original name is vacant here, by
+    /// design** — that window is what the temporary name buys.
+    case serverRenamedToConflictName
+    /// The temporary now carries the original name. The swap is complete.
+    case temporaryRenamedToOriginal
 }
 
 public struct Conflict: Codable, FetchableRecord, MutablePersistableRecord, Equatable, Sendable {
@@ -448,12 +502,36 @@ public struct Conflict: Codable, FetchableRecord, MutablePersistableRecord, Equa
 
     public var id: Int64?
     public var domainId: String
+    /// **The naming trap worth reading twice.** `local*` is the side holding *this Mac's* bytes —
+    /// the **conflict copy** — and `remote*` is the **original** identifier holding Drive's bytes.
+    /// Both files are visible locally, so the natural reading of `localDisplayName` is the wrong
+    /// one. SCR-0017 clause 15 badges the *original*, which is `remoteFileId`.
     public var localFileId: String
     public var localDisplayName: String
     public var remoteFileId: String
     public var remoteDisplayName: String
     public var discoveredAt: Date
     public var resolution: ConflictResolution
+    /// SCR-0017 clause 14 — the parent both files sit in. A conflict copy is created in the same
+    /// parent as the original, so one column serves both.
+    public var parentFileId: String
+    /// The host machine whose bytes became the conflict copy (A3).
+    public var machineName: String
+    /// The two modification times at detection, for the menu bar's "Edited on this Mac at … and in
+    /// Drive at …" row.
+    public var localModifiedAt: Date?
+    public var remoteModifiedAt: Date?
+    public var cause: ConflictCause
+    public var closedAt: Date?
+    public var swapStep: ConflictSwapStep?
+    /// Clause 20a — stamped when the host first renders a closed row, so a closure that happened
+    /// while the host was not running is still seen once. A needs-attention state that vanishes
+    /// without the user acting is indistinguishable from a bug.
+    public var closureAcknowledgedAt: Date?
+    /// Clause 20's other half. A trashed file is still restorable, so trashing marks the record
+    /// rather than closing it.
+    public var isLocalTrashed: Bool
+    public var isRemoteTrashed: Bool
 
     public init(
         id: Int64? = nil,
@@ -463,7 +541,17 @@ public struct Conflict: Codable, FetchableRecord, MutablePersistableRecord, Equa
         remoteFileId: String,
         remoteDisplayName: String,
         discoveredAt: Date = Date(),
-        resolution: ConflictResolution = .unresolved
+        resolution: ConflictResolution = .unresolved,
+        parentFileId: String = "",
+        machineName: String = "",
+        localModifiedAt: Date? = nil,
+        remoteModifiedAt: Date? = nil,
+        cause: ConflictCause = .contentDivergence,
+        closedAt: Date? = nil,
+        swapStep: ConflictSwapStep? = nil,
+        closureAcknowledgedAt: Date? = nil,
+        isLocalTrashed: Bool = false,
+        isRemoteTrashed: Bool = false
     ) {
         self.id = id
         self.domainId = domainId
@@ -473,6 +561,22 @@ public struct Conflict: Codable, FetchableRecord, MutablePersistableRecord, Equa
         self.remoteDisplayName = remoteDisplayName
         self.discoveredAt = discoveredAt
         self.resolution = resolution
+        self.parentFileId = parentFileId
+        self.machineName = machineName
+        self.localModifiedAt = localModifiedAt
+        self.remoteModifiedAt = remoteModifiedAt
+        self.cause = cause
+        self.closedAt = closedAt
+        self.swapStep = swapStep
+        self.closureAcknowledgedAt = closureAcknowledgedAt
+        self.isLocalTrashed = isLocalTrashed
+        self.isRemoteTrashed = isRemoteTrashed
+    }
+
+    /// Open means "still describes two live files". `unresolved` and `bothPresented` are both open;
+    /// the two closed states are the user acting and clause 20's deletion.
+    public var isOpen: Bool {
+        resolution == .unresolved || resolution == .bothPresented
     }
 
     public mutating func didInsert(_ inserted: InsertionSuccess) { id = inserted.rowID }
@@ -576,6 +680,16 @@ public enum CommandName: String, Codable, CaseIterable, Sendable {
     /// SCR-0008 clause 11 / AC5a. Per-row cancel is a queue mutation plus `Progress.cancel()` for
     /// an in-flight item; there is no framework call to cancel an arbitrary queued transfer.
     case cancelTransfer
+    /// SCR-0017 clause 17 — resolve an open conflict by swapping the two Drive names.
+    ///
+    /// A command rather than a host-side write, and not for convenience: `HostStoring` vends
+    /// `enqueue(_:)` and **no sync-state write at all** (R4, AC9), and `ExtensionStoring` is the
+    /// sole writer of conflict rows. So the menu bar cannot resolve a conflict itself even in
+    /// principle — it records the intent and the extension performs the renames. Payload carries
+    /// the conflict row id.
+    case keepMine
+    /// SCR-0017 clause 17 — close the record, change no names. Same routing, same reason.
+    case keepTheirs
 }
 
 public enum CommandState: String, Codable, CaseIterable, Sendable {

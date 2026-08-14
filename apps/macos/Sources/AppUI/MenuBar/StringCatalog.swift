@@ -58,6 +58,46 @@ public enum CopyLint {
     public static let evictionTerm = "free up space"
     public static let pinningTerms = ["keep offline", "make available offline"]
 
+    /// SCR-0017 AC12 — nothing on a conflict surface may state or imply that choosing resolved the
+    /// conflict by discarding a version. `DESIGN.md`: "Both versions survive; the user deletes one."
+    ///
+    /// **Phrases, not words.** A bare "resolved" or "replaced" would fire on ordinary copy that has
+    /// nothing to do with a conflict, and a lint that has to be suppressed stops being read. Each
+    /// entry here is a claim rather than a vocabulary item.
+    ///
+    /// It runs over `Localizable.xcstrings` **values** only, which is what keeps clause 15's own
+    /// required call — `signalErrorResolved(_:)` — out of scope by construction rather than by an
+    /// allowlist that would have to be maintained.
+    public static let preservationClaims = [
+        "conflict resolved",
+        "resolved the conflict",
+        "resolved this conflict",
+        "was discarded",
+        "were discarded",
+        "we discarded",
+        "overwrote",
+        "replaced your version",
+        "replaced their version",
+        "chose the",
+        "picked the newer",
+        "kept only",
+    ]
+
+    /// `overwritten` is the one word this surface has to be able to say, because the sentence the
+    /// whole feature exists to write is "Nothing was overwritten". So it is banned **affirmatively**
+    /// and cleared by a negation: a lint that fired on its own product promise is a lint that gets
+    /// suppressed, and a suppressed lint stops being read.
+    public static let overwriteClaim = "overwritten"
+    public static let overwriteNegations = ["nothing was overwritten", "not overwritten", "never overwritten", "nothing is overwritten"]
+
+    /// A button that says nothing about what it does. `DESIGN.md`: buttons say the outcome.
+    ///
+    /// Scoped to keys that name an action, because a bare `ok` is a perfectly good **state** word —
+    /// the sync checklist uses one — and a rule that could not tell the two apart would have to be
+    /// exempted rather than obeyed.
+    public static let emptyButtonLabels = ["ok", "okay"]
+    public static let actionKeyMarkers = [".action.", ".button", "action."]
+
     public struct Violation: Equatable, CustomStringConvertible {
         public let key: String
         public let value: String
@@ -79,6 +119,30 @@ public enum CopyLint {
                     value: value,
                     rule: "styles Free Up Space and Keep Offline as a pair"
                 )
+            }
+            if let claim = preservationClaims.first(where: text.contains) {
+                return Violation(
+                    key: key,
+                    value: value,
+                    rule: "claims a version was chosen or lost (\(claim))"
+                )
+            }
+            if text.contains(overwriteClaim), !overwriteNegations.contains(where: text.contains) {
+                return Violation(
+                    key: key,
+                    value: value,
+                    rule: "says something was overwritten without denying it"
+                )
+            }
+            let isActionKey = actionKeyMarkers.contains { key.lowercased().contains($0) }
+            if isActionKey,
+                emptyButtonLabels.contains(
+                    text.trimmingCharacters(
+                        in: .whitespacesAndNewlines.union(.punctuationCharacters)
+                    )
+                )
+            {
+                return Violation(key: key, value: value, rule: "a button that names no outcome")
             }
             return nil
         }

@@ -271,6 +271,49 @@ public enum MenuBarCopy {
         }
     }
 
+    // MARK: - Conflicts (SCR-0017 clauses 16, 19)
+
+    /// "2 conflicts / Nothing was overwritten". The subheading is the whole promise and it is not
+    /// conditional: nothing was overwritten, in every state this list can be in.
+    public static func conflictsTitle(count: Int) -> String {
+        count == 1
+            ? StringCatalog.string("conflicts.title.one")
+            : StringCatalog.string("conflicts.title", count)
+    }
+
+    public static let conflictsSubtitle = StringCatalog.string("conflicts.subtitle")
+    public static let conflictPill = StringCatalog.string("conflicts.pill")
+    public static let conflictCopySaved = StringCatalog.string("conflicts.copySaved")
+    public static let conflictUploadRace = StringCatalog.string("conflicts.uploadRace")
+    public static let conflictTrashed = StringCatalog.string("conflicts.trashed")
+    public static let conflictClosedByDeletion = StringCatalog.string("conflicts.closedByDeletion")
+
+    /// "Edited on this Mac at 23:14 and in Drive at 23:15." Nil when either time is missing —
+    /// a half-known sentence would have to invent the other half.
+    public static func conflictEditedBoth(local: Date?, remote: Date?) -> String? {
+        guard let local, let remote else { return nil }
+        return StringCatalog.string(
+            "conflicts.editedBoth",
+            conflictTime(local),
+            conflictTime(remote)
+        )
+    }
+
+    static func conflictTime(_ date: Date) -> String {
+        let formatter = DateFormatter()
+        formatter.dateStyle = .none
+        formatter.timeStyle = .short
+        return formatter.string(from: date)
+    }
+
+    public static func conflictAction(_ action: ConflictAction) -> String {
+        switch action {
+        case .compare: return StringCatalog.string("conflicts.action.compare")
+        case .keepMine: return StringCatalog.string("conflicts.action.keepMine")
+        case .keepTheirs: return StringCatalog.string("conflicts.action.keepTheirs")
+        }
+    }
+
     private static func list(_ names: [String]) -> String {
         names.joined(separator: ", ")
     }

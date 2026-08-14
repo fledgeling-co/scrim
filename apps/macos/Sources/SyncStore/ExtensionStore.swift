@@ -62,6 +62,22 @@ public protocol ExtensionStoring: StoreReading {
     func removePin(domainId: String, fileId: String) throws
     @discardableResult func recordConflict(_ conflict: Conflict) throws -> Conflict
     func resolveConflict(id: Int64, resolution: ConflictResolution) throws
+    /// SCR-0017 clauses 17, 18 and 20 — close a record, stamping when.
+    ///
+    /// Closing removes only the record and the needs-attention state. **No resolution action ever
+    /// deletes, trashes or overwrites either file** (clause 18), which is why there is no member
+    /// here that takes a "winning side": the store cannot express discarding one.
+    func closeConflict(id: Int64, resolution: ConflictResolution, at closedAt: Date) throws
+    /// Clause 20 — a **trashed** side marks the record; it never closes it. A trashed file is still
+    /// restorable, and a record closed on a trash silently clears the needs-attention state on the
+    /// surviving side for a file the user can still bring back.
+    func markConflictTrashed(id: Int64, side: ConflictSide, isTrashed: Bool) throws
+    /// Clause 17a — the swap step reached, journalled **before** the first rename so a crash
+    /// mid-swap is describable rather than merely broken.
+    func recordConflictSwapStep(id: Int64, step: ConflictSwapStep?) throws
+    /// Clause 20a — the host stamps this when it first renders a closed row, so the row drops on
+    /// the next launch after it has been seen at least once.
+    func acknowledgeConflictClosure(id: Int64, at acknowledgedAt: Date) throws
     @discardableResult func recordError(
         domainId: String,
         errorClass: ErrorClass,
@@ -598,6 +614,49 @@ public final class ExtensionStore: ExtensionStoring {
             try db.execute(
                 sql: "UPDATE conflicts SET resolution = ? WHERE id = ?",
                 arguments: [resolution.rawValue, id]
+            )
+        }
+    }
+
+    public func closeConflict(
+        id: Int64,
+        resolution: ConflictResolution,
+        at closedAt: Date
+    ) throws {
+        try store.writeSyncState("closeConflict") { db in
+            try db.execute(
+                sql: "UPDATE conflicts SET resolution = ?, closed_at = ? WHERE id = ?",
+                arguments: [resolution.rawValue, closedAt, id]
+            )
+        }
+    }
+
+    public func markConflictTrashed(id: Int64, side: ConflictSide, isTrashed: Bool) throws {
+        // The column name comes from the enum, never from a caller: it is interpolated into the
+        // statement and a caller-supplied string here would be an injection point.
+        let column = side.trashedColumn
+        try store.writeSyncState("markConflictTrashed") { db in
+            try db.execute(
+                sql: "UPDATE conflicts SET \(column) = ? WHERE id = ?",
+                arguments: [isTrashed, id]
+            )
+        }
+    }
+
+    public func recordConflictSwapStep(id: Int64, step: ConflictSwapStep?) throws {
+        try store.writeSyncState("recordConflictSwapStep") { db in
+            try db.execute(
+                sql: "UPDATE conflicts SET swap_step = ? WHERE id = ?",
+                arguments: [step?.rawValue, id]
+            )
+        }
+    }
+
+    public func acknowledgeConflictClosure(id: Int64, at acknowledgedAt: Date) throws {
+        try store.writeSyncState("acknowledgeConflictClosure") { db in
+            try db.execute(
+                sql: "UPDATE conflicts SET closure_acknowledged_at = ? WHERE id = ?",
+                arguments: [acknowledgedAt, id]
             )
         }
     }

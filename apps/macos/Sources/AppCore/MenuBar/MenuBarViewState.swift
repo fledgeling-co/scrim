@@ -16,6 +16,9 @@ public struct MenuBarViewState: Equatable, Sendable {
     public var storage: StorageViewModel?
     public var accounts: [MenuBarAccountRow]
     public var attention: [AttentionGroup]
+    /// SCR-0017 clause 16 — the open conflicts, plus any clause-20a closure still owed its one
+    /// showing.
+    public var conflicts: [ConflictRow]
     public var header: TransferListHeader
     public var lastCheckedAt: Date?
     /// Non-nil only while a pause or resume left a mixed outcome (clause 10).
@@ -33,6 +36,7 @@ public struct MenuBarViewState: Equatable, Sendable {
         storage: StorageViewModel? = nil,
         accounts: [MenuBarAccountRow] = [],
         attention: [AttentionGroup] = [],
+        conflicts: [ConflictRow] = [],
         header: TransferListHeader = TransferListHeader(totalCount: 0, showsTruncationNotice: false),
         lastCheckedAt: Date? = nil,
         partialOutcome: PauseOutcome? = nil,
@@ -48,6 +52,7 @@ public struct MenuBarViewState: Equatable, Sendable {
         self.storage = storage
         self.accounts = accounts
         self.attention = attention
+        self.conflicts = conflicts
         self.header = header
         self.lastCheckedAt = lastCheckedAt
         self.partialOutcome = partialOutcome
