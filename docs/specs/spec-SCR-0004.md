@@ -1,9 +1,12 @@
 # spec-SCR-0004 — Finder location per Google account
 
-**Status:** Triaged · needs input (see Open questions) · **Surface:** macos · **Pipeline:** native / device-gated · **Priority:** P0
+**Status:** Triaged · ready to plan · **Surface:** macos · **Pipeline:** native / device-gated · **Priority:** P0
 **Brief:** `docs/features-to-triage/consumed/SCR-fileprovider-domain-lifecycle.md`
 **Depends on:** SCR-0001 (shared durable store), SCR-0002 (Google sign-in + shared token storage)
-**Adversarial review:** 2026-08-15, **in-family** (out-of-family lane rate-limited until 2026-08-20) — see final Risk.
+**Adversarial review:** 2026-08-15 in-family, then 2026-08-15 **out-of-family** (grok-4.6, a different
+model family — see `docs/reviews/review-SCR-0004.md`). The out-of-family pass found six defects the
+in-family pass missed, three of them contradictions with *other* specs, and settled all four open
+questions. Its corrections are applied below.
 
 ## Summary
 
@@ -94,9 +97,14 @@ No "current account" concept may exist anywhere in the product.
    (`FILEPROVIDER_API_AVAILABILITY_DESKTOP`) and the external-volume initialiser — is explicitly out
    of scope. Raising the floor is a separate decision that costs supported OS versions and buys this
    spec nothing.
-2. The domain identifier is a stable per-account UUID minted at first sign-in and persisted in the
-   shared store (SCR-0001). It is never the email address, never a Drive user id, and never derived
-   from anything the user can change.
+2. The domain identifier is a stable per-account UUID minted at first sign-in and persisted as a
+   required `domainIdentifier` field on the **account record** (SCR-0002's `AccountRecordStore`,
+   whose fields become id, email, display name, `domainIdentifier`, connection state, last error
+   class). It is deliberately *not* a SCR-0001 sync table: SCR-0001's tables are `items`,
+   `sync_anchors`, `transfers`, `pins`, `conflicts`, `errors` and `commands`, none of which carry
+   account identity, so an earlier draft of this clause pointed at a column that does not exist and
+   AC1 had nothing to assert against. It is never the email address, never a Drive user id, and never
+   derived from anything the user can change.
 3. The identifier must contain no character from the set `[/:]` — documented on both
    `NSFileProviderDomain` initialisers (`NSFileProviderDomain.h`) as a caller obligation, **not**
    validated by the framework. A UUID string satisfies it; our own factory for the domain identifier
@@ -119,9 +127,12 @@ No "current account" concept may exist anywhere in the product.
 7. On every host-app launch the app calls `NSFileProviderManager.getDomainsWithCompletionHandler(_:)`
    and reconciles against the account list in the shared store before any `add`. It never calls
    `add` unconditionally.
-8. Reconciliation is three-way: an account with no domain is added; a domain whose `displayName`
-   differs from the account's is re-added with the same identifier to update it; a domain with no
-   corresponding account is surfaced as an orphan (clause 21), never silently removed.
+8. Reconciliation is four-way: an account whose connection state is not signed-out and that has no
+   domain is added; a domain whose `displayName` differs from the account's is re-added with the same
+   identifier to update it; a domain whose account is signed-out is left registered and **is not an
+   orphan**; a domain with no corresponding account row is surfaced as an orphan (clause 21), never
+   silently removed. Sign-out does not take the clause 16 path — see clause 16a. A domain with
+   `userEnabled == NO` counts as a matched pair and is left alone (clause 24).
 9. `add` failing with `NSFileWriteFileExistsError` is handled as a recoverable state, not a crash or
    a user-facing error: the app logs it, retains the account row, and presents the repair path in
    clause 21. No launch path may `try!` or force-unwrap around domain registration.
@@ -153,21 +164,53 @@ No "current account" concept may exist anywhere in the product.
     `preservedLocation` holding those items. Clause 17 applies to this path as much as to clause 13's.
     The copy must therefore say what actually happens — "Frees the space used by downloaded copies.
     Files with changes that haven't reached Drive are kept in a folder on this Mac." — and
-    `settings-accounts-remove.html` needs that revision before implementation. Whether the label can
-    honestly become "remove everything" depends on the first open question below.
+    `settings-accounts-remove.html` needs that revision before implementation. The label stays
+    "Remove downloaded files too". It does not become "remove everything", and `.removeAll` is not
+    used on this path: its header comment is "Don't keep any files that are current in the domain",
+    which is the opposite of the dirty-data guarantee. The keep-downloads path (clause 13,
+    `.preserveDownloadedUserData`) keeps downloaded bytes, dirty or not, and does **not**
+    contractually keep a dirty change that was never downloaded — so the dialog says downloaded
+    copies are kept or freed according to the choice, and that files with changes that have not
+    reached Drive and are on this Mac are kept. It must not say "whichever option, every unsynced
+    change survives."
 15. `removeAllDomainsWithCompletionHandler` is not called anywhere in the **product source**. The
     XCTest target may not call it either (it would destroy a developer's other providers' domains);
     fixture teardown removes only the domains the fixture itself added, by identifier, via
     `removeDomain(_:mode:.removeAll)` — the one sanctioned `.removeAll` call site in the repository,
     which is why AC11 is scoped to product source rather than repository-wide.
 16. Removal sequence is: `disconnect(reason:options:[])` on the account's manager → remove the domain
-    → delete the account's refresh token from the Keychain → delete its rows from the shared store.
-    A failure at any step leaves the account row present and marked as needing repair rather than
-    half-deleted, and the step reached is recorded so the repair path (clause 21) resumes rather than
-    restarts. The disconnection is non-temporary: `DisconnectionOptions.temporary` is documented for
-    "e.g. an update", where a non-temporary disconnection is "used in preparation of a log-out"
-    (`NSFileProviderManager.h`), which is this case. See the evidence section for why the domain is
-    removed before the token is cleared, against `openai-gpt56.md` §1.3.
+    → delete the account's refresh token from the Keychain → **purge every domain-scoped row for that
+    identifier** via a host-legal `purgeDomain(_:)` on the shared store, and delete the account
+    record. A failure at any step leaves the account row present and marked as needing repair rather
+    than half-deleted, and the step reached is recorded so the repair path (clause 21) resumes from
+    that step rather than restarting. The disconnection is non-temporary:
+    `DisconnectionOptions.temporary` is documented for "e.g. an update", where a non-temporary
+    disconnection is "used in preparation of a log-out" (`NSFileProviderManager.h`), which is this
+    case. See the evidence section for why the domain is removed before the token is cleared, against
+    `openai-gpt56.md` §1.3.
+
+    **`purgeDomain(_:)` is a host-role exception to SCR-0001 R4 and SCR-0001 must expose it as one.**
+    R4 confines the sync tables (`items`, `sync_anchors`, `transfers`, `pins`, `conflicts`, `errors`)
+    to extension-role handles — but after `removeDomain` there is no extension instance left to do
+    the deleting, and clause 2 mints a *fresh* UUID when the same Google account signs in again, so
+    without this the old rows become permanently unreachable. A removed-and-re-added 100,000-item
+    account otherwise leaves a 100,000-row corpse in the store, and an acceptance criterion that only
+    checks the account record stays green over it. Purge is the one host write to those tables, it
+    happens only after the domain is deregistered (so no extension can be racing it), and it is
+    scoped by domain identifier.
+
+16a. **Sign-out is not removal.** Signing out of an account that is not being removed leaves the
+    domain registered. The host calls `disconnect(reason:options:[])` (non-temporary — "preparation
+    of a log-out") on that account's manager, then runs SCR-0002's credential teardown (revoke,
+    delete the Keychain item) **without deleting the account record**. The row remains with
+    connection state `signed-out` and the domain stays browsable, which is what
+    `settings-accounts.html` ("signed out · local files kept" with a Sign in action) and
+    `menubar-accounts.html` both draw. Signing back in restores credentials in place and calls
+    `reconnect`. This clause deliberately does not follow SCR-0002 R25's "clears the account record"
+    for sign-out: deleting the row while the domain is registered makes it an orphan under clause 8,
+    and deleting both erases the Settings row the mocks require. Deregistering while keeping the row
+    is worse still — clause 8's first arm would then re-add the domain on **every launch**, an
+    infinite add loop rather than an orphan. Removal is clauses 12–16; this is not that.
 17. The `preservedLocation` URL returned by the removal completion is stored and surfaced as a
     "Reveal in Finder" affordance in the post-removal confirmation, on **both** removal paths. When
     it is `nil`, the affordance is omitted rather than pointing at a guessed path. The parameter is
@@ -194,9 +237,23 @@ No "current account" concept may exist anywhere in the product.
 
 **Repair, disconnect, and status**
 
-21. An orphaned or unregisterable domain is presented as one repair row in Settings → Accounts with a
-    single action that removes the stale domain (`.preserveDownloadedUserData`) and re-adds it. Copy
-    names the fix and does not blame the user (`DESIGN.md`).
+21. **Two different broken states, two different actions. They must not share a button.**
+
+    - **21a — Orphan** (a registered domain whose identifier has no live account row). One action:
+      `removeDomain(_:mode:.preserveDownloadedUserData)`, and **no re-add**. Re-adding an orphan
+      recreates a sidebar entry with no account behind it — still an orphan, plus a second replica
+      directory. This matches SCR-0014 R23, which already specifies Remove-only for a stale location.
+    - **21b — Unregisterable** (an account row whose `add` failed, typically
+      `NSFileWriteFileExistsError` from a leftover replication directory). One action:
+      `removeDomain(_:mode:.preserveDownloadedUserData)` followed by one `add` with the same
+      identifier.
+    - **21c — Interrupted removal** (clause 16 failed partway). The action runs **only the remaining
+      suffix** of clause 16 from the recorded step. It is never remove-and-re-add: if `removeDomain`
+      already succeeded and the Keychain delete failed, restarting would `add` a domain whose token
+      is still present, producing exactly the authentication-failing extension that clause 16's
+      ordering exists to prevent.
+
+    Copy names the fix and does not blame the user (`DESIGN.md`).
 22. **Mechanism only, not the control.** Per-account pause/resume is implemented as
     `disconnect(reason:options:completionHandler:)` / `reconnect(completionHandler:)` on that
     account's `NSFileProviderManager` and nowhere else — no custom XPC command, no app-level "paused"
@@ -206,12 +263,27 @@ No "current account" concept may exist anywhere in the product.
     independently — pausing one does not pause the other". The control itself lives with the menu bar
     (SCR-0008, `menubar-popover-paused.html`). What this spec guarantees is the isolation that hint
     asserts: disconnecting one account's manager has no effect on another's.
-23. Settings → Accounts and the menu-bar Accounts popover render one row per registered domain, read
-    from `getDomainsWithCompletionHandler`. Neither surface offers an account switcher, a "current
-    account", or any control that unmounts one account to view another. Per-account *state* beyond
-    what a `NSFileProviderDomain` carries (`displayName`, `identifier`, `isDisconnected`,
-    `userEnabled`) is out of scope here — the mocks' item counts and byte totals come from SCR-0005
-    and SCR-0016, and the rows render without them until those land.
+23. Settings → Accounts and the menu-bar Accounts popover render the **union** of (a) account rows in
+    the shared store and (b) this provider's domains from `getDomainsWithCompletionHandler`. Reading
+    only registered domains would make the repair path unreachable: `NSFileWriteFileExistsError` is
+    precisely the case where the domain is *not* registered, so `getDomains` never returns it and the
+    account row clause 9 retains would be invisible on both surfaces that are supposed to offer the
+    repair. A domain matched to an account is the normal row; an account with no domain is the
+    unregisterable, signed-out or in-repair row; a domain with no account is the orphan row (21a).
+    Neither surface offers an account switcher, a "current account", or any control that unmounts one
+    account to view another. Per-account *state* beyond what a `NSFileProviderDomain` carries
+    (`displayName`, `identifier`, `isDisconnected`, `userEnabled`) is out of scope here — the mocks'
+    item counts and byte totals come from SCR-0005 and SCR-0016, and the rows render without them
+    until those land.
+
+24. When a freshly fetched domain has `userEnabled == NO`, the host does not `add`, re-add,
+    `removeDomain`, `disconnect` or `reconnect`, and does not mark the account as needing repair. The
+    property is `readonly` (`NSFileProviderDomain.h`), so the only response available to us is copy:
+    the Settings and menu-bar rows state that the location is turned off in System Settings and that
+    turning it on there is what brings it back in Finder. A `userEnabled == NO` domain is **not** an
+    orphan and is not clause 21 — treating it as one would run a remove-and-re-add and discard the
+    replica the user still has, because they flipped a switch we cannot flip back. Clause 8 treats it
+    as a matched pair and does not attempt to "update" it via re-add.
 
 ## Acceptance criteria
 
@@ -229,8 +301,10 @@ fetched `NSFileProviderDomain` — the class is an immutable snapshot, so a reta
 reflects a later `disconnect` or `displayName` update. `addDomain` and `removeDomain` completion
 handlers are the sync points; no assertion runs on a timer.
 
-Two criteria (AC6, AC7) cannot run until later specs land, and are marked as such rather than
-presented as gates on this one.
+AC6's bytes-intact half and AC7's dirty-item experiment do not gate this spec; they are owned by
+SCR-0006 and SCR-0007. Gating this spec on them would be a cycle: SCR-0006 and SCR-0007 both need a
+registered domain, which is what this spec builds. What gates this spec is the call-site half of
+each, written below.
 
 - **AC1** After completing sign-in for account A, `getDomainsWithCompletionHandler` returns exactly
   one domain bearing this run's identifiers; its `displayName` equals A's email and its `identifier`
@@ -260,25 +334,27 @@ presented as gates on this one.
   it returns `NSFileWriteFileExistsError`, the inference is wrong, clause 8's update path does not
   exist, and clause 8 and clause 21 must be merged before implementation continues — record the
   outcome in this spec either way. (R8)
-- **AC6 — deferred to SCR-0006.** "Every file that was materialized before removal is readable at
-  the returned `preservedLocation` with its bytes intact" cannot be asserted here: materializing a
-  file requires `fetchContents`, which is SCR-0006 and out of scope. What this spec asserts instead:
-  removal via "Keep downloaded files on this Mac" issues exactly one
-  `removeDomain(_:mode:.preserveDownloadedUserData)`, the completion returns without error, and the
-  returned `preservedLocation` — when non-`nil` — exists on disk and is readable. The bytes-intact
-  assertion is added to SCR-0006's suite. (R13, R17)
-- **AC7 — a spike, not a gate; blocked on SCR-0007.** "With at least one item carrying unsynced
-  local changes…" requires the upload/dirty machinery of SCR-0007. It is also the empirical answer to
-  the first open question below, and its failure would be a framework fact rather than a defect this
-  spec can fix. Run it once SCR-0007 lands; if `.preserveDirtyUserData` does not in fact preserve the
-  item, clause 14's mode is not the problem — the *copy* is, and the "Remove downloaded files too"
-  option must be relabelled or removed. Within this spec, assert only that "Remove downloaded files
-  too" issues exactly one `removeDomain(_:mode:.preserveDirtyUserData)` and never `.removeAll`. (R14)
-- **AC8** After a removal completes, no Keychain item and no shared-store row remains for that
-  account, and the other account's domain is still registered with `isDisconnected == false`.
-  Separately, injecting a failure at each of clause 16's four steps in turn leaves the account row
-  present, marked as needing repair, and recording the step reached — the ordering is the mitigation
-  for the worst failure state in this feature and nothing else asserts it. (R16)
+- **AC6 — the call site gates this spec; bytes-intact is SCR-0006.** Removal via "Keep downloaded
+  files on this Mac" issues exactly one `removeDomain(_:mode:.preserveDownloadedUserData)`, the
+  completion returns without error, and the returned `preservedLocation` — when non-`nil` — exists on
+  disk and is readable. "Every file that was materialized before removal is readable at that URL with
+  its bytes intact" needs `fetchContents`, so it is added to SCR-0006's suite and does not block
+  merge here. (R13, R17)
+- **AC7 — the call site gates this spec; the dirty-item experiment is SCR-0007 and is not a
+  mode-change licence.** "Remove downloaded files too" issues exactly one
+  `removeDomain(_:mode:.preserveDirtyUserData)` and never `.removeAll`. The empirical check that a
+  dirty item survives that call runs once SCR-0007 can create one; if it fails, that is a framework
+  fact and the *copy* changes (A4), not the mode. (R14)
+- **AC8** After a removal completes, no Keychain item remains for that account, no account record
+  remains, **and a scan of every domain-scoped table (`items`, `sync_anchors`, `transfers`, `pins`,
+  `conflicts`, `errors`) returns zero rows for that domain identifier** — the account record alone is
+  not the assertion, because deleting only it leaves the sync rows permanently unreachable once
+  clause 2 mints a new UUID at the next sign-in. The other account's domain is still registered with
+  `isDisconnected == false`. Separately, injecting a failure at each of clause 16's steps in turn
+  leaves the account row present, marked as needing repair, and recording the step reached; invoking
+  repair then runs **only the remaining suffix** from that step, and specifically a failure after
+  `removeDomain` issues no further `add` before the token and rows are gone. The ordering is the
+  mitigation for the worst failure state in this feature and nothing else asserts it. (R16, R21c)
 - **AC9** `disconnect(reason:options:[], completionHandler:)` on account A's manager, then re-fetching
   domains, shows A's `isDisconnected == true` and B's `isDisconnected == false`; `reconnect` returns A
   to `false`. (R22)
@@ -305,6 +381,24 @@ presented as gates on this one.
   block, asserted by the same source scan as AC11, with the same positive control. (R20)
 - **AC13** No `try!`, `as!` or force-unwrap appears on any path between launch and the
   `addDomain`/`removeDomain` completion handlers, asserted by the source scan. (R9)
+- **AC14** Sign-out of account A (not Remove) leaves A's domain registered with
+  `isDisconnected == true`, leaves A's account record in the store with connection state
+  `signed-out`, deletes A's Keychain item, and does not call `removeDomain`. Account B is unchanged.
+  A launch reconciliation run after sign-out and before sign-in issues **no** `add` for A — this is
+  the assertion that catches the infinite add loop. Signing A back in calls `reconnect` and a
+  subsequent fetch shows `isDisconnected == false`. (R8, R16a)
+- **AC15** For a fixture domain whose freshly fetched snapshot has `userEnabled == NO` and a matching
+  account row: launch reconciliation issues zero `addDomain`, `removeDomain`, `disconnect` and
+  `reconnect` calls for that identifier, the account row is not in the repair state, and the Settings
+  row carries the System Settings copy. (R24)
+- **AC16** The `NSFileProviderDomainDidChange` observer is registered only after the first
+  `getDomainsWithCompletionHandler` call has completed, asserted by ordering the two against a
+  recorded call log. An observer registered first receives nothing and fails silently, which the
+  header states plainly and no other criterion catches. (R11)
+- **AC17** Orphan repair (21a) issues exactly one `removeDomain(_:mode:.preserveDownloadedUserData)`
+  for that identifier and **no** `add`; unregisterable repair (21b) issues exactly one
+  `removeDomain` followed by exactly one `add` with the same identifier. Asserted separately, because
+  a single shared repair action passes whichever one it is tested against. (R21a, R21b)
 
 ## Out of scope
 
@@ -314,6 +408,14 @@ shared store schema (SCR-0001); menu-bar aggregate status beyond the per-account
 badges and decorations (SCR-0009); `claimKnownFolders` / Desktop & Documents replication;
 `NSFileProviderDomain(displayName:userInfo:volumeURL:)` external-volume domains; a user-editable
 display label; Shared Drives as separate domains.
+
+**Consuming SCR-0002 R24's cleared auth state (`signalErrorResolved` / `signalEnumerator`) is not
+this spec's.** R24 assigns it here, but this spec never accepts it, SCR-0006 clause 18 says the
+signal is SCR-0018's, and the result is a gap nobody owns: a domain that stays `notAuthenticated`
+after a successful Sign in until something unrelated happens to signal. It belongs to SCR-0018
+(recovery) and SCR-0006 (the `notAuthenticated` reporting half). This spec owns `disconnect` /
+`reconnect` and domain add/remove only — including the `reconnect` that follows sign-in of a
+signed-out account (clause 16a), which is a different call from R24's.
 
 Deferred out of this spec but present in the mocks, so the mocks render without them: the removal
 dialog's on-disk byte total (clause 12, follow-up on SCR-0016), the unsynced-changes count (clause 18,
@@ -336,11 +438,16 @@ clause 14.
 - **A3** The host app is the only process that registers or removes domains; the extension never
   calls `add` or `remove`. `NSFileProviderManager.h` permits both processes to use the manager, so
   this is our constraint, not the framework's, and nothing enforces it but code review.
-- **A4** `.preserveDirtyUserData` preserves locally-modified content on macOS. The header comment
-  ("keeps the at least all the dirty corresponding user data around") supports this; the exact
-  boundary between "dirty" and "current" is untested and is why `.removeAll` is banned rather than
-  merely discouraged. AC7 is the experiment; until it runs, clause 14's user-facing copy must not
-  promise the space is fully reclaimed.
+- **A4** `.preserveDirtyUserData` is the user-facing mode that keeps dirty content on macOS. The
+  header comment ("keeps the at least all the dirty corresponding user data around") is the contract;
+  `.removeAll` is the mode that explicitly refuses it ("Don't keep any files that are current in the
+  domain"). **Decided 2026-08-15 by out-of-family review:** clause 14 stands without an empirical
+  `.removeAll` trial, because the bet is asymmetric — if `.removeAll` secretly preserved dirty data
+  we would leave a small preserved folder we can still clean up, whereas if the header is right and
+  we switched, we destroy unsynced edits. AC7 still runs once SCR-0007 lands, as confirmation, never
+  as permission to change the mode. Until it runs, user-facing copy must not promise the space is
+  fully reclaimed, and must not promise that a dirty-but-never-downloaded change survives the
+  keep-downloads path.
 - **A5** `supportsSyncingTrash` is left at its documented default of `YES` (`macos(13.0)`, verified in
   `NSFileProviderDomain.h`); trash behaviour is not specified here. Note the consequence: with it
   `YES`, the system reparents trashed files to `NSFileProviderTrashContainerItemIdentifier`, which
@@ -349,26 +456,36 @@ clause 14.
   a boundary, explicit error handling, CP §7 self-review) apply, and Swift specifics take the
   `docs/NEW_PROJECT_BEST_PRACTICES.md` default.
 
-## Open questions
+## Decisions (formerly open questions)
 
-These are decisions for a human; the first two change shipped behaviour and the third changes the
-copy.
+All four were settled on 2026-08-15 by out-of-family review (`docs/reviews/review-SCR-0004.md`);
+none was blocked on a human, a later spec, or an experiment we cannot run. Recorded here rather than
+deleted, so a later reader sees what was decided and on what grounds.
 
-- **Does `.removeAll` in fact destroy dirty user data, or does the framework preserve it regardless?**
-  Answering it empirically would let the "Remove downloaded files too" path use the mode its name
-  implies; until then clause 14 stands and the option's copy overstates what it frees (clause 14).
-  Blocked on SCR-0007 for a dirty item to test with.
-- Should a signed-out-but-not-removed account keep its domain registered (browsable but
-  disconnected) or deregister it? `settings-accounts.html` shows "signed out · local files kept",
-  which reads as *registered and disconnected*, but the mock does not settle it. This is load-bearing
-  for clause 8's reconciliation: a deregistered signed-out account looks identical to an orphan.
-- What is the correct behaviour when the user disables the domain in System Settings
-  (`NSFileProviderDomain.userEnabled == NO`)? It is readable but not writable by us
-  (`NSFileProviderDomain.h`), so the only available response is copy in the account row.
-- **Do AC6 and AC7 gate this spec, or does it ship with them deferred to SCR-0006/SCR-0007?** They
-  are the only criteria covering whether files actually survive a removal, which is the promise the
-  removal dialog makes. Shipping without them means the file-preservation guarantee is unasserted at
-  merge. This is a sequencing call, not a technical one.
+- **Does `.removeAll` destroy dirty user data?** Immaterial — clause 14's mode stands and `.removeAll`
+  is banned on every user path regardless of the answer. The bet is asymmetric (A4). AC7 confirms,
+  it does not license a change.
+- **Signed-out but not removed: registered or deregistered?** **Registered and disconnected**, account
+  record kept (clause 16a). Deregistering while keeping the row makes clause 8 re-add the domain on
+  every launch; deregistering and clearing the row deletes the Settings row the mocks require. The
+  framing "a deregistered signed-out account looks identical to an orphan" was the wrong picture: it
+  is only true if the row is gone too, and then it is a *removal*, not a sign-out.
+- **`userEnabled == NO`?** Copy only, no API response (clause 24). The property is `readonly`; running
+  clause 21's repair against it would discard the user's replica because they flipped a system switch.
+- **Do AC6/AC7 gate this spec?** No — their call-site halves do, and the bytes-intact and dirty-item
+  assertions move to SCR-0006 and SCR-0007. Gating here would be a dependency cycle.
+
+## Cross-spec changes this review requires
+
+These land in the specs named, not here, and **must be applied before those items are considered
+finished** — each is a contradiction, not a preference:
+
+- **SCR-0002** — `AccountRecordStore` gains a required `domainIdentifier` field (clause 2), and R25's
+  "clears the account record" no longer applies to sign-out (clause 16a); credential teardown still
+  runs. R24's `signalErrorResolved` / `signalEnumerator` assignment moves to SCR-0018 / SCR-0006.
+- **SCR-0001** — expose `purgeDomain(_:)` as a documented host-role exception to R4 (clause 16).
+- **SCR-0014** — R23's Remove-only stale-location action is now consistent with clause 21a; no change,
+  recorded so the agreement is deliberate rather than coincidental.
 
 ## Risks
 
@@ -399,9 +516,10 @@ copy.
 - **`preservedLocation` may be `nil`** on a path the tests do not cover, and a UI that assumes a URL
   would present a dead "Reveal in Finder". Clause 17 handles it; a regression here is invisible until
   a user removes an account with nothing materialized.
-- **This spec was reviewed in-family.** The adversarial review that produced the corrections above
-  ran on the same model family that drafted the spec, because the out-of-family lane (codex
-  gpt-5.6-sol) is rate-limited until 2026-08-20. Shared blind spots are unexcluded; the SDK-header
-  claims were re-derived from the headers directly rather than taken from the draft, but the
-  *reasoning* was not independently checked. Re-run the out-of-family pass after 2026-08-20 if this
-  spec is still unimplemented.
+- **This spec has now been reviewed out-of-family.** The in-family pass alone left six defects
+  standing, three of them contradictions with other specs that no single-spec reading could catch
+  (`docs/reviews/review-SCR-0004.md`). The substitute lane was grok-4.6, not codex `gpt-5.6-sol`
+  (rate-limited until 2026-08-20) — a different family, which is the property the pass was buying,
+  recorded as a substitution rather than as the original gate. The out-of-family pass independently
+  re-derived every SDK-header claim from the headers and confirmed them; what it changed was the
+  reasoning built on top of them.
