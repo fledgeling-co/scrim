@@ -1,0 +1,55 @@
+{
+  "candidate": "icon-A.svg",
+  "reference": "icon-C-776f73.png",
+  "tier": "numpy (no torch: luminance+ssim+edges only)",
+  "metric_version": 2,
+  "label": "new-master",
+  "sizes": {
+    "1024": {
+      "lum_delta": 0.0981,
+      "ssim": 0.7423,
+      "edge_f1": 0.0616,
+      "mask_iou": null,
+      "self_contrast": 0.5275,
+      "ref_self_contrast": 0.3705,
+      "composite": 0.525
+    },
+    "256": {
+      "lum_delta": 0.0968,
+      "ssim": 0.6431,
+      "edge_f1": 0.0353,
+      "mask_iou": null,
+      "self_contrast": 0.5261,
+      "ref_self_contrast": 0.3699,
+      "composite": 0.4805
+    },
+    "128": {
+      "lum_delta": 0.0962,
+      "ssim": 0.551,
+      "edge_f1": 0.2044,
+      "mask_iou": null,
+      "self_contrast": 0.525,
+      "ref_self_contrast": 0.3705,
+      "composite": 0.4868
+    },
+    "32": {
+      "lum_delta": 0.0936,
+      "ssim": 0.5238,
+      "edge_f1": 0.7022,
+      "mask_iou": null,
+      "self_contrast": 0.5092,
+      "ref_self_contrast": 0.3708,
+      "composite": 0.6244
+    },
+    "16": {
+      "lum_delta": 0.092,
+      "ssim": 0.5651,
+      "edge_f1": 0.8006,
+      "mask_iou": null,
+      "self_contrast": 0.5004,
+      "ref_self_contrast": 0.3745,
+      "composite": 0.6845
+    }
+  },
+  "render_hash": "6d0313be904ff16f"
+}
