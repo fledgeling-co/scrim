@@ -1,16 +1,17 @@
 # SCR-0008 — The menu bar control plane
 
-**Status:** Needs input — two blocking items (B1, B2) under Open questions
+**Status:** Ready to plan — B1 and B2 both decided (see Decisions)
 **Surface:** macOS (`apps/macos`) · **Pipeline:** native / device-gated · **Priority:** P1
 **Brief:** `docs/features-to-triage/consumed/SCR-menubar-status-app.md`
 **Mocks:** `design/mocks/html/menubar-icon-states.html`, `-popover-idle`, `-popover-syncing`,
 `-popover-paused`, `-transfers-expanded`, `-pinned-roots`, `-storage`, `-accounts`, `-signed-out`;
 `-errors` **for layout only** — its rows, grouping semantics and copy belong to SCR-0018.
 
-> **Review-lane note (2026-08-15).** The adversarial review of this spec ran **in-family** — a
-> Claude model reviewing a Claude-authored spec — because the out-of-family lane
-> (`codex gpt-5.6-sol`) is rate-limited until 2026-08-20. Shared-blind-spot risk is therefore
-> unretired; re-run the review out-of-family before this spec grounds a shipped claim.
+> **Review lanes (2026-08-15).** Reviewed in-family first, then **out-of-family** by `grok-4.6` — a
+> different model family, standing in for the rate-limited `codex gpt-5.6-sol` lane and recorded as a
+> substitution rather than the original gate. That pass found five defects the in-family review
+> missed, four of them contradictions with *other* specs and one an API that does not exist, and
+> settled both blocking questions. See `docs/reviews/review-SCR-0008.md`.
 
 ## Summary
 
@@ -221,10 +222,12 @@ command channel.
 18. The storage panel (`menubar-storage.html`) shows Drive quota and local materialized bytes as
     two separate figures with two separate bars, splits local into kept-offline (not evictable)
     and cached (macOS may reclaim), and never combines them into one bar. The Drive line renders
-    `usage` of `limit`; the only breakdown the API supports is `usageInDrive` versus the
-    remainder (`usage - usageInDrive`), which may be labelled only as other Google services.
-    **Per-service figures for Gmail and Photos, as drawn in the mock, are not obtainable from
-    `about.get` and must not be implemented** — see B1.
+    `usage` of `limit`, then exactly one breakdown: `Drive <usageInDrive>` and
+    `Other Google services <usage − usageInDrive>`. **Gmail and Photos figures, as drawn in the mock,
+    are not obtainable from `about.get` and are not drawn.** No third "Trash" line —
+    `usageInDriveTrash` stays inside whichever side Drive assigned it to. The `Free up space…` button
+    on `menubar-storage.html` is SCR-0016's; this feature renders the two figures and places no Keep
+    Offline control on the panel.
 19. Drive quota is fetched by the **extension** via `about.get`, written to the shared store with
     a `fetchedAt` stamp, and read by the host; the panel renders the cached value with a visible
     staleness fallback and never blocks popover presentation on a network call. The host makes no
@@ -418,30 +421,37 @@ with a dated note and an attached screen recording, not by CI.
   affordance while the status item holds its last known state; it escalates to `error` only if
   the store's own error rows say so.
 
-## Open questions
+## Decisions and remaining open questions
 
-Two are blocking (**B**); the rest are plannable and carry a stated default.
+Both blocking items were settled on 2026-08-15 by out-of-family review
+(`docs/reviews/review-SCR-0008.md`). Nothing here blocks planning or implementation.
 
-- **B1 — the storage mock draws a figure the API cannot supply.** `menubar-storage.html` renders
-  `Drive 38.4 GB · Gmail 2.4 GB · Photos 0.4 GB`, but `about.get`'s `storageQuota` has exactly
-  `limit`, `usage`, `usageInDrive`, `usageInDriveTrash` and no per-service split
-  ([Drive API v3 About reference](https://developers.google.com/workspace/drive/api/reference/rest/v3/about),
-  retrieved 2026-08-15). Clause 18 forbids inventing the split. The replacement copy is a design
-  call: drop the line, or render `Drive 38.4 GB · Other Google services 2.8 GB` by subtraction.
-  Needs a decision plus a mock edit before this section is built.
-- **B2 — animated `syncing` glyph, unmeasured.** No published idle CPU/memory benchmark exists
-  for `MenuBarExtra` on macOS 14–26 (`claude-local.md` §4.2, `<MISSING_DATA>`), and the mock makes
-  `syncing` the one animated state. Measure a continuously animating `MenuBarExtra` label under
-  Instruments with a 10k-item pending set; if idle cost is unacceptable, clause 24's static
-  fallback applies. This is a spike with a defined fallback, so it blocks the animation only.
-- Does the transfer list need a window-style popover variant, or is the separate window (A4) the
-  right split for a list that can run to hundreds of rows? *Default: A4, the separate window.*
-- What is the not-running-extension XPC timeout? *Default: 2s, tunable; AC 12 is written against
-  a configured value so the number does not block planning.* Timeout presentation is settled by
-  A7.
-- Does `complete` deserve its own glyph at all, given how close it reads to `idle`? Clause 4 now
-  separates them by a hold timer; if `design-review` judges the two glyphs indistinguishable in
-  monochrome, collapsing to five states is a smaller change than inventing a distinction.
+- **B1 — the storage breakdown. Decided: `Drive · Other Google services`, by subtraction.**
+  `menubar-storage.html` draws `Drive 38.4 GB · Gmail 2.4 GB · Photos 0.4 GB`, and `about.get`'s
+  `storageQuota` has no per-service split. Dropping the line entirely is worse than a two-part split:
+  the mock exists so Drive quota is not read as "disk on this Mac", *and* so "Drive is full" is not
+  read as "Gmail is fine, so this must be local". An API-true two-part split keeps both lessons.
+  **Cost if wrong:** "Other Google services" may quietly include Drive trash — a slightly broad label,
+  not a fabricated Gmail figure, which would be a false public claim of the kind
+  `docs/MARKETING-FEATURES.md` is graded on. `menubar-storage.html` needs the mock edit before this
+  panel is built: the Gmail/Photos row is **deleted**, not implemented. AC9 already guards the
+  service-name set and now matches the decision.
+- **B2 — the animated `syncing` glyph. Decided: not a blocker; keep it, measure during
+  implementation.** The spec already carries a defined static fallback (clause 24 / A2), so the spike
+  cannot change the architecture. Holding a P1 observer app's whole control plane on an unmeasured
+  idle-cost measurement is how it misses the P0 extension work it exists to watch. **Cost if wrong:**
+  we ship the static glyph — a small visual loss, recoverable in a day — against a blocked menu bar,
+  which is not.
+- **Transfer list: window or popover variant? Decided: A4, a separate `Window` scene.** The mock is a
+  titlebar window, and a popover that can grow to hundreds of rows is the failure A4 exists to avoid.
+  The syncing popover already carries a compact "last N" list (clause 14). Adding a compact slice
+  later is cheap; unpicking hundreds of rows from a popover is not.
+- **Not-running-extension XPC timeout: 2s, tunable.** AC12 is written against a configured value, so
+  the number never blocked planning. Presentation is settled by A7.
+- **Does `complete` deserve its own glyph?** Open, and deliberately left to the eye: clause 4
+  separates it from `idle` by a hold timer, and if `design-review` judges the two indistinguishable
+  in monochrome, collapsing to five states is a smaller change than inventing a distinction. Not a
+  blocker — it changes one glyph, not a code path.
 
 ## Risks
 
