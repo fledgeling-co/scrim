@@ -87,6 +87,25 @@ final class RecordingPauseManager: DomainManaging, @unchecked Sendable {
         if failingDomains.contains(domainID) { throw InjectedFailure(domainID: domainID) }
     }
 
+    /// SCR-0014's four rebuild calls, held to the same rule as `add` and `removeDomain`: pause is
+    /// disconnect/reconnect, and a pause path that reached any of these is a bug this throw makes
+    /// loud rather than a no-op that would let it pass.
+    func reimportItemsBelowRoot(_ identifier: DomainIdentifier) async throws { throw Unreached() }
+
+    func waitForStabilization(_ identifier: DomainIdentifier) async throws { throw Unreached() }
+
+    func disconnectTemporarily(_ identifier: DomainIdentifier, reason: String) async throws {
+        throw Unreached()
+    }
+
+    func importDomain(
+        identifier: DomainIdentifier,
+        displayName: String,
+        fromDirectoryAt url: URL
+    ) async throws {
+        throw Unreached()
+    }
+
     var disconnectCalls: [Call] {
         calls.filter { if case .disconnect = $0 { return true } else { return false } }
     }

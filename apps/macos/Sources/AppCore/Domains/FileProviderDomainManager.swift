@@ -67,6 +67,36 @@ public struct FileProviderDomainManager: DomainManaging {
         try await manager.reconnect()
     }
 
+    // MARK: - SCR-0014
+
+    /// SCR-0014 R16 — the documented non-destructive repair, tried before the composition.
+    public func reimportItemsBelowRoot(_ identifier: DomainIdentifier) async throws {
+        guard let manager = try manager(for: identifier) else { return }
+        try await manager.reimportItems(below: .rootContainer)
+    }
+
+    public func waitForStabilization(_ identifier: DomainIdentifier) async throws {
+        guard let manager = try manager(for: identifier) else { return }
+        try await manager.waitForStabilization()
+    }
+
+    public func disconnectTemporarily(_ identifier: DomainIdentifier, reason: String) async throws {
+        guard let manager = try manager(for: identifier) else { return }
+        try await manager.disconnect(reason: reason, options: .temporary)
+    }
+
+    public func importDomain(
+        identifier: DomainIdentifier,
+        displayName: String,
+        fromDirectoryAt url: URL
+    ) async throws {
+        let domain = NSFileProviderDomain(
+            identifier: NSFileProviderDomainIdentifier(rawValue: identifier.rawValue),
+            displayName: displayName
+        )
+        try await NSFileProviderManager.import(domain, fromDirectoryAt: url)
+    }
+
     /// `NSFileProviderManager(for:)` returns `nil` for a domain the system does not know, which
     /// is a reachable state rather than a programming error — a repair row exists precisely
     /// because a domain can be missing. Treated as "nothing to disconnect".
@@ -107,7 +137,9 @@ extension DomainSnapshot {
             identifier: identifier,
             displayName: domain.displayName,
             isDisconnected: domain.isDisconnected,
-            userEnabled: domain.userEnabled
+            userEnabled: domain.userEnabled,
+            hidden: domain.isHidden,
+            replicated: domain.isReplicated
         )
     }
 }
