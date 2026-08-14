@@ -15,7 +15,10 @@ let package = Package(
         .package(url: "https://github.com/groue/GRDB.swift.git", from: "7.11.0")
     ],
     targets: [
-        .target(name: "AppCore", path: "Sources/AppCore"),
+        // SCR-0004 clause 16 needs SCR-0001's host-role `purgeDomain(_:)`, so the adapter
+        // (`Domains/SyncStoreDomainPurge.swift`) needs both modules in scope. Wiring it in
+        // AppMain instead would put it where only Xcode compiles it, outside this gate.
+        .target(name: "AppCore", dependencies: ["SyncStore"], path: "Sources/AppCore"),
         // SwiftUI screens live in the package (not AppMain) so `swift build` compiles
         // them — a view written into AppMain is only ever compiled by Xcode and would
         // ship outside the gate.
@@ -25,6 +28,12 @@ let package = Package(
             dependencies: [.product(name: "GRDB", package: "GRDB.swift")],
             path: "Sources/SyncStore"
         ),
+        // SCR-0004 R1 — the File Provider extension's principal class. It is an SPM target as
+        // well as an Xcode target so `swift build` type-checks it: the Xcode extension target
+        // compiles these sources directly and does not link this product, so nothing is built
+        // twice into one binary. Without it the one file that decides whether a domain can mount
+        // at all would be the only source in the repo outside the gate.
+        .target(name: "FileProviderExtension", path: "Sources/FileProviderExtension"),
         // Second OS process for the cross-process advisory-lock test (SCR-0002 A11b).
         .executableTarget(name: "ScrimLockProbe", path: "Sources/ScrimLockProbe"),
         // Multi-process fixture driven by the SPM tests (AC3) and by the entitled
