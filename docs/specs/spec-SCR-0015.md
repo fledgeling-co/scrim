@@ -104,10 +104,13 @@ feed them, which is the brief's second open question.
 5. Each run begins from a fully evicted tree. The reset clears the root's `contentPolicy` back to
    `.downloadLazily` first — an eagerly-pinned root makes every descendant a `nonEvictable` blocker
    and `evictItem` fails `nonEvictableChildren` (`claude-local.md` §2.3; SCR-0016 clause 11) — then
-   calls `evictItem` on the root, then confirms zero materialized descendants. The confirmation reads
-   the system's own materialization state (File Provider metrics export, A7), not only Scrim's store,
+   calls `evictItem` on the root, then **re-establishes the folder skeleton** with
+   `requestDownloadForItem` per folder, then confirms zero materialized *blobs* with the folder count
+   intact (AC2). The confirmation reads
+   the system's own materialization state (`enumeratorForMaterializedItems`, A7), not only Scrim's store,
    because a store the harness writes cannot witness a failed evict. A reset that reports a non-zero
-   materialized count, or an `evictItem` failure of any kind, aborts the run rather than starting it.
+   materialized blob count, a short folder count, or an `evictItem` failure of any kind, aborts the
+   run rather than starting it.
 6. **Gate zero for Arm A:** the harness first establishes whether setting the root's
    `contentPolicy` to `.downloadEagerlyAndKeepDownloaded` with descendants `.inherited` causes the
    system to materialize an already-enumerated subtree at all. If, after the observation window
@@ -170,8 +173,19 @@ feed them, which is the brief's second open question.
 - **AC1** — The corpus script produces a tree whose blob-file count is ≥10,000 and whose maximum depth
   is ≥8, asserted by an enumeration count and a depth walk before any run, and writes the manifest
   (R3) whose blob count, folder count and byte total match that enumeration.
-- **AC2** — A run's start state asserts zero materialized descendants under the pinned root, read from
-  the File Provider metrics export (A7), and asserts the reset's `evictItem` returned no error.
+- **AC2** — A run's start state asserts **materialized folders equal the manifest's folder count and
+  materialized blobs equal zero** under the pinned root, read from the system's materialized set (A7),
+  and asserts the reset's `evictItem` returned no error.
+
+  **The start state is two-phase, and the literal "zero materialized descendants" it used to require
+  makes gate zero unmeasurable.** `evictItem` on the root makes every directory dataless, and
+  `NSFileProviderReplicatedExtension.h` states the system may drop items whose parent is not
+  materialized — so a fully-evicted tree can leave the system with no already-enumerated subtree at
+  all, and Arm A then returns the null result Q1 predicts **for the wrong reason**: nothing to fill
+  rather than a policy that does not fill. The reset therefore evicts and then re-establishes a folder
+  skeleton with `requestDownloadForItem` per folder, which materializes one level down and leaves
+  children dataless. The cost is stated rather than hidden: neither arm's wall clock then includes
+  discovery, which understates Arm B's real shipping cost.
 - **AC3** — Arm A's gate-zero result is recorded as a boolean plus the materialized-descendant count
   over time; the decision document contains it.
 - **AC4** — Both arms produce three completed runs each, or Arm A is recorded as failing gate zero
@@ -237,10 +251,16 @@ feed them, which is the brief's second open question.
   one file per run.
 - **A6** — The decision document is `docs/decisions/recursive-offline.md`; the repo has no
   `docs/decisions/` directory yet and this spike creates it.
-- **A7** — File Provider metrics export (`openai-gpt56.md` §metrics, citing Apple's "Exporting file
-  provider metrics data") is used where it supplies materialized/dataless counts and pinned-resident
-  percentages more cheaply than Scrim's own accounting; where the two disagree, Scrim's own store is
-  the number reported and the disagreement is recorded.
+- **A7** — **The independent witness is host-side `enumeratorForMaterializedItems` plus
+  `NSFileProviderMaterializedSetDidChange`**, not a metrics export. "File Provider metrics export"
+  appears once in the shipping SDK — `NSFileProviderDomain.h`, as CloudKit-console telemetry
+  retrieved after the fact — and there is no runtime call returning materialized/dataless counts, so
+  the corpus citation (`openai-gpt56.md` §metrics) does not describe an API this harness can call.
+  The materialized-set enumeration is the right witness for a stronger reason than availability: it
+  is owned by the system and observed from the **host** process, so it survives the `SIGKILL` of the
+  extension that R12's kill test performs — which is exactly the moment a store the harness writes
+  cannot be trusted. Where the system's count and Scrim's own store disagree, the system's is the
+  number reported and the disagreement is recorded.
 - **A8** — Arm A has no completion callback for a policy-driven materialization, so completion is
   observed rather than reported. A run is **complete** when the materialized-descendant count equals
   the manifest blob count *B* and has held that value across a 10-minute stability window sampled at

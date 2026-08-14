@@ -25,7 +25,22 @@ fi
 # stdlib types, our own module names, and files every plan touches. Without this the check
 # reports `URLSession` and `Package.swift` on every wave, and a check that cries wolf is a
 # check nobody reads.
-DENY='^(URLSession|URL|Data|Date|Progress|NSProgress|NSError|NSData|NSFileProvider[A-Za-z]*|NSWorkspace|NSSavePanel|NSPredicate|UTType[A-Za-z]*|SwiftUI|Foundation|XCTest|GRDB|Combine|CryptoKit|AppCore|AppUI|SyncStore|AppMain|FileProviderExtension|ScrimLockProbe|Package\.swift|CLAUDE\.md|DESIGN\.md)$'
+#
+# Three classes were added after a wave-4 run flagged 14 names of which 0 were real:
+#   - SDK capability and error constants (`AllowsWriting`, `NSUserCancelledError`) — two plans
+#     naming the same framework constant is agreement, not a clash.
+#   - Info.plist keys (`UT*TypeDeclarations`, `NSExtension*`) — plans coordinate through plists
+#     routinely, and two plans writing *different* plists both mention the key.
+#   - FPUI/framework class names (`FPUI*`, `NSFileProvider*`).
+# What remains flagged is a name two plans could both *declare*, which is the only case that
+# breaks the union build.
+DENY='^(URLSession|URL|Data|Date|Progress|NSProgress|NSError|NSData|NSFileProvider[A-Za-z]*|NSExtension[A-Za-z]*|NSWorkspace|NSSavePanel|NSPasteboard|NSPredicate|NSURLErrorKey|NSUserCancelledError|NSFileWrite[A-Za-z]*|FPUI[A-Za-z]*|UT[A-Za-z]*TypeDeclarations|UTType[A-Za-z]*|Allows[A-Za-z]+|SwiftUI|Foundation|XCTest|GRDB|Combine|CryptoKit|AppCore|AppUI|SyncStore|AppMain|FileProviderExtension|ScrimLockProbe|Package\.swift|CLAUDE\.md|DESIGN\.md)$'
+
+# Names already owned by a merged or in-flight plan. A wave plan that mentions one of these is
+# consuming it — which is what it was told to do — so flagging it is noise. Regenerate with:
+#   grep -oh '`[A-Z][A-Za-z0-9]*\(\.swift\)\?`' docs/plans/plan-SCR-<merged ids>.md \
+#     | tr -d '`' | sort -u > /tmp/declared-seams.txt
+OWNED="${OWNED_SEAMS:-/tmp/declared-seams.txt}"
 
 TMP="$(mktemp)"; trap 'rm -f "$TMP"' EXIT
 
@@ -42,6 +57,20 @@ for f in "${FILES[@]}"; do
 done
 
 DUPES="$(awk '{print $1}' "$TMP" | sort | uniq -d)"
+
+# Drop names an earlier plan already owns. Two wave plans both naming SCR-0005's `DriveClient`
+# is both of them consuming it, which is correct; only a name nobody owns yet can be declared
+# twice. When the owned-seams file is absent the filter is a no-op and everything is reported,
+# which is the safe direction.
+if [ -f "$OWNED" ]; then
+  # A plan's Files table names `DriveClient.swift`; another plan refers to the type as
+  # `DriveClient`. Both are the same owned thing, so the owned set carries each entry with and
+  # without its `.swift` suffix — otherwise the bare type reads as unowned and is reported.
+  OWNED_EXPANDED="$(mktemp)"
+  sed 's/\.swift$//' "$OWNED" | cat - "$OWNED" | sort -u > "$OWNED_EXPANDED"
+  DUPES="$(printf '%s\n' "$DUPES" | grep -vxF -f "$OWNED_EXPANDED" || true)"
+  rm -f "$OWNED_EXPANDED"
+fi
 
 if [ -z "$DUPES" ]; then
   echo "no collisions across ${#FILES[@]} plans ($(wc -l < "$TMP" | tr -d ' ') names)"

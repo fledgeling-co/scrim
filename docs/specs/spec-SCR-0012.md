@@ -158,8 +158,12 @@ undecidable form.
     so a literal reading allowed GET (401) → refresh → GET (403) → `files.get` → GET, which is three
     image GETs against a cap that says two.
 7. Every fetched image is written to a disk cache in the shared App Group container, keyed by
-   `{driveFileId, thumbnailVersion, requestedSize}`, never inside the File Provider replicated
-   storage path. **[L]**
+   **`{driveFileId, thumbnailVersion}`** — two components, not three — never inside the File Provider
+   replicated storage path. `requestedSize` is deliberately **not** a key component: no documented
+   parameter exists for requesting a thumbnail at a chosen size (R3a fetches the link unmodified), so
+   keying on it would fragment the cache by a value we can neither predict nor control while every
+   entry held identical bytes. The research corpus proposes a three-component key; it was written
+   assuming a size parameter that does not exist. **[L]**
 8. A cache hit is served without any network call. **[L]**
 9. Response bytes are validated as a decodable image (Image I/O-supported container, verified
    from the leading bytes, not from the declared content type) before being cached or returned;
@@ -267,10 +271,19 @@ value, never against its default literal (A4), so a retune does not falsify a te
   calls of any kind. (R2)
 - **AC2** — Given a fake Drive client returning `hasThumbnail: true, thumbnailLink: nil`, the
   item completes `(nil, nil)` and no HTTP request is made. (R4, R15)
-- **AC3** — Two batches for the same `{fileId, thumbnailVersion, requestedSize}` produce one HTTP
-  request; changing only `thumbnailVersion` produces a second; changing only `requestedSize`
-  produces a second **and the second request URL is byte-identical to the first** — the size is a
-  cache partition, never a URL parameter. (R3a, R7, R8)
+- **AC3** — Two batches for the same `{fileId, thumbnailVersion}` produce one HTTP request; changing
+  only `thumbnailVersion` produces a second. **Changing only `requestedSize` produces no new request
+  at all** — it is a cache hit, because the size is not a key component (R7) and not a URL parameter
+  (R3a). The structural half of this is what makes it hard to fake: the URL builder's signature takes
+  no size argument, so no code path can put one in a request. An earlier form of this criterion
+  asserted that changing `requestedSize` produced a *second* request whose URL was byte-identical to
+  the first — two requests for the same bytes, which contradicts both R7 and the Decisions section
+  and would have enforced a cache that fragments on a value Finder chooses and we cannot influence.
+  (R3a, R7, R8)
+- **AC3c** — A fetch that returns bytes which fail R9's image validation writes **no** cache entry
+  and leaves the item's thumbnail columns empty in the store, and the per-item handler reports the
+  failure. Positive control in the same test: a valid image in the same batch does write both. Without
+  the control this passes over an empty batch. (R9)
 - **AC3b** — An identifier with no cached metadata produces exactly one `files.get` before its
   fetch; an identifier whose `files.get` returns no `thumbnailLink` completes `(nil, nil)` with no
   image request. (R3)
@@ -278,6 +291,11 @@ value, never against its default literal (A4), so a retune does not falsify a te
   403 completes that item with an error and issues no third request. (R6, R16)
 - **AC4b** — A link returning 401 triggers exactly one token refresh through the auth collaborator
   and one retry of the same URL, and issues **zero** `files.get` calls. (R6)
+- **AC4c** — **The bound is a hard cap, not a per-class one.** A 401 followed by a 403 on the retry
+  ends the item's attempt: at most **two** image GETs and at most **one** `files.get` for that item
+  in that batch. AC4 and AC4b are each satisfied by a per-class counter, which permits
+  GET(401) → refresh → GET(403) → `files.get` → GET — three GETs against a cap of two — so only the
+  mixed sequence tests the rule R6 actually states. (R6)
 - **AC5** — A response whose leading bytes are not a supported image container is not written to
   the cache and completes with an error, even when its `Content-Type` claims `image/png`. (R9)
 - **AC6** — With `maxInFlightThumbnails = 2` and a 50-item batch against a blocking transport,
@@ -289,6 +307,12 @@ value, never against its default literal (A4), so a retune does not falsify a te
   issues no new request until the in-flight download count reaches zero, while a cached item in
   the same batch is still served from disk; the download's own scheduler is never blocked by
   thumbnail work. (R14, R8)
+- **AC7b** — **A *system*-initiated `fetchContents` does not freeze the scheduler.** With
+  `isSystemRequest == true` on the in-flight fetch, thumbnail requests continue to be issued.
+  Without this, R14's freeze is satisfiable by an implementation that halts on any fetch at all,
+  which would stall previews for the whole of a background fill — the system fetches constantly, and
+  a scheduler that yields to all of them never runs. `isSystemRequest` is valid on `fetchContents`
+  only, which is why the distinction is available here and nowhere else. (R14)
 - **AC8** — A 429 with `Retry-After` delays the next thumbnail request by at least that interval,
   emits no event on the injected error-state collaborator (the surface specified in SCR-0018), and
   leaves the content scheduler untouched. (R17)
@@ -298,7 +322,11 @@ value, never against its default literal (A4), so a retune does not falsify a te
   callbacks fired, `completionHandler` is called once with an error, and the 7 skipped identifiers
   received no callback — no identifier is both handled and skipped. (R18, R19)
 - **AC10** — Cancelling the returned `NSProgress` mid-batch starts no further per-item callbacks
-  and produces exactly one `completionHandler` call carrying `NSUserCancelledError`. (R21)
+  and produces exactly one `completionHandler` call carrying `NSUserCancelledError`. **The counter is
+  asserted too**: `completedUnitCount` equals the number of per-item handlers that did run, and stays
+  short of `totalUnitCount`. R20 makes the counter a per-handler count, and cancellation is the one
+  path where it legitimately ends short — leaving it unasserted lets an implementation complete the
+  progress to full on cancel, which reports a finished batch that never finished. (R20, R21)
 - **AC11** — A 200-item batch driven from 8 threads with a transport that completes out of order
   produces 200 distinct per-item callbacks, a consistent cache, and `completedUnitCount == 200`;
   the same test run under `--sanitize=thread` reports no data race. (R20, R22)

@@ -64,7 +64,11 @@ purgeable-space accounting correct; that lives at the item-construction site (cl
 1. All space reclamation shall go through `NSFileProviderManager.evictItem(identifier:completionHandler:)`. No
    code path may unlink, truncate or otherwise modify a file under the domain's storage location to free space.
 2. The eviction engine shall live in the File Provider extension and be the single owner of eviction for a
-   domain. The host requests runs over the XPC control plane (SCR-0008). At most one run per domain shall be in
+   domain. The host requests runs by enqueueing a `commands` row (SCR-0001), which is the host→extension
+   mechanism SCR-0008 already owns — **there is no XPC control plane and this spec must not assume one**.
+   SCR-0008's `NSFileProviderServicing` pair runs caller→extension, and SCR-0010 clause 21 records that the
+   host has no other channel into the extension; an earlier draft here named an XPC plane that no spec
+   defines and no merged code provides. At most one run per domain shall be in
    flight; a request whose targets overlap a running run coalesces into it rather than starting a second.
 3. A run shall produce an `EvictionRun` record — `targets`, `bytesConsidered`, `bytesFreed`, `itemsEvicted`,
    `blockers[]`, `startedAt`, `completedAt`, `terminationReason` — persisted to the shared store (SCR-0001). No
@@ -73,6 +77,15 @@ purgeable-space accounting correct; that lives at the item-construction site (cl
    taxonomy in clause 5, and `isRetryable`. Blockers are identified per item; a `nonEvictableChildren` failure
    shall be unwrapped via its `underlyingErrors` and recorded as one blocker per offending descendant, never as
    a single blocker naming the parent.
+
+   **Two properties of `underlyingErrors` shape the implementation and were missing here.** First, each
+   underlying error identifies its offender by **`NSURLErrorKey` — a URL, not an item identifier** — so
+   unwrapping requires a translation step through `NSFileProviderManager`'s
+   `getIdentifierForUserVisibleFile(at:)`, and R6's fallback belongs at that step: a URL that will not
+   translate still yields a blocker, named by its last path component. Second, the list is documented as
+   **capped to an implementation-defined number**, so it is a sample of the offenders and not the set of them.
+   That is why clause 7's re-drive is not merely an optimisation — it is the only way a blocker past the cap is
+   ever seen, and a report that treated one unwrap as complete would state a blocker count it cannot know.
 5. The taxonomy shall map exactly as follows, each to distinct user-facing wording:
 
    | Error | Reason code | Wording | Retryable |
