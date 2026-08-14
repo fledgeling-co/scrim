@@ -14,7 +14,33 @@ public protocol ExtensionStoring: StoreReading {
     func invalidateAnchor(domainId: String, scope: String) throws
     @discardableResult func enqueueTransfer(_ transfer: Transfer) throws -> Transfer
     func claimNextTransfer(domainId: String, owner: String) throws -> Transfer?
+    /// Claims the non-terminal row belonging to one File Provider item identifier.
+    ///
+    /// Deliberately **not** `claimNextTransfer` with a filter. The two answer different questions:
+    /// that one asks "what work is there", which is the right shape for a drainer, and this one
+    /// asks "is there already a row for the callback I am now serving", which is the only shape
+    /// that is safe here — the system is the retry engine for `createItem` / `modifyItem`, so a
+    /// scanner that started every non-terminal row would be a second driver for a file the
+    /// replayed callback is already driving (SCR-0007 clause 22a).
+    func claimTransfer(domainId: String, itemIdentifier: String, owner: String) throws -> Transfer?
     func heartbeatTransfer(id: Int64, owner: String) throws
+    /// Advances the **server-confirmed** offset, and only that.
+    ///
+    /// Separate from `recordTransferProgress` because the two figures have different provenance:
+    /// progress may count bytes we believe we wrote, while this one may move only from a `Range`
+    /// header Drive sent back. Folding them together is how a resume comes to start after bytes
+    /// the server never received, which Drive then answers `200` over.
+    func advanceConfirmedOffset(
+        id: Int64,
+        owner: String,
+        confirmedOffset: Int64,
+        sessionUri: String?,
+        sessionUriExpiresAt: Date?
+    ) throws
+    /// Drops a session URI that has expired (7 days) so the next attempt opens a fresh one.
+    func discardSessionUri(id: Int64, owner: String) throws
+    @discardableResult
+    func pruneCompletedTransfers(domainId: String, completedBefore: Date, cap: Int) throws -> Int
     func recordTransferProgress(
         id: Int64,
         owner: String,
@@ -23,6 +49,14 @@ public protocol ExtensionStoring: StoreReading {
         sessionUriExpiresAt: Date?
     ) throws
     func finishTransfer(id: Int64, state: TransferState) throws
+    /// The terminal write, with the raw Drive rejection where there was one.
+    func finishTransfer(
+        id: Int64,
+        state: TransferState,
+        failureStatus: Int?,
+        failureReason: String?,
+        failureBody: String?
+    ) throws
     @discardableResult func reclaimExpiredLeases(leaseTimeout: TimeInterval) throws -> Int
     func addPin(_ pin: Pin, members: [String]) throws
     func removePin(domainId: String, fileId: String) throws
@@ -246,6 +280,118 @@ public final class ExtensionStore: ExtensionStoring {
         }
     }
 
+    /// Clause 22a's claim: attach to the row this item already has, or find none.
+    ///
+    /// Non-terminal rows only, and the empty identifier is never a match — a legacy row carried
+    /// forward by the v2 migration has no identity and must not be claimable by a callback.
+    public func claimTransfer(
+        domainId: String,
+        itemIdentifier: String,
+        owner: String
+    ) throws -> Transfer? {
+        guard !itemIdentifier.isEmpty else { return nil }
+        let now = store.clock.now()
+        // A literal list of module constants, exactly as the partial index in `Migrations` builds
+        // it — the values are this enum's own raw strings and never caller input.
+        let states = TransferState.nonTerminal
+            .map { "'\($0.rawValue)'" }
+            .joined(separator: ", ")
+        return try store.writeSyncState("claimTransfer") { db in
+            guard
+                var transfer = try Transfer.fetchOne(
+                    db,
+                    sql: """
+                        SELECT * FROM transfers
+                        WHERE domain_id = ? AND item_identifier = ?
+                          AND state IN (\(states))
+                        ORDER BY id
+                        LIMIT 1
+                        """,
+                    arguments: [domainId, itemIdentifier]
+                )
+            else { return nil }
+            transfer.state = .inFlight
+            transfer.leaseOwner = owner
+            transfer.leaseHeartbeatAt = now
+            transfer.attemptCount += 1
+            try transfer.update(db)
+            return transfer
+        }
+    }
+
+    public func advanceConfirmedOffset(
+        id: Int64,
+        owner: String,
+        confirmedOffset: Int64,
+        sessionUri: String? = nil,
+        sessionUriExpiresAt: Date? = nil
+    ) throws {
+        try store.writeSyncState("advanceConfirmedOffset") { db in
+            let changes = try updateLeased(db, id: id, owner: owner) { transfer in
+                // Monotone. A server that answers with a *shorter* range than one already
+                // confirmed is reporting less than it previously did, and rewinding on it would
+                // re-send bytes Drive has; the resume probe's own answer decides restarts, not
+                // this write.
+                transfer.confirmedOffset = max(transfer.confirmedOffset, confirmedOffset)
+                transfer.bytesTransferred = transfer.confirmedOffset
+                transfer.leaseHeartbeatAt = store.clock.now()
+                if let sessionUri { transfer.sessionUri = sessionUri }
+                if let sessionUriExpiresAt { transfer.sessionUriExpiresAt = sessionUriExpiresAt }
+            }
+            guard changes else { throw StoreError.leaseNotHeld(id: id, owner: owner) }
+        }
+    }
+
+    public func discardSessionUri(id: Int64, owner: String) throws {
+        try store.writeSyncState("discardSessionUri") { db in
+            let changes = try updateLeased(db, id: id, owner: owner) { transfer in
+                transfer.sessionUri = nil
+                transfer.sessionUriExpiresAt = nil
+                // The session is gone, so nothing the server confirmed against it survives.
+                transfer.confirmedOffset = 0
+                transfer.bytesTransferred = 0
+                transfer.leaseHeartbeatAt = store.clock.now()
+            }
+            guard changes else { throw StoreError.leaseNotHeld(id: id, owner: owner) }
+        }
+    }
+
+    /// Retention (SCR-0007's Decisions): `completed` rows go at local midnight, with a hard cap so
+    /// a busy day cannot grow the table without bound. `failed` and `cancelled` rows stay until
+    /// the user acts on them — those are the ones carrying information.
+    @discardableResult
+    public func pruneCompletedTransfers(
+        domainId: String,
+        completedBefore: Date,
+        cap: Int
+    ) throws -> Int {
+        try store.writeSyncState("pruneCompletedTransfers") { db in
+            try db.execute(
+                sql: """
+                    DELETE FROM transfers
+                    WHERE domain_id = ? AND state = ?
+                      AND completed_at IS NOT NULL AND completed_at < ?
+                    """,
+                arguments: [domainId, TransferState.completed.rawValue, completedBefore]
+            )
+            var removed = db.changesCount
+            try db.execute(
+                sql: """
+                    DELETE FROM transfers
+                    WHERE id IN (
+                        SELECT id FROM transfers
+                        WHERE domain_id = ? AND state = ?
+                        ORDER BY completed_at DESC, id DESC
+                        LIMIT -1 OFFSET ?
+                    )
+                    """,
+                arguments: [domainId, TransferState.completed.rawValue, max(0, cap)]
+            )
+            removed += db.changesCount
+            return removed
+        }
+    }
+
     public func heartbeatTransfer(id: Int64, owner: String) throws {
         try store.writeSyncState("heartbeatTransfer") { db in
             let changes = try updateLeased(db, id: id, owner: owner) { transfer in
@@ -276,6 +422,22 @@ public final class ExtensionStore: ExtensionStoring {
     }
 
     public func finishTransfer(id: Int64, state: TransferState) throws {
+        try finishTransfer(
+            id: id,
+            state: state,
+            failureStatus: nil,
+            failureReason: nil,
+            failureBody: nil
+        )
+    }
+
+    public func finishTransfer(
+        id: Int64,
+        state: TransferState,
+        failureStatus: Int?,
+        failureReason: String?,
+        failureBody: String?
+    ) throws {
         try store.writeSyncState("finishTransfer") { db in
             guard var transfer = try Transfer.fetchOne(db, key: id) else {
                 throw StoreError.transferNotFound(id: id)
@@ -283,6 +445,10 @@ public final class ExtensionStore: ExtensionStoring {
             transfer.state = state
             transfer.leaseOwner = nil
             transfer.leaseHeartbeatAt = nil
+            transfer.completedAt = state == .completed ? store.clock.now() : nil
+            if let failureStatus { transfer.failureStatus = failureStatus }
+            if let failureReason { transfer.failureReason = failureReason }
+            if let failureBody { transfer.failureBody = failureBody }
             try transfer.update(db)
         }
     }
