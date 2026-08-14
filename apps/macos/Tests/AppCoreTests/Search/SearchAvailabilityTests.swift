@@ -125,3 +125,86 @@ final class SearchAvailabilityTests: XCTestCase {
         #endif
     }
 }
+
+/// AC13a's automatable half — the gate itself.
+///
+/// The runtime half (a macOS 14 or 15 host launching and behaving normally) cannot be run here:
+/// this machine is macOS 26.6. What *can* be checked is that the build gate is still pointed at
+/// 14.0 and that no search symbol is reachable outside an availability guard, which is what makes
+/// the conformance safe to ship at that target.
+final class SearchGatingScanTests: XCTestCase {
+    private var packageRoot: URL {
+        URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent()  // Search
+            .deletingLastPathComponent()  // AppCoreTests
+            .deletingLastPathComponent()  // Tests
+            .deletingLastPathComponent()  // apps/macos
+    }
+
+    func testThePackageStillDeploysToMacOS14() throws {
+        let manifest = try String(
+            contentsOf: packageRoot.appendingPathComponent("Package.swift"),
+            encoding: .utf8
+        )
+        XCTAssertTrue(
+            manifest.contains("platforms: [.macOS(.v14)]"),
+            """
+            `swift build` is this repo's 14.0 gate: it compiles every source at the deployment \
+            target, so an ungated macOS 26 symbol fails the build rather than the device. Raising \
+            the target would remove that gate silently.
+            """
+        )
+    }
+
+    /// Every declaration naming a search type must sit behind `@available(macOS 26.0, *)`.
+    ///
+    /// The compiler already enforces this — that is why the gate above matters — but the scan
+    /// names the rule, and it catches the shape where someone widens a guard to
+    /// `@available(macOS 14.0, *)` to silence an error.
+    func testEveryDeclarationNamingASearchTypeIsGatedToMacOS26() throws {
+        let searchTypes = [
+            "NSFileProviderSearching",
+            "NSFileProviderSearchEnumerator",
+            "NSFileProviderSearchResult",
+            "NSFileProviderSearchEnumerationObserver",
+            "NSFileProviderStringSearchRequest",
+        ]
+        let sources = packageRoot.appendingPathComponent(
+            "Sources/FileProviderExtension",
+            isDirectory: true
+        )
+        let enumerator = FileManager.default.enumerator(at: sources, includingPropertiesForKeys: nil)
+        var checked = 0
+
+        while let url = enumerator?.nextObject() as? URL {
+            guard url.pathExtension == "swift" else { continue }
+            let lines = try String(contentsOf: url, encoding: .utf8).components(separatedBy: "\n")
+            for (index, line) in lines.enumerated() {
+                let isDeclaration =
+                    line.contains("class ") || line.contains("extension ")
+                    || line.contains("struct ")
+                guard isDeclaration, searchTypes.contains(where: line.contains) else { continue }
+                checked += 1
+                let preceding = lines[max(0, index - 6)..<index].joined(separator: "\n")
+                XCTAssertTrue(
+                    preceding.contains("@available(macOS 26.0, *)"),
+                    """
+                    \(url.lastPathComponent):\(index + 1) declares against a search type without \
+                    an @available(macOS 26.0, *) guard above it. The framework is \
+                    API_AVAILABLE(macos(26.0)) and this product deploys to 14.
+                    """
+                )
+            }
+        }
+
+        XCTAssertGreaterThanOrEqual(
+            checked,
+            4,
+            """
+            The scan must have found the search declarations — the result conformer, the observer \
+            adapter, the enumerator and the principal class's conformance. A scan that reads \
+            nothing reports a clean tree, which is the failure mode of every grep gate.
+            """
+        )
+    }
+}

@@ -33,6 +33,12 @@ public final class FileProviderExtension: NSObject, NSFileProviderReplicatedExte
     /// `performAction` against recording closures; the four UI-bearing actions are not in this
     /// struct and are therefore unreachable from this process by construction (AC12).
     private let actionHandlers: ActionHandlers
+    /// SCR-0013 R17 — the search quota budget, held here rather than on an enumerator.
+    ///
+    /// The system hands out a fresh `NSFileProviderSearchEnumerator` per query string, so a budget
+    /// owned by one would be a full budget again on every keystroke — which is the state it exists
+    /// to prevent. One extension instance per domain makes this per-domain by construction.
+    private let searchBudget = SearchBudgetKeeper()
 
     /// The system instantiates one of these **per registered domain** — that is what makes
     /// multi-account isolation a property of the platform rather than of our code, and why every
@@ -398,4 +404,45 @@ public final class FileProviderExtension: NSObject, NSFileProviderReplicatedExte
 struct UncheckedSendable<T>: @unchecked Sendable {
     let value: T
     init(_ value: T) { self.value = value }
+}
+
+/// SCR-0013 R1 and R2 — search, on macOS 26 and above only.
+///
+/// The conformance is declared on an availability-gated extension rather than on the class, so the
+/// Swift runtime does not report it below macOS 26, the protocol is weak-linked, and no search
+/// symbol is touched at launch on the macOS 14 target the rest of the product ships to.
+///
+/// **Conformance is not the opt-in.** `NSFileProviderDomain.supportsStringSearchRequest` defaults
+/// to NO, and a domain registered without it is never asked for results — with no error anywhere.
+/// SCR-0004's domain factory sets it at first `add`; that is the other half of this feature, and
+/// the only half a device can observe.
+@available(macOS 26.0, *)
+extension FileProviderExtension: NSFileProviderSearching {
+    /// R4 — returns immediately with an enumerator and performs no network work.
+    ///
+    /// Nothing here is `async` and nothing here touches Drive: the request is stored on a session
+    /// that does its first work when the system asks for a page, and even then only after A3's
+    /// debounce. A query the user is still typing is invalidated before it costs anything.
+    public func searchEnumerator(
+        for request: NSFileProviderStringSearchRequest
+    ) -> NSFileProviderSearchEnumerator {
+        guard let services else { return UnauthenticatedSearchEnumerator() }
+        return DriveSearchEnumerator(
+            session: SearchSession(
+                request: SearchRequest(
+                    query: request.query,
+                    desiredNumberOfResults: request.desiredNumberOfResults
+                ),
+                domainId: services.domainId,
+                domainIdentifier: services.domainIdentifier,
+                store: services.store,
+                client: services.client,
+                budget: searchBudget,
+                counters: StoreSearchCounters(
+                    domainId: services.domainId,
+                    store: services.store
+                )
+            )
+        )
+    }
 }
