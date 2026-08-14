@@ -60,6 +60,22 @@ public struct DriveClient: DriveListing {
         return try Self.decodeFileListPage(data)
     }
 
+    /// SCR-0012 R3 — the thumbnail `files.get`.
+    ///
+    /// `supportsAllDrives` and the resource-key header come from `authorizedRequest`, which is why
+    /// this routes through the shared path rather than composing its own URL: SCR-0005's review
+    /// found `supportsAllDrives` missing at four call sites that each built their own.
+    public func thumbnailMetadata(
+        _ request: DriveThumbnailMetadataRequest
+    ) async throws -> DriveThumbnailMetadata {
+        let data = try await get(
+            "files/\(request.fileId)",
+            query: ["fields": DriveFieldMask.thumbnailGet],
+            resourceKeys: request.resourceKey.map { [request.fileId: $0] } ?? [:]
+        )
+        return try Self.decode(DriveThumbnailMetadata.self, from: data)
+    }
+
     /// SCR-0013 R5 — the search call.
     ///
     /// **The corpus parameters are the correction, and they live here rather than at the call

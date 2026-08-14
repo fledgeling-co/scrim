@@ -631,6 +631,11 @@ private struct FailingSearchClient: DriveListing {
     func listFiles(_ request: DriveFileListRequest) async throws -> DriveFileListPage {
         throw error
     }
+    func thumbnailMetadata(
+        _ request: DriveThumbnailMetadataRequest
+    ) async throws -> DriveThumbnailMetadata {
+        throw error
+    }
     func searchFiles(_ request: DriveSearchRequest) async throws -> DriveFileListPage {
         throw error
     }

@@ -118,6 +118,15 @@ final class RecordingDriveClient: DriveListing, @unchecked Sendable {
         return recorded
     }
 
+    /// SCR-0012 R3 — this suite never exercises the thumbnail fallback, and a double that answered
+    /// it would hide an enumerator that started making one.
+    func thumbnailMetadata(
+        _ request: DriveThumbnailMetadataRequest
+    ) async throws -> DriveThumbnailMetadata {
+        XCTFail("SCR-0005 made an unexpected thumbnail files.get for \(request.fileId)")
+        return DriveThumbnailMetadata()
+    }
+
     func listFiles(_ request: DriveFileListRequest) async throws -> DriveFileListPage {
         lock.lock()
         recorded.fileListRequests.append(request)

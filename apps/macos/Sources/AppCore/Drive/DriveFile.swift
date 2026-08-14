@@ -63,6 +63,14 @@ public enum DriveFieldMask {
     /// otherwise return a large object, and every other field on it belongs to a feature that has
     /// not asked for one.
     public static let aboutExportFormats = "exportFormats"
+
+    /// SCR-0012 R3 — `fields` for the thumbnail `files.get` fallback.
+    ///
+    /// Deliberately *narrower* than `fileFields`, which is the one place in this enum that widening
+    /// is not free: this call fires once per uncached identifier during a gallery scroll, and the
+    /// only thing the thumbnail path can do with any other field is store a partial row over a
+    /// complete one.
+    public static let thumbnailGet = "thumbnailLink,thumbnailVersion,hasThumbnail"
 }
 
 /// One Drive file as this product reads it. A boundary type: every field is exactly what the API

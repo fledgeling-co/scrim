@@ -63,6 +63,7 @@ the action, and the wrong plist nesting hides all seven at once. So the arrangem
   signed-binary half, and Q6's grouping question.
 | `apps/macos` search (SCR-0013) | XCTest over SPM `AppCore`, plus a source scan | `cd apps/macos && swift test` | `NSFileProviderSearching` is macOS 26+ and macOS-only, so the framework never reaches the tested layer: the run loop delivers through `SearchResultSink` and every decision — query translation, the slice to `maximumNumberOfResultsPerPage`, paging, the budget, the single rate-limit retry, insert-if-absent — is asserted against doubles at the macOS 14 deployment target. `swift build` **is** the 14.0 gate (it compiles every source at that target, so an ungated macOS 26 symbol fails the build rather than a user's Mac), and `SearchGatingScanTests` fails if the target is raised or a search declaration loses its `@available`. Three checks do run against the real framework on a macOS 26 host and skip below it: the domain factory's `supportsStringSearchRequest`, the observer adapter, and the principal class's `searchEnumerator(for:)` |
 | `apps/macos` recursive-offline spike (SCR-0015) | XCTest over SPM `PinSpike` | `cd apps/macos && swift test` | The measurement protocol and its verdict function. `#if SCRIM_PIN_SPIKE`-gated and depended on by nothing that ships, so `swift test` compiles it and Release compiles it to nothing. See the lane note below for what it cannot assert |
+| `apps/macos` thumbnails (SCR-0012) | XCTest over SPM `AppCore`, plus two source scans | `cd apps/macos && swift test` | Every thumbnail decision lives in `Sources/AppCore/Thumbnails/` behind injected collaborators, so AC1–AC13 and AC15–AC17 pass with only `AppCore` built; only `ThumbnailExtensionWiringTests` links the extension target, and a scan fails if a second file starts to. Two structural checks carry the criteria a behavioural test cannot: **the disk-cache key and the URL builder take no size argument** (no documented Drive parameter requests a thumbnail at a chosen size, so keying on `requestedSize` would fragment the cache by a value Finder chooses and we cannot influence — a scan over the module for `CGSize`/`requestedSize` is what makes that unfakeable), and the extension's `fetchThumbnails` body carries no branch on HTTP status, size, host, cache state or concurrency. `scripts/run-thumbnail-tsan.sh` runs AC11's 200-item concurrency batch under `--sanitize=thread` on demand — out of the ordinary gate because an instrumented rebuild costs minutes |
 
 ## The [SPM] / [ENTITLED] split (macOS shared store)
 
@@ -97,7 +98,8 @@ message rather than being deleted:
   string; SCR-0008 AC1/AC7/AC14/AC17 and its B2 measurement; SCR-0014 AC12/AC14's real kill and
   its `reimportItems` behaviour) need a reboot, a signed build with a
   string; SCR-0008 AC1/AC7/AC14/AC17 and its B2 measurement; SCR-0013 AC1/AC13a and AC21's device
-  half) need a reboot, a signed build with a
+  half; SCR-0012 AC14 and the five other device facts in `ThumbnailDeviceLaneTests`) need a reboot,
+  a signed build with a
   real team prefix, the File Provider testing-mode entitlement, a registered domain, or a real
   Google account. They are `XCTSkip`ped and recorded in the owning plan's manual checklist.
   **SCR-0004 AC5 is the one to watch**: it is not a regression test but the experiment that settles
@@ -359,3 +361,27 @@ which needs a registered domain.
 - Run flows **twice** — the second run catches isolation and leftover-state bugs (acceptance-e2e discipline).
 - For known-good fixtures, assert value-shaped strings (a digit, a `$`, a date) and explicitly NOT the placeholder (`—`, `N/A`).
 - Never remove or weaken a test to make a change pass; if a test is wrong, say so and fix the test deliberately.
+
+## Thumbnails: the criterion that could not fail, and what replaced it (SCR-0012)
+
+`items.has_thumbnail` is `NOT NULL DEFAULT 0`, so **a row that was never told about thumbnails and a
+row Drive said has none are the same row.** There is no third state to read. That is what made the
+original R3 dangerous: its `files.get` fallback fired only on "no cached metadata", every enumerated
+identifier has a row, and the row's thumbnail columns were empty because SCR-0005's field mask never
+requested them — so the fallback never fired, every item took the `(nil, nil)` path, and Finder would
+have shown no previews at all at zero quota cost with every acceptance criterion green.
+
+The protection is therefore upstream of this feature and is asserted in two places:
+
+- `DriveFieldContractTests` — `thumbnailLink`, `thumbnailVersion` and `hasThumbnail` are in the
+  `files.list` mask.
+- `ThumbnailRowDecisionTests.testEnumerationPersistsAllThreeThumbnailColumns` — `ItemMapping`
+  persists all three, and they are in the **`changes.list`** mask too. A mask on list alone leaves
+  `thumbnail_version` frozen at its first value, and the disk cache then serves the stale image
+  forever on every later system request.
+
+The three states this feature can actually distinguish, and what each does: **no row** and
+**`has_thumbnail = 1` with no stored link** are *unknown* and cost one `files.get`; **`has_thumbnail
+= 0`** is *no thumbnail*, `(nil, nil)`, zero calls; a **stored link** fetches. Access is decided by
+the presence of `thumbnailLink` and never by `hasThumbnail` — Drive's own reference says
+`hasThumbnail` "doesn't indicate whether the requesting app has access to the thumbnail".

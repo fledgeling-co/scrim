@@ -254,6 +254,34 @@ public final class ExtensionStore: ExtensionStoring {
         }
     }
 
+    /// SCR-0012 R3 — the three thumbnail columns, written on their own.
+    ///
+    /// Narrow rather than a read-modify-write through `upsertItems` for the reason `setLocalState`
+    /// is: the host and the extension are separate processes, and a full-row round trip here would
+    /// carry whatever `is_materialized` and `local_bytes` were when the row was read back over
+    /// whatever they became meanwhile.
+    public func setThumbnailMetadata(
+        domainId: String,
+        fileId: String,
+        thumbnailLink: String?,
+        thumbnailVersion: String?,
+        hasThumbnail: Bool
+    ) throws {
+        try store.writeSyncState("setThumbnailMetadata") { db in
+            try db.execute(
+                sql: """
+                    UPDATE items
+                    SET thumbnail_link = ?, thumbnail_version = ?, has_thumbnail = ?, updated_at = ?
+                    WHERE domain_id = ? AND file_id = ?
+                    """,
+                arguments: [
+                    thumbnailLink, thumbnailVersion, hasThumbnail, store.clock.now(),
+                    domainId, fileId,
+                ]
+            )
+        }
+    }
+
     // MARK: - Anchors (R7)
 
     public func upsertAnchor(_ anchor: SyncAnchor) throws {

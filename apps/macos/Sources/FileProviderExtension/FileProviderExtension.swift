@@ -15,7 +15,7 @@ import SyncStore
 /// success. The difference matters: an empty result would be a claim about the user's data, and a
 /// wrong one; an unsupported error is a claim about us.
 public final class FileProviderExtension: NSObject, NSFileProviderReplicatedExtension,
-    NSFileProviderCustomAction
+    NSFileProviderCustomAction, NSFileProviderThumbnailing
 {
     private let domain: NSFileProviderDomain
     /// Nil until an account can be resolved for this domain. Assembling it needs a durable
@@ -39,6 +39,9 @@ public final class FileProviderExtension: NSObject, NSFileProviderReplicatedExte
     /// owned by one would be a full budget again on every keystroke — which is the state it exists
     /// to prevent. One extension instance per domain makes this per-domain by construction.
     private let searchBudget = SearchBudgetKeeper()
+    /// SCR-0012 R24 — the whole thumbnail path, in `AppCore`. Nil for the same reason `services`
+    /// is: without a resolvable account there is no credential to fetch a `thumbnailLink` with.
+    private let thumbnails: ThumbnailService?
 
     /// The system instantiates one of these **per registered domain** — that is what makes
     /// multi-account isolation a property of the platform rather than of our code, and why every
@@ -49,6 +52,7 @@ public final class FileProviderExtension: NSObject, NSFileProviderReplicatedExte
         self.contentFetcher = nil
         self.localChanges = nil
         self.actionHandlers = FileProviderExtension.unavailableHandlers
+        self.thumbnails = nil
         super.init()
         Self.sweepStagingDirectory(for: domain)
     }
@@ -69,12 +73,14 @@ public final class FileProviderExtension: NSObject, NSFileProviderReplicatedExte
         contentFetcher: ContentFetcher? = nil,
         localChanges: LocalChangeCoordinator? = nil,
         actionHandlers: ActionHandlers? = nil,
+        thumbnails: ThumbnailService? = nil,
         stagingDirectory: (() throws -> URL)? = nil
     ) {
         self.domain = domain
         self.services = services
         self.contentFetcher = contentFetcher
         self.localChanges = localChanges
+        self.thumbnails = thumbnails
         self.actionHandlers =
             actionHandlers
             ?? services.map(FileProviderExtension.handlers(for:))
@@ -355,8 +361,47 @@ public final class FileProviderExtension: NSObject, NSFileProviderReplicatedExte
         )
     }
 
-    private static func unavailable(_ name: String) -> NSError {
-        NSError(
+    // MARK: - Thumbnails (SCR-0012)
+
+    /// R1 — `NSFileProviderThumbnailing`, with **no `@available` gate**: the availability macro is
+    /// `FILEPROVIDER_API_AVAILABILITY_V3_IOS` = `API_AVAILABLE(macos(11.0), ios(16.0))`, below the
+    /// 14.0 deployment target in `project.yml`.
+    ///
+    /// R24 — this forwards four parameters and forwards results back. There is **no branch here on
+    /// HTTP status, size, host, cache state or concurrency**; `ThumbnailSourceScanTests` asserts
+    /// that over the source, with a positive control that the scan read the file.
+    ///
+    /// **`requestedSize` is accepted and discarded, and this is the one named site where a future
+    /// documented size parameter would land.** No Drive parameter requests a thumbnail at a chosen
+    /// size, so R3a fetches the link unmodified; keying a cache or a URL on the size would fragment
+    /// it by a value Finder chooses and we cannot influence, every entry holding identical bytes.
+    public func fetchThumbnails(
+        for itemIdentifiers: [NSFileProviderItemIdentifier],
+        requestedSize size: CGSize,
+        perThumbnailCompletionHandler: @escaping (
+            NSFileProviderItemIdentifier, Data?, Error?
+        ) -> Void,
+        completionHandler: @escaping (Error?) -> Void
+    ) -> Progress {
+        _ = size
+        let perThumbnail = UncheckedSendable(perThumbnailCompletionHandler)
+        let completion = UncheckedSendable(completionHandler)
+        guard let thumbnails else {
+            completion.value(Self.notAuthenticated)
+            let progress = Progress(parent: nil, userInfo: nil)
+            progress.totalUnitCount = Int64(itemIdentifiers.count)
+            return progress
+        }
+        return thumbnails.fetchThumbnails(
+            for: itemIdentifiers.map(\.rawValue),
+            perThumbnail: { identifier, data, error in
+                perThumbnail.value(NSFileProviderItemIdentifier(identifier), data, error)
+            },
+            completion: { error in completion.value(error) }
+        )
+    }
+
+    private static func unavailable(_ name: String) -> NSError {        NSError(
             domain: NSCocoaErrorDomain,
             code: NSFeatureUnsupportedError,
             userInfo: [
