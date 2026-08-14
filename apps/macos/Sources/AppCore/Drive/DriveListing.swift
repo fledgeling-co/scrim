@@ -155,8 +155,59 @@ public struct DriveSharedDrivePage: Sendable, Equatable {
 /// applies `supportsAllDrives`, `includeItemsFromAllDrives`, the field mask and the resource-key
 /// header.** SCR-0007's review found `supportsAllDrives` omitted at *four* call sites; a parameter
 /// applied in one place cannot be forgotten in four.
+/// SCR-0012 R3 — the `files.get` fallback, and the only Drive call the thumbnail path makes.
+///
+/// It is here rather than in the thumbnail module for the reason every other request is: this is
+/// where `supportsAllDrives`, the field mask and `X-Goog-Drive-Resource-Keys` are applied once. A
+/// second client would be a second place to forget them.
+public struct DriveThumbnailMetadataRequest: Sendable, Equatable {
+    public var fileId: String
+    /// Sent as `X-Goog-Drive-Resource-Keys`; without it a link-shared file 404s with a valid token.
+    public var resourceKey: String?
+
+    public init(fileId: String, resourceKey: String? = nil) {
+        self.fileId = fileId
+        self.resourceKey = resourceKey
+    }
+}
+
+/// The three fields SCR-0012 R3 asks for, and nothing else.
+///
+/// `thumbnailVersion` is decoded as a **`String`**: Drive's reference types it `string` with
+/// `int64` format, so a numeric decode fails on the first response rather than on an edge case.
+public struct DriveThumbnailMetadata: Sendable, Equatable, Decodable {
+    public var thumbnailLink: String?
+    public var thumbnailVersion: String?
+    public var hasThumbnail: Bool
+
+    public init(
+        thumbnailLink: String? = nil,
+        thumbnailVersion: String? = nil,
+        hasThumbnail: Bool = false
+    ) {
+        self.thumbnailLink = thumbnailLink
+        self.thumbnailVersion = thumbnailVersion
+        self.hasThumbnail = hasThumbnail
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        thumbnailLink = try container.decodeIfPresent(String.self, forKey: .thumbnailLink)
+        thumbnailVersion = try container.decodeIfPresent(String.self, forKey: .thumbnailVersion)
+        hasThumbnail = try container.decodeIfPresent(Bool.self, forKey: .hasThumbnail) ?? false
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case thumbnailLink, thumbnailVersion, hasThumbnail
+    }
+}
+
 public protocol DriveListing: Sendable {
     func listFiles(_ request: DriveFileListRequest) async throws -> DriveFileListPage
+    /// SCR-0012 R3 — one `files.get` (5 units), field-masked to the three thumbnail fields.
+    func thumbnailMetadata(
+        _ request: DriveThumbnailMetadataRequest
+    ) async throws -> DriveThumbnailMetadata
     /// SCR-0013 R5 — a search over the whole corpus the domain enumerates.
     func searchFiles(_ request: DriveSearchRequest) async throws -> DriveFileListPage
     func listSharedDrives(pageToken: String?, pageSize: Int) async throws -> DriveSharedDrivePage
