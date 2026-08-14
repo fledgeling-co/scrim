@@ -203,6 +203,12 @@ figure.specimen { margin: 0; }
   font: inherit; font-size: 12px; padding: 4px 11px; border-radius: var(--r-sm);
   border: 1px solid var(--line); background: var(--panel); color: var(--ink);
   cursor: pointer;
+  /* A button label never wraps. Without this, a narrow action row wrapped "Show the file" and
+     "Open Drive storage" onto a second line that rendered OUTSIDE the button's border, and clipped
+     "Sign in" to "Sign" — a button reading "Sign" is a different promise from one reading "Sign in",
+     and DESIGN.md's rule is that buttons state the outcome. Found by looking at a render, not by a
+     probe: the box measured correctly, it was the text that left it. */
+  white-space: nowrap;
 }
 .btn:hover { background: var(--sunk); }
 .btn-primary { background: var(--lamp); border-color: var(--lamp); color: var(--on-lamp); }

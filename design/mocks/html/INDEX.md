@@ -185,3 +185,28 @@ mock is obviously wrong rather than quietly different.
 Also corrected on that surface: the copy attributed cloud-only and downloading to `isDownloaded` /
 `isDownloading`, which are **ignored** on a replicated extension. macOS infers both from the
 `fetchContents` path, so we set neither and get both glyphs anyway.
+
+## Judged visual pass, round 2 — 6 of 40, 2026-08-15
+
+**Defect found and fixed: button labels wrapped out of their buttons, on every surface.** `.btn` had
+no `white-space` rule, so a narrow action row broke "Show the file" and "Open Drive storage" onto a
+second line that rendered *outside* the button's border, and clipped "Sign in" to **"Sign"** — a
+button reading "Sign" makes a different promise from one reading "Sign in", and `DESIGN.md` requires
+buttons to state the outcome. `onboarding-first-sync.html` had the same break on "Use Finder while
+this finishes", which is what showed it was systemic rather than local. One rule in `_scrim.css` now
+covers **44 buttons across the set**.
+
+Worth noting how it was found: **no probe would have caught it.** The button boxes measured
+correctly — it was the text that left them. A contrast sweep, an overflow probe and a token check all
+pass on this surface.
+
+**Open finding, not fixed here — fault treatment is inconsistent on `menubar-errors.html`.**
+SCR-0018 classifies `signedOut` and `driveFull` as faults and `rateLimited` as normal operation. The
+mock tints only "Signed out" with `--bad`; "Your Drive is full" renders as calm as "Google is
+rate-limiting us". So a user scanning the popover sees one alarming card and two quiet ones when two
+of the three need them to act. Left for SCR-0018's merge rather than restyled unilaterally, because
+it turns on that spec's fault taxonomy and SCR-0018 is being built right now.
+
+**Read clean:** `onboarding-first-sync.html` — the counter is mono and tabular, it says "about
+18,400" so the estimate is marked as one (SCR-0005 clause 26), and "using 0 bytes" states the claim
+the whole product rests on.
