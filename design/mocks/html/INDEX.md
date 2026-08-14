@@ -240,7 +240,7 @@ The rule both cases teach: **when a capture looks wrong, measure the computed st
 the CSS.** Changing correct code to satisfy a broken renderer is the more expensive error, because
 the result is then wrong in every real browser.
 
-## Judged looking pass — 2026-08-15 (16 of 40)
+## Judged looking pass — 2026-08-15 (18 of 40)
 
 The gates check what is computable. This records what was checked by *looking*, and at what
 denominator, because a review that does not state its sample reads exactly like one that covered
@@ -250,7 +250,7 @@ everything.
 `menubar-icon-states`, `menubar-conflicts`, `menubar-signed-out`, `auth-repair`,
 `onboarding-welcome`, `onboarding-scopes`, `onboarding-connect`, `finder-item-states`,
 `finder-context-menu`, `marketing-hero`, `marketing-pricing`, `settings-accounts`,
-`settings-workspace-docs`. Sampling basis: the primary task path, then the surfaces most likely to
+`settings-workspace-docs`, `state-rate-limited`, `state-offline`. Sampling basis: the primary task path, then the surfaces most likely to
 carry a public claim, avoiding the four a live runner owned.
 
 **Fixed:** the status column on the syncing popover (a row with nothing to cancel was letting its
@@ -269,5 +269,11 @@ colour (a red-tinted card made one look different); "Keep theirs" is blue becaus
 defined token meaning "informational, never success"; the pricing card's text passes at 8.14:1 and
 only looks like 1.6:1 because obscura paints its ring as a fill.
 
-**Not looked at:** the other 24, including every `state-*` surface and most of `settings-*`.
+**One open question, not a defect** (Tier 3): `menubar-popover-syncing` offers a cancel on a
+`Waiting` row, and `state-offline` does not on its queued uploads. Both are defensible — you can
+cancel a queued upload while offline — but the two surfaces answer it differently, and only a
+product decision settles which is right.
+
+**Not looked at:** the other 22, including most of `settings-*` and every `finder-*` surface bar
+two.
 
