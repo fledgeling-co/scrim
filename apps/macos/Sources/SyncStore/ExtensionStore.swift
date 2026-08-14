@@ -270,6 +270,10 @@ public final class ExtensionStore: ExtensionStoring {
     }
 
     /// Updates the columns that cache what macOS owns (R5). Reconciliation, not truth.
+    ///
+    /// SCR-0016 v8 — `last_materialized_at` is stamped on the transition *into* materialized and
+    /// left alone otherwise, so it records when the bytes arrived rather than when we last looked.
+    /// It is the fallback the LRU order falls through to for an item nobody has opened since.
     public func setLocalState(
         domainId: String,
         fileId: String,
@@ -277,13 +281,18 @@ public final class ExtensionStore: ExtensionStoring {
         localBytes: Int64
     ) throws {
         try store.writeSyncState("setLocalState") { db in
+            let now = store.clock.now()
             try db.execute(
                 sql: """
                     UPDATE items
-                    SET is_materialized = ?, local_bytes = ?, updated_at = ?
+                    SET is_materialized = ?, local_bytes = ?, updated_at = ?,
+                        last_materialized_at = CASE
+                            WHEN ? = 1 AND is_materialized = 0 THEN ?
+                            ELSE last_materialized_at
+                        END
                     WHERE domain_id = ? AND file_id = ?
                     """,
-                arguments: [isMaterialized, localBytes, store.clock.now(), domainId, fileId]
+                arguments: [isMaterialized, localBytes, now, isMaterialized, now, domainId, fileId]
             )
         }
     }

@@ -3,7 +3,7 @@ import GRDB
 
 public enum SchemaVersion {
     /// The version the head schema produces. Recorded in `PRAGMA user_version` by each migration.
-    public static let head: Int = 7
+    public static let head: Int = 8
 
     /// Versions that have shipped in a released build. A fixture database must exist for each
     /// (AC2). Empty at SCR-0001's completion — nothing has shipped — which is why the
@@ -34,6 +34,7 @@ public enum Migrations {
         registerV5(&migrator)
         registerV6(&migrator)
         registerV7(&migrator)
+        registerV8(&migrator)
         return migrator
     }
 
@@ -414,6 +415,121 @@ public enum Migrations {
         "pendingEnumeration", "pendingDownload", "requested", "materialized",
         "skippedWorkspaceDoc", "failed",
     ]
+
+    /// v8 — SCR-0016's run record, and the timestamps clause 16 has to sort on.
+    ///
+    /// It is v8 rather than the v7 this branch was authored against: SCR-0019 took v7 while this
+    /// was in flight. Four items in this fleet have now each written "the next migration" against
+    /// a number that was free when they started, and the number is decided by landing order.
+    ///
+    /// Three things it adds, and one it deliberately does not:
+    ///
+    /// - **`eviction_runs`**, clause 3's record. The run has to survive the extension being torn
+    ///   down mid-run and the host being quit (A5), and clause 20's diagnostics record is *this
+    ///   row* rather than a second write beside it — two writes over one event is how a
+    ///   diagnostics log comes to disagree with the surface the user saw.
+    /// - **`eviction_blockers`**, one row per offending item. A child table rather than a JSON
+    ///   column on the run, because clause 4 identifies blockers per item and a report that has
+    ///   to parse a blob to count them is a report that will eventually count them twice.
+    /// - **`items.last_access_at` / `items.last_materialized_at`.** `items` carried
+    ///   `is_materialized` and `local_bytes` and **no time at all**, so clause 16's LRU ordering
+    ///   had nothing to sort on and the system exposes no ordering of its own. Both are nullable:
+    ///   an item nobody has stamped has an *unknown* last access, not an access at the epoch, and
+    ///   the ordering falls back through `COALESCE` rather than treating a sentinel as a date.
+    /// - It does **not** add a ceiling column. Clause 15's default is "let macOS manage it" and
+    ///   the control is a Settings surface this spec does not own; a column here would be schema
+    ///   for a preference nothing writes.
+    ///
+    /// Both vocabularies below are **frozen literals**, never `EvictionReason.allCases` or
+    /// `EvictionTerminationReason.allCases`. v1 derived its working-set CHECK from a live enum and
+    /// a v1 database silently already accepted a reason v1 never shipped, which made the migration
+    /// that widened it a provable no-op; the same mistake here would let two databases both
+    /// recording `user_version = 8` accept different reasons.
+    private static func registerV8(_ migrator: inout DatabaseMigrator) {
+        migrator.registerMigration(SchemaVersion.migrationIdentifier(8)) { db in
+            let reasons = v8EvictionReasons.map { "'\($0)'" }.joined(separator: ", ")
+            let terminations = v8EvictionTerminationReasons
+                .map { "'\($0)'" }
+                .joined(separator: ", ")
+            let triggers = v8EvictionTriggers.map { "'\($0)'" }.joined(separator: ", ")
+
+            try db.create(table: "eviction_runs") { t in
+                t.primaryKey("run_id", .text).notNull()
+                t.column("domain_id", .text).notNull()
+                // JSON. Provenance for a report, never a query key.
+                t.column("targets_json", .text).notNull().defaults(to: "[]")
+                t.column("trigger", .text).notNull().check(sql: "trigger IN (\(triggers))")
+                t.column("bytes_considered", .integer).notNull().defaults(to: 0)
+                t.column("bytes_freed", .integer).notNull().defaults(to: 0)
+                t.column("items_evicted", .integer).notNull().defaults(to: 0)
+                t.column("items_examined", .integer).notNull().defaults(to: 0)
+                t.column("pass_count", .integer).notNull().defaults(to: 0)
+                t.column("termination_reason", .text).notNull()
+                    .check(sql: "termination_reason IN (\(terminations))")
+                t.column("cleared_pin_roots_json", .text).notNull().defaults(to: "[]")
+                t.column("started_at", .text).notNull()
+                // Null while the run is in flight. A5 — the host may be quit when a
+                // Finder-initiated run completes, so an unfinished row is a real state rather
+                // than a corrupt one.
+                t.column("completed_at", .text)
+            }
+            // "The most recent run for this domain", which is what A5's next-launch surface reads.
+            try db.create(
+                index: "eviction_runs_on_domain_started",
+                on: "eviction_runs",
+                columns: ["domain_id", "started_at"]
+            )
+
+            try db.create(table: "eviction_blockers") { t in
+                t.column("run_id", .text).notNull()
+                t.column("domain_id", .text).notNull()
+                t.column("item_identifier", .text).notNull()
+                // NOT NULL, because clause 4 requires a name and R6's fallback resolves at the
+                // URL translation rather than in the view. A blocker with nothing to show is not
+                // representable.
+                t.column("display_name", .text).notNull()
+                t.column("reason", .text).notNull().check(sql: "reason IN (\(reasons))")
+                t.column("is_retryable", .boolean).notNull()
+                // Clause 6 — what the system actually raised, kept whatever the mapped reason is.
+                t.column("raw_error_domain", .text)
+                t.column("raw_error_code", .integer)
+                t.primaryKey(["run_id", "item_identifier"])
+            }
+
+            try db.alter(table: "items") { t in
+                t.add(column: "last_access_at", .text)
+                t.add(column: "last_materialized_at", .text)
+            }
+            // Clause 16's candidate scan: least-recently-used first within a domain, over
+            // materialized rows only.
+            try db.create(
+                index: "items_on_domain_materialized_access",
+                on: "items",
+                columns: ["domain_id", "is_materialized", "last_access_at"]
+            )
+
+            // The v1 trigger loop has already run for an existing database, so both new tables
+            // carry their own guard here. A blocker row landing after `purgeDomain` is a corpse
+            // that survives the teardown, exactly like every other domain-scoped row.
+            try createTombstoneTriggers(db, tables: ["eviction_runs", "eviction_blockers"])
+            try setSchemaVersion(db, 8)
+        }
+    }
+
+    /// The eviction reason vocabulary **as v8 shipped it**, frozen as literals.
+    ///
+    /// `nonEvictableChildren` is absent for the same reason it is not an `EvictionReason` case: a
+    /// directory failure is unwrapped into its offenders (clause 4), so a blocker row carrying it
+    /// would be a report naming the parent instead of the files. `EvictionVocabularyTests`
+    /// asserts this list and `EvictionReason.allCases` still agree, so a seventh reason cannot be
+    /// added without either a v9 migration or a failing test.
+    static let v8EvictionReasons = [
+        "notUploaded", "localChanges", "keptOffline", "openElsewhere", "hardLinked", "unknown",
+    ]
+
+    static let v8EvictionTerminationReasons = ["completed", "capped", "cancelled"]
+
+    static let v8EvictionTriggers = ["finderAction", "storagePanel", "cacheCeiling"]
 
     private static func createExportFormats(_ db: Database) throws {
         try db.create(table: "export_formats") { t in

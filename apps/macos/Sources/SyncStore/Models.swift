@@ -718,6 +718,14 @@ public enum CommandName: String, Codable, CaseIterable, Sendable {
     case keepMine
     /// SCR-0017 clause 17 — close the record, change no names. Same routing, same reason.
     case keepTheirs
+    /// SCR-0016 clause 10 — the menu-bar storage panel's "Free up space…".
+    ///
+    /// The Finder action reaches the engine directly, because `performAction` already runs *in*
+    /// the extension. The menu bar cannot: SCR-0008 routes every host-issued intent through
+    /// `HostStoring.enqueue`, and SCR-0010 clause 21 records that the host has no other channel
+    /// into the extension. So the two entry points meet at the engine rather than at the queue,
+    /// and this row is how the second one gets there.
+    case freeUpSpace
 }
 
 public enum CommandState: String, Codable, CaseIterable, Sendable {
