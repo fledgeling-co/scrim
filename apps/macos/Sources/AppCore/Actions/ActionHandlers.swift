@@ -119,10 +119,16 @@
     }
 
     /// Calls the completion handler at most once and finishes the progress with it.
+    ///
+    /// **The progress reference is weak, and that is not a nicety.** The progress owns its
+    /// cancellation handler, that closure owns this latch, and a strong reference back would close
+    /// the loop — leaking one `Progress`, one closure and one completion handler per invoked
+    /// action, in a process that services every right-click. The handler's own callback keeps the
+    /// latch alive for as long as the work does, which is the lifetime that actually matters.
     private final class CompletionLatch: @unchecked Sendable {
         private let lock = NSLock()
         private var isFinished = false
-        private let progress: Progress
+        private weak var progress: Progress?
         private let completionHandler: @Sendable (Error?) -> Void
 
         init(progress: Progress, completionHandler: @escaping @Sendable (Error?) -> Void) {
@@ -137,10 +143,11 @@
                 return
             }
             isFinished = true
+            let progress = self.progress
             lock.unlock()
             // A cancelled progress refuses further completed units, so this is advisory and its
             // failure is not a reason to withhold the completion handler.
-            if !progress.isCancelled { progress.completedUnitCount = 1 }
+            if let progress, !progress.isCancelled { progress.completedUnitCount = 1 }
             completionHandler(error)
         }
     }

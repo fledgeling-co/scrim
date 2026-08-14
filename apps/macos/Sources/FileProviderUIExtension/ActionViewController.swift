@@ -27,6 +27,12 @@ public final class ActionViewController: FPUIActionExtensionViewController {
     /// that never read it.
     private var services: UIActionServices?
 
+    /// The system creates one of these per request, so an unclosed store handle is a connection
+    /// pool per right-click in a process that outlives any one of them.
+    deinit {
+        services?.store.close()
+    }
+
     public override func prepare(forError error: Error) {
         present(.failure(message: (error as NSError).localizedDescription))
     }
