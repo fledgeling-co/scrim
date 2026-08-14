@@ -148,6 +148,11 @@ figure.specimen { margin: 0; }
   color: var(--muted); cursor: pointer; padding: 0; line-height: 1;
 }
 .row .x:hover { color: var(--ink); }
+/* A row that has nothing to cancel still owes the list its cancel column.
+   Measured on `menubar-popover-syncing.html`: every row's status right-aligned to
+   409px except the completed one, which had no button and let its text run to 435 —
+   so the column the eye scans down was not a column. Same box as `.x`, no ink. */
+.row .x-gap { flex: none; width: 16px; height: 16px; }
 
 /* per-row transfer state — the states the pending set never reports */
 .st { font-family: var(--mono); font-size: 10px; letter-spacing: .04em; }
