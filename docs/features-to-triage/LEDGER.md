@@ -6,7 +6,7 @@
 | SCR-0002 | Google sign-in and shared token storage | Merged |
 | SCR-0003 | Port the marketing page into apps/web | Merged |
 | SCR-0004 | Finder location per Google account | Merged |
-| SCR-0005 | Listing Drive and tracking changes | Ready for work |
+| SCR-0005 | Listing Drive and tracking changes | Running |
 | SCR-0006 | Opening a cloud-only file | Ready for work |
 | SCR-0007 | Saving, creating, moving and deleting | Ready for work |
 | SCR-0008 | The menu bar control plane | Merged |
@@ -15,9 +15,9 @@
 | SCR-0011 | Google Docs, Sheets and Slides | Ready for work |
 | SCR-0012 | Previews without downloading | Ready for work |
 | SCR-0013 | Finding cloud-only files | Ready for work |
-| SCR-0014 | When Finder looks wrong | Ready for work |
+| SCR-0014 | When Finder looks wrong | Running |
 | SCR-0015 | Settle how recursive offline actually works | Ready for work |
 | SCR-0016 | Reclaiming disk, honestly | Ready for work |
 | SCR-0017 | Never overwrite | Ready for work |
-| SCR-0018 | The four things that actually go wrong | Ready for work |
+| SCR-0018 | The four things that actually go wrong | Running |
 | SCR-0019 | Keep Offline, for real: the shipping pin set | Ready for work |

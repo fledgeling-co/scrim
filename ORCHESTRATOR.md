@@ -1,7 +1,7 @@
 # ORCHESTRATOR — Scrim remaining-work plan & ledger
 
-**Status:** Wave 2 building (SCR-0004, SCR-0008); every spec under out-of-family review
-**Updated:** 2026-08-15 03:10 — wave 1 merged (107 tests green). 16/18 specs have an applied out-of-family review; SCR-0012/0013 in flight.
+**Status:** Wave 3 building (SCR-0005, SCR-0014, SCR-0018) — 5 of 19 merged
+**Updated:** 2026-08-15 03:58 — waves 1 and 2 merged, 298 tests green on main, wave 3 dispatched.
 
 ## How to resume
 You are the fleet orchestrator (ship-fleet skill). Read this file top to bottom, reconcile
@@ -70,7 +70,7 @@ stalling the fleet.
 | SCR-0002 | Google sign-in and shared token storage | ready-for-work | — | claude-local.md, openai-gpt56.md | design/mocks/html/onboarding-connect.html | opus | wf_907b51c1-a4f (worktree) | Merged | spec: `docs/features-to-triage/SCR-drive-oauth-keychain.md` |
 | SCR-0003 | Port the marketing page into apps/web | ready-for-work | — | — | design/mocks/html/marketing-hero.html | opus | wf_907b51c1-a4f (worktree) | Merged | spec: `docs/features-to-triage/SCR-marketing-site.md` |
 | SCR-0004 | Finder location per Google account | ready-for-work | SCR-0002 | claude-local.md, openai-gpt56.md | design/mocks/html/finder-sidebar-location.html | opus | — | Merged | spec: `docs/features-to-triage/SCR-fileprovider-domain-lifecycle.md` |
-| SCR-0005 | Listing Drive and tracking changes | ready-for-work | SCR-0004, SCR-0001 | claude-local.md, openai-gpt56.md | — | opus | — | Ready for work | spec: `docs/features-to-triage/SCR-enumeration-and-sync-anchor.md` |
+| SCR-0005 | Listing Drive and tracking changes | ready-for-work | SCR-0004, SCR-0001 | claude-local.md, openai-gpt56.md | — | opus | — | Running | spec: `docs/features-to-triage/SCR-enumeration-and-sync-anchor.md` |
 | SCR-0006 | Opening a cloud-only file | ready-for-work | SCR-0005 | claude-local.md | design/mocks/html/finder-item-states.html | opus | — | Ready for work | spec: `docs/features-to-triage/SCR-fetch-contents-materialization.md` |
 | SCR-0007 | Saving, creating, moving and deleting | ready-for-work | SCR-0005, SCR-0001 | claude-local.md, openai-gpt56.md | — | opus | — | Ready for work | spec: `docs/features-to-triage/SCR-local-change-upload.md` |
 | SCR-0008 | The menu bar control plane | ready-for-work | SCR-0001 | claude-local.md | design/mocks/html/menubar-popover-syncing.html | opus | — | Merged | spec: `docs/features-to-triage/SCR-menubar-status-app.md` |
@@ -79,11 +79,11 @@ stalling the fleet.
 | SCR-0011 | Google Docs, Sheets and Slides | ready-for-work | SCR-0005 | claude-local.md, openai-gpt56.md | design/mocks/html/finder-workspace-doc.html | opus | — | Ready for work | spec: `docs/features-to-triage/SCR-workspace-docs.md` |
 | SCR-0012 | Previews without downloading | ready-for-work | SCR-0005 | claude-local.md | — | opus | — | Ready for work | spec: `docs/features-to-triage/SCR-thumbnails.md` |
 | SCR-0013 | Finding cloud-only files | ready-for-work | SCR-0005 | gemini.md | — | opus | — | Ready for work | spec: `docs/features-to-triage/SCR-spotlight-search.md` |
-| SCR-0014 | When Finder looks wrong | ready-for-work | SCR-0004 | claude-local.md | design/mocks/html/settings-advanced.html | opus | — | Ready for work | spec: `docs/features-to-triage/SCR-diagnostics-and-rebuild.md` |
+| SCR-0014 | When Finder looks wrong | ready-for-work | SCR-0004 | claude-local.md | design/mocks/html/settings-advanced.html | opus | — | Running | spec: `docs/features-to-triage/SCR-diagnostics-and-rebuild.md` |
 | SCR-0015 | Settle how recursive offline actually works | ready-for-work | SCR-0006 | claude-local.md, openai-gpt56.md | design/mocks/html/menubar-pinned-roots.html | opus | — | Ready for work | spec: `docs/features-to-triage/SCR-pin-offline-spike.md` |
 | SCR-0016 | Reclaiming disk, honestly | ready-for-work | SCR-0006 | claude-local.md | design/mocks/html/state-partial-eviction.html | opus | — | Ready for work | spec: `docs/features-to-triage/SCR-eviction-free-up-space.md` |
 | SCR-0017 | Never overwrite | ready-for-work | SCR-0007 | claude-local.md, openai-gpt56.md | design/mocks/html/finder-conflict-copy.html | opus | — | Ready for work | spec: `docs/features-to-triage/SCR-conflict-handling.md` |
-| SCR-0018 | The four things that actually go wrong | ready-for-work | SCR-0008 | claude-local.md | design/mocks/html/menubar-errors.html | opus | — | Ready for work | spec: `docs/features-to-triage/SCR-error-surfaces.md` |
+| SCR-0018 | The four things that actually go wrong | ready-for-work | SCR-0008 | claude-local.md | design/mocks/html/menubar-errors.html | opus | — | Running | spec: `docs/features-to-triage/SCR-error-surfaces.md` |
 | SCR-0019 | Keep Offline, for real: the shipping pin set | ready-for-work | SCR-0005, SCR-0006, SCR-0001 | claude-local.md, openai-gpt56.md | design/mocks/html/menubar-pinned-roots.html | opus | — | Ready for work | **Discovered mid-fleet** by SCR-0010's review: seven specs read the pin set and none fills it. Brief: `docs/features-to-triage/SCR-0019-shipping-pin-set.md` |
 
 ## Deferred children discovered mid-fleet
@@ -112,6 +112,24 @@ rather than as a bug report.
   baseline, which a File Provider extension needs either way, so nothing is blocked.
 
 ## Event log (append-only, newest first)
+- 2026-08-15 03:58 **Wave 2 complete; wave 3 dispatched.** SCR-0008 merged after its integration
+  pass: **298 tests, 15 skipped, 0 failures** on main, above both branch baselines (218/11 and
+  187/10) with no test deleted, renamed, or weakened.
+
+  Three judgement calls in that integration worth keeping, because none was a mechanical
+  translation. `AccountDomainMatching` had a function returning the account id *as* the domain
+  identifier, with a comment saying it was the one place to change when SCR-0004 landed a real
+  scheme — it did, so the function is gone and the join is on `AccountRecord.domainIdentifier`.
+  `FileProviderDomainManager.manager(for:)` widened from `private` to internal (module-internal only,
+  nothing public changed) so the progress source can retain `globalProgress`; the successful path is
+  identical and the failure path strictly narrower, because SCR-0004's version constructs the domain
+  value rather than requiring a prior `getDomains()` to have cached it. And the menu bar's test double
+  was renamed `RecordingPauseManager`, because `AppCore` now ships a public `RecordingDomainManager`
+  and a test-module twin would shadow it.
+
+  Wave 3 went out only after `scripts/plan-collision-check.sh` cleared its three plans — 55 names, no
+  duplicate. That check exists because wave 2 shipped two declarations of the same type.
+
 - 2026-08-15 03:50 **Two parallel builds defined the same seam, and only the second merge found it.**
   SCR-0004 and SCR-0008 both independently declared `DomainSnapshot` and `DomainManaging` in
   `AppCore`. Each compiled perfectly in its own worktree; the collision existed only in the union,
