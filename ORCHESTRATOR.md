@@ -51,8 +51,27 @@ the ledger below against reality (`docs/features-to-triage/LEDGER.md`, `docs/spe
 **Wave 2** (after wave 1): SCR-0004 Finder location per Google account, SCR-0008 The menu bar control plane
 **Wave 3** (after wave 2): SCR-0005 Listing Drive and tracking changes, SCR-0014 When Finder looks wrong, SCR-0018 The four things that actually go wrong
 **Wave 4** (dispatched 2026-08-15, five items): SCR-0006 Opening a cloud-only file, SCR-0007 Saving, creating, moving and deleting, SCR-0009 The states macOS does not draw, SCR-0010 The right-click menu, SCR-0013 Finding cloud-only files
-**Wave 5** (after wave 4): SCR-0011 Google Docs, Sheets and Slides, SCR-0012 Previews without downloading — both held out of wave 4 because they consume `ContentFetcher` / `StagingLocation` / `WorkspaceContentProviding`, which SCR-0006 declares and had not merged — plus SCR-0015 Settle how recursive offline actually works and SCR-0016 Reclaiming disk, honestly
-**Wave 6** (after wave 5): SCR-0017 Never overwrite, then **SCR-0019 Keep Offline, for real**. Kept apart from SCR-0016 and from each other on `CommandName`: three items widen one closed enum in one merged file, and scheduling two together buys a guaranteed textual conflict for no schedule
+**Wave 5**: SCR-0015 Settle how recursive offline actually works — **dispatchable now**, its four
+dependencies (SCR-0001, SCR-0002, SCR-0004, SCR-0005) have all merged — plus, once wave 4 lands,
+SCR-0011 Google Docs, Sheets and Slides and SCR-0012 Previews without downloading (both need
+SCR-0006's `ContentFetcher` / `StagingLocation` / `WorkspaceContentProviding`), and SCR-0017 Never
+overwrite (needs SCR-0007)
+**Wave 6**: **SCR-0019 Keep Offline, for real** — needs SCR-0015's arm decision plus SCR-0006 and
+SCR-0010
+**Wave 7**: SCR-0016 Reclaiming disk, honestly
+
+**The tail is a chain, not a wave: `SCR-0015 → SCR-0019 → SCR-0016`.** This file previously had
+SCR-0016 in wave 5 and SCR-0019 in wave 6, which is backwards — SCR-0016 consumes SCR-0019's
+`clearPin(root:)` and its ordered `clearPin → waitForStabilization → evictItem`, because unpinning
+ends a commitment and does not free disk while this feature does, and conflating them is how a
+repair button deletes a user's offline files. Corrected 2026-08-15 by reading both plans' dependency
+lines against each other rather than the wave numbering.
+
+A happy consequence: the `CommandName` constraint now falls out of the dependency order for free.
+SCR-0016 (`freeUpSpace`), SCR-0017 (`keepMine`/`keepTheirs`) and SCR-0019 (`pinRoot`/`unpinRoot`)
+each widen one closed enum in one merged file, and no two of them share a wave under this ordering.
+It no longer needs to be enforced separately — but it still needs to be checked if the order is ever
+re-cut.
 
 Slots refill as they free — do not barrier on a whole wave when the DAG allows overlap.
 
