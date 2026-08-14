@@ -11,7 +11,7 @@
 | SCR-0007 | Saving, creating, moving and deleting | Merged |
 | SCR-0008 | The menu bar control plane | Merged |
 | SCR-0009 | The states macOS does not draw | Merged |
-| SCR-0010 | The right-click menu | Running |
+| SCR-0010 | The right-click menu | Merged |
 | SCR-0011 | Google Docs, Sheets and Slides | Ready for work |
 | SCR-0012 | Previews without downloading | Ready for work |
 | SCR-0013 | Finding cloud-only files | Running |
