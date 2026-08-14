@@ -1,0 +1,18 @@
+/* GENERATED from src/tokens.mjs — do not hand-edit (BP §22). */
+:root {
+  --color-bg: #ffffff;
+  --color-fg: #111114;
+  --color-muted: #6b6b76;
+  --color-accent: #2f6fed;
+  --color-accent-fg: #ffffff;
+  --space-xs: 4px;
+  --space-sm: 8px;
+  --space-md: 16px;
+  --space-lg: 24px;
+  --space-xl: 40px;
+  --radius-sm: 6px;
+  --radius-md: 10px;
+  --radius-lg: 16px;
+  --font-sans: system-ui, -apple-system, sans-serif;
+  --font-mono: ui-monospace, 'SF Mono', monospace;
+}

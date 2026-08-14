@@ -1,0 +1,24 @@
+{
+  "slipway_version": "1.9.0",
+  "template_ref": "6db48033d2186a0a6476d234e34a564481a7981d",
+  "template_ref_dirty": true,
+  "scaffolded": "2026-08-14T23:33:41+1000",
+  "codename": "scrim",
+  "display": "Scrim",
+  "modules": [
+    "macos",
+    "web",
+    "tokens"
+  ],
+  "bundle_prefix": "app.scrim",
+  "macos_style": "menubar",
+  "macos_dist": "mas",
+  "github_org": "fledgeling-co",
+  "design_ref": null,
+  "ports": {
+    "web": 3150,
+    "api": 3151,
+    "admin": 3152
+  },
+  "op_vault": "Dossier"
+}

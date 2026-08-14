@@ -1,0 +1,11 @@
+# Local dev reverse proxy routes for Scrim (BP §20).
+# Repo-local file: run standalone with `caddy run --config Caddyfile`, or mirror the
+# route blocks (NOT the global block) into /opt/homebrew/etc/caddy/conf.d/scrim.caddy
+# for the machine-wide shared Caddy. /etc/hosts needs: 127.0.0.1 scrim.local
+{
+	auto_https off
+}
+
+http://scrim.local {
+	reverse_proxy localhost:3150
+}
