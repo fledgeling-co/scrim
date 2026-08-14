@@ -29,8 +29,6 @@ public struct SearchItemInsert: Sendable {
     /// results whenever a write failed would report "no matches" for a store problem.
     @discardableResult
     public func insertIfAbsent(_ file: DriveFile) -> Bool {
-        let existing = (try? store.item(domainId: domainId, fileId: file.id)) ?? nil
-        guard existing == nil else { return false }
         // The emitted name is the file's own. Disambiguation (SCR-0005 clause 6) is a property of a
         // folder's sibling set, which a search result set is not — inventing a suffix here would
         // put a name in the row that no enumeration would ever produce.
@@ -40,20 +38,10 @@ public struct SearchItemInsert: Sendable {
             emittedName: file.name,
             driveId: file.driveId
         )
-        do {
-            // `recordsJournalEntries: false` — this is not a change anybody is behind on. The
-            // system is being handed the item by the search enumerator in the same breath, and
-            // journaling it would hand out a fresh sync anchor for a search.
-            try store.applyEnumerationDelta(
-                EnumerationDelta(
-                    domainId: domainId,
-                    upserts: [row],
-                    recordsJournalEntries: false
-                )
-            )
-            return true
-        } catch {
-            return false
-        }
+        // One statement, not a read followed by a write: the store's conflict clause is what makes
+        // this insert-if-absent under concurrency. A check-then-write has a window in which an
+        // enumeration commits the row, and this write would then replace its disambiguated name
+        // with the raw one.
+        return ((try? store.insertItemsIfAbsent([row])) ?? 0) > 0
     }
 }

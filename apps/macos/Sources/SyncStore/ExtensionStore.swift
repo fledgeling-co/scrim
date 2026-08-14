@@ -104,6 +104,7 @@ public protocol ExtensionStoring: StoreReading {
     /// written before, which this replaces wholesale rather than merging.
     func setItemAttributes(domainId: String, fileId: String, attributes: [String: Data]) throws
     func incrementCounter(domainId: String, key: CounterKey, by amount: Int64) throws
+    @discardableResult func insertItemsIfAbsent(_ items: [Item]) throws -> Int
 }
 
 /// One committed delta batch, in the shape the store can apply in a single transaction.
@@ -1036,6 +1037,34 @@ public final class ExtensionStore: ExtensionStoring {
                     """,
                 arguments: [domainId, key.rawValue, amount, now]
             )
+        }
+    }
+
+    /// SCR-0013 R16 — insert rows that are not already there, and leave the ones that are.
+    ///
+    /// **The conflict clause is what makes it insert-if-absent, rather than a read followed by a
+    /// write.** A caller that checks `item(for:)` and then upserts has a window between the two, and
+    /// an enumeration committing a row inside that window loses it — specifically it loses the
+    /// disambiguated name (SCR-0005 clause 6), because a search result set is not a sibling set and
+    /// the search writer can only supply the raw one. `DO NOTHING` closes the window inside SQLite,
+    /// where the two processes are already serialised.
+    ///
+    /// Nothing else about this is an enumeration delta: no journal entry (the system is being handed
+    /// the item by the search enumerator in the same breath), no working-set change, no anchor
+    /// generation. Returns how many rows were actually written.
+    @discardableResult
+    public func insertItemsIfAbsent(_ items: [Item]) throws -> Int {
+        guard !items.isEmpty else { return 0 }
+        let now = store.clock.now()
+        return try store.writeSyncState("insertItemsIfAbsent") { db in
+            var inserted = 0
+            for item in items {
+                var record = item
+                record.updatedAt = now
+                try record.insert(db, onConflict: .ignore)
+                inserted += db.changesCount
+            }
+            return inserted
         }
     }
 }

@@ -329,6 +329,12 @@ declared in code (`CounterKey`), never caller text** — that is what makes SCR-
 string is never logged" a property of the schema rather than a promise about call sites, and it is
 why there is no `setCounter`. This is the schema's **first forward migration**, so it is also the
 first real exercise of the v1→v2 path `MigrationTests` was written for.
+
+The same change added one write member to `ExtensionStoring`:
+`insertItemsIfAbsent(_:)`, an `INSERT … ON CONFLICT DO NOTHING` over `items` with no journal entry
+and no working-set change. SCR-0013 R16 is the only caller. It is a store member rather than a
+call-site sequence because "insert if absent" implemented as a read plus a write is not
+insert-if-absent under two processes, and this store has two by design.
 | `domain_tombstones` | clause 4a | `purgeDomain` races a dying extension writer and the rows come back |
 | `export_formats`, account-scoped | SCR-0011 clause 16 | the `about.get` format set has nowhere to live |
 | A shortcut-resolution cache keyed `(domain_id, shortcutFileId)` | SCR-0011 clause 22 | every shortcut resolution repeats a `files.get` |

@@ -127,3 +127,83 @@ final class CounterTests: StoreTestCase {
         )
     }
 }
+
+/// SCR-0013 R16's writer, at the store level.
+///
+/// The property under test is that "insert if absent" is one statement rather than a read and a
+/// write. A check-then-upsert passes every sequential assertion and still loses a row's
+/// disambiguated name to an enumeration that commits between the two.
+final class InsertIfAbsentTests: StoreTestCase {
+    func testAnAbsentRowIsInsertedAndAPresentOneIsLeftByteIdentical() throws {
+        let fixture = try makeFixture()
+        defer { fixture.close() }
+        let store = try XCTUnwrap(fixture.extensionStore)
+
+        XCTAssertEqual(try store.insertItemsIfAbsent([TestData.item(fileId: "f1")]), 1)
+        let first = try XCTUnwrap(try store.item(domainId: TestData.domain, fileId: "f1"))
+
+        // A different row under the same key — what a search hit on an already-enumerated item
+        // would look like if it wrote.
+        var different = TestData.item(fileId: "f1", name: "other-name.bin")
+        different.contentVersion = "cv-other"
+        XCTAssertEqual(
+            try store.insertItemsIfAbsent([different]),
+            0,
+            "a present row must not be written; the count is what says so"
+        )
+
+        let after = try XCTUnwrap(try store.item(domainId: TestData.domain, fileId: "f1"))
+        XCTAssertEqual(after, first, "the stored row must be byte-identical after the second call")
+        XCTAssertEqual(after.name, first.name)
+        XCTAssertEqual(after.contentVersion, "cv-1")
+    }
+
+    func testItIsKeyedOnDomainAndFileIdRatherThanFileIdAlone() throws {
+        let fixture = try makeFixture()
+        defer { fixture.close() }
+        let store = try XCTUnwrap(fixture.extensionStore)
+
+        XCTAssertEqual(try store.insertItemsIfAbsent([TestData.item(fileId: "shared")]), 1)
+        XCTAssertEqual(
+            try store.insertItemsIfAbsent([
+                TestData.item(fileId: "shared", domainId: TestData.otherDomain)
+            ]),
+            1,
+            "two accounts that both belong to one shared drive see the same Drive fileId"
+        )
+        XCTAssertNotNil(try store.item(domainId: TestData.domain, fileId: "shared"))
+        XCTAssertNotNil(try store.item(domainId: TestData.otherDomain, fileId: "shared"))
+    }
+
+    func testItWritesNoJournalEntryAndNoWorkingSetMembership() throws {
+        let fixture = try makeFixture()
+        defer { fixture.close() }
+        let store = try XCTUnwrap(fixture.extensionStore)
+
+        try store.insertItemsIfAbsent([TestData.item(fileId: "f1")])
+
+        XCTAssertEqual(
+            try store.changeJournalPage(domainId: TestData.domain, afterGeneration: 0, limit: 50),
+            [],
+            "a search result is not a change anybody is behind on — the system was handed it directly"
+        )
+        XCTAssertEqual(
+            try store.workingSetPage(domainId: TestData.domain, after: nil, limit: 50),
+            []
+        )
+    }
+
+    func testAnInsertForATombstonedDomainIsRejected() throws {
+        let fixture = try makeFixture()
+        defer { fixture.close() }
+        let store = try XCTUnwrap(fixture.extensionStore)
+        try XCTUnwrap(fixture.hostStore).purgeDomain(TestData.domain)
+
+        XCTAssertThrowsError(try store.insertItemsIfAbsent([TestData.item(fileId: "f1")]))
+        XCTAssertNoThrow(
+            try store.insertItemsIfAbsent([
+                TestData.item(fileId: "f1", domainId: TestData.otherDomain)
+            ])
+        )
+    }
+}
