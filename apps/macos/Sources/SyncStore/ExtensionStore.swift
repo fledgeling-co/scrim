@@ -546,6 +546,19 @@ public final class ExtensionStore: ExtensionStoring {
             guard var transfer = try Transfer.fetchOne(db, key: id) else {
                 throw StoreError.transferNotFound(id: id)
             }
+            // `cancelled` is absorbing: once a person has cancelled a transfer, no later terminal
+            // write moves the row off it. Two writers race for every cancellation and the losing
+            // one is not an error — cancelling the task makes its own `work()` return, and that
+            // return is a *failure* as far as the upload path can tell, so without this guard a
+            // user's cancel is recorded as "Upload failed". The row is the only place the
+            // distinction survives; `OnceCompletion` already makes the completion exactly-once,
+            // but nothing gave the row the same guarantee.
+            //
+            // Not an error to swallow, and not one to throw either: the losing write is normal
+            // operation on the cancel path, so throwing would make every cancellation log a
+            // failure it caused itself. A repeat `cancelled` write is allowed through as a no-op
+            // so the path stays idempotent.
+            guard transfer.state != .cancelled || state == .cancelled else { return }
             transfer.state = state
             transfer.leaseOwner = nil
             transfer.leaseHeartbeatAt = nil

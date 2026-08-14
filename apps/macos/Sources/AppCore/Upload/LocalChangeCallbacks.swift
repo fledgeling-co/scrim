@@ -106,8 +106,14 @@
                 once.fire(error)
             }
             progress.cancellationHandler = { [weak self] in
-                task.cancel()
+                // Record the cancellation *before* cancelling the task. `markCancelled` reads a
+                // non-terminal row, and cancelling first lets the task's own completion terminalise
+                // that row first, at which point the read finds nothing and the cancel is dropped
+                // with no error. Ordering alone only narrows that window; what closes it is the
+                // absorbing `cancelled` state in `finishTransfer`, since `work()` writes the row
+                // too and would otherwise clobber this a moment later.
                 self?.markCancelled(itemIdentifier: identifier.rawValue)
+                task.cancel()
                 once.fire(WriteErrorMapper.cancelled())
             }
             return progress
@@ -139,9 +145,15 @@
                 once.fire(outcome)
             }
             progress.cancellationHandler = { [weak self] in
-                task.cancel()
                 // R22 — the row goes `cancelled`, and the handler is called once with the
                 // header's cancellation tuple: `(nil, [], NO, NSUserCancelledError)`.
+                //
+                // The row is marked before the task is cancelled, and the order is load-bearing:
+                // `markCancelled` reads a non-terminal row, so cancelling first lets the task's own
+                // completion terminalise that row and the cancel is then dropped silently. Order
+                // alone is not sufficient either — `work()` writes the row too, and would clobber
+                // `cancelled` a moment later — which is why `finishTransfer` treats `cancelled` as
+                // absorbing. The two together are the fix; each on its own only narrows the race.
                 //
                 // A create that has already returned a Drive `fileId` is **left as that file**. A
                 // successful create is not undone with `files.delete` because the user cancelled
@@ -149,6 +161,7 @@
                 // abandoned and expires on its own.
                 self?.progressRegistry.deregister(itemIdentifier)
                 self?.markCancelled(itemIdentifier: itemIdentifier)
+                task.cancel()
                 once.fire(WriteOutcome(error: WriteErrorMapper.cancelled()))
             }
             return progress
