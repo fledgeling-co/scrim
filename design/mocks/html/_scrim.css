@@ -17,14 +17,14 @@
   --sunk:     #F1EFEB;
   --ink:      #17191C;
   --ink-2:    #4A5058;
-  --muted:    #6E7681;
+  --muted:    #636A73;
   --line:     rgba(23, 25, 28, 0.10);
   --line-2:   rgba(23, 25, 28, 0.06);
 
   /* The lamp — the only warm colour, reserved for materialization. */
-  --lamp:     #C4661F;
+  --lamp:     #AD5615;
   --lamp-2:   #E08A3C;
-  --lamp-bg:  rgba(196, 102, 31, 0.10);
+  --lamp-bg:  rgba(173, 86, 21, 0.08);
 
   --cool:     #2F6FA8;   /* informational, never success */
   --cool-bg:  rgba(47, 111, 168, 0.10);

@@ -5,7 +5,19 @@ Every surface, flow, variant, state, menu and action the product has. Derived fr
 it exist. A mock without a reason to exist is decoration.
 
 **Naming:** `<area>-<surface>[-<state>].html`, one file per row.
-**Status:** `todo` → `built` → `reviewed` (design-review passed at 1440 and 390).
+**Status:** `todo` → `built` → `reviewed`.
+
+**Review state, stated precisely.** All 40 passed a *deterministic* sweep on 2026-08-15:
+horizontal overflow, duplicate element ids, and WCAG AA contrast computed with real alpha
+compositing over the resolved background stack. That sweep found two token-level defects
+present on **every** surface — `--muted` at 4.37:1 and white-on-`--lamp` at 3.99:1 — which is
+why it exists: three eyeballed screenshots had missed both. Tokens were corrected to
+`#636A73` and `#AD5615`; all 40 now report zero findings.
+
+What has **not** happened: the judged visual pass at 1440 and 390 with real state driving.
+Obscura renders at a fixed 1280×720 and its `Emulation.setEmulatedMedia` is inert, so neither
+the narrow viewport nor the dark-mode render can be captured through it — that pass needs a
+different engine. Rows below say `built`, not `reviewed`, and will keep saying it until then.
 
 ## The design thesis
 

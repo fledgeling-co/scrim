@@ -27,7 +27,7 @@ RIM_OPACITY   = 0.85
 VIGNETTE      = "#D8D8DC"    # bottom-right falloff, very low opacity
 
 # ---- the gel (the "lamp" — pinned by the product's shipped palette) -------
-LAMP          = "#C4661F"
+LAMP          = "#AD5615"
 LAMP_LIT      = "#E08A3C"    # top-edge highlight on the solid mass
 LAMP_DEEP     = "#9E4E12"    # where strands overlap and multiply
 

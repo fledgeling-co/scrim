@@ -1,0 +1,257 @@
+# SCR-0015 — Settle how recursive offline actually works
+
+**Status:** Triaged · **Surface:** macos · **Pipeline:** native / device-gated · **Priority:** P0
+**Brief:** `docs/features-to-triage/SCR-pin-offline-spike.md`
+
+## Summary
+
+A measured spike, not a feature. Build both candidate implementations of "Keep Offline" against
+one real Drive account holding a ≥10,000-item, ≥8-deep tree, run each three times under identical
+conditions, and record wall-clock, peak extension RSS, 403/429 counts, and duplicate transfers
+after a forced kill. The output is a decision document naming the winner and the evidence behind
+it, plus the instrumentation that produced the numbers left in the repo so the measurement can be
+repeated on a later macOS.
+
+**Arm A (declarative)** marks the pinned root `.downloadEagerlyAndKeepDownloaded`, leaves
+descendants `.inherited`, keeps the authoritative pin set in Scrim's own store, and owns no
+recursion. **Arm B (imperative)** runs two durable bounded queues — folder discovery and blob
+materialization — issuing `requestDownloadForItem` per item.
+
+Nothing user-facing ships from this spike. No Finder action, no menu-bar surface, no settings row.
+
+## Context & evidence
+
+**This is the panel's central disagreement.** `SYNTHESIS.md` §"The three disagreements that change
+the build" (1) records it: `claude-local.md` §2.2 argues the declarative route — "mark the folder
+`.downloadEagerlyAndKeepDownloaded`, mark descendants `.inherited`, persist the pin in your own
+database, and let the system drive materialization at its own pace… you never own a recursion, so
+you cannot starve a thread pool or blow memory on a deep hierarchy". `openai-gpt56.md` §1.7 argues
+the opposite from the same primitive set: "the public API does not document a recursive 'download
+this folder tree' primitive. Therefore, recursive offline support must be an application-level
+durable scheduler." `gemini.md`, `perplexity.md` and `xai-grok` all side with the manual queue
+(`SYNTHESIS.md`).
+
+**The SDK favours the declarative reading but does not settle it.** `NSFileProviderContentPolicy`
+is macOS 13.0+ with cases `.downloadEagerlyAndKeepDownloaded`, `.downloadLazily`,
+`.downloadLazilyAndEvictOnRemoteUpdate` and `.inherited` (`claude-local.md` §2.2 table);
+`.inherited` is documented as the default policy on every item other than the root, and the eager
+policy states the system automatically schedules a download when an inherited item moves into such
+a folder. What no source documents is how aggressively — or whether at all — the system
+materializes an *already enumerated* subtree when its root's policy changes. That is the single
+question this spike exists to answer, and R6 gates the whole of Arm A on it.
+
+**`NSFileProviderNamespacePolicy` is not an option.** `openai-gpt56.md` cites
+`materializeEagerly` as a beta answer; it does not exist in the shipping MacOSX26.5 SDK, verified
+by grepping the framework headers (`SYNTHESIS.md` disagreement 2). With it gone the choice is
+forced to these two arms.
+
+**The asymmetry gives the spike a free reset.** `evictItem(identifier:)` on a directory
+"recursively evicts the directory's content" and reports `nonEvictableChildren`
+(`claude-local.md` §2.3, `openai-gpt56.md` line 22); there is no matching fill primitive.
+`DESIGN.md` builds the product on that asymmetry. It also means each run resets in one call.
+
+**Drive economics set a floor the spike should confirm.** 325,000 quota units/min/user;
+`files.list` = 100 units, download = 200, `files.get` = 5, `files.update` = 50
+(`SYNTHESIS.md`, `openai-gpt56.md` §quota table, both citing Drive's usage-limits guide).
+A 10,000-blob pin therefore costs ≥2,000,000 download units, so ≥~6.2 minutes of wall-clock at the
+per-user ceiling **before** transfer time, and enumeration at a documented 1,000-row page maximum
+(`openai-gpt56.md` line 28) adds only ~1,000 units. If either arm finishes materially faster than
+that floor it has not materialized the tree, and the run is invalid rather than fast.
+
+**Memory has no documented ceiling.** `SYNTHESIS.md` "What nobody knows": no documented macOS
+memory limit for extension processes; the widely-cited 20 MB is iOS-scoped and Apple's DTS declined
+to confirm it. `openai-gpt56.md` returns `INSUFFICIENT_EVIDENCE` on any public numeric memory
+limit, CPU quota or callback deadline. Peak RSS is therefore measured, not asserted against a
+threshold.
+
+**The pin set must stay ours.** `claude-local.md` §2.2 records that Apple's own pinning stores
+state in a `com.apple.fileprovider.pinned` xattr and that, per Oakley, "keeping track of pinned
+files and the space they occupy is currently not possible" without an exhaustive xattr scan. Both
+arms must keep an authoritative, queryable pin set — this is the one requirement the spike does not
+let either arm win by dropping.
+
+**Design.** `DESIGN.md` — "Keep Offline is a tracked commitment: a pre-flight size warning,
+progress, durable resume across a restart", and Free Up Space and Keep Offline "are not siblings
+and must never be styled as a pair". `design/mocks/html/menubar-pinned-roots.html` shows per-root
+completion and `settings-offline.html` shows the pin policy; both assume a queryable pin set and
+per-root progress. The spike does not build either surface, but R14 measures whether each arm can
+feed them, which is the brief's second open question.
+
+## Requirements
+
+1. A spike harness lives behind a dev-only build configuration of `apps/macos`; no spike code,
+   entitlement or Info.plist key reaches the shipping app or extension target.
+2. The harness uses `com.apple.developer.fileprovider.testing-mode` in that dev-only configuration
+   only. Because testing mode is fixed at `add()` and changing it requires removing the domain
+   (`SYNTHESIS.md`), the harness adds and removes its own domain rather than reusing a user domain.
+3. The corpus is a single tree of ≥10,000 items at ≥8 levels of depth in a dedicated Google
+   account, generated once by a repo-committed script and left in place between runs (A1, A2).
+4. Both arms run against the same corpus, the same account, the same host, and the same macOS
+   build, with no other Scrim domain registered.
+5. Each run begins from a fully evicted tree: `evictItem` on the pinned root, confirmed by the
+   local store reporting zero materialized descendants before t0.
+6. **Gate zero for Arm A:** the harness first establishes whether setting the root's
+   `contentPolicy` to `.downloadEagerlyAndKeepDownloaded` with descendants `.inherited` causes the
+   system to materialize an already-enumerated subtree at all. If, after the observation window
+   (A3), materialized descendants remain at zero, Arm A is recorded as failing gate zero and the
+   decision is forced to Arm B without running the remaining measurements.
+7. Arm A persists the pin set (root identifier, item count, byte total, per-item terminal state) in
+   Scrim's own store and never relies on an xattr scan to answer "what is pinned and how large".
+8. Arm B implements two separately bounded durable queues — folder discovery and blob
+   materialization — persisted so state survives process death, issuing
+   `requestDownloadForItem(withIdentifier:requestedRange:)` per blob (initial caps in A4).
+9. Arm B persists per-item state and its enumeration continuation token inside the same transaction
+   that enqueues work, so a kill between enqueue and persist cannot lose or duplicate an item.
+10. Both arms skip Workspace-native items (no `md5Checksum`, no `sha256Checksum`, no
+    `headRevisionId`; `files.export` capped at 10 MB — `SYNTHESIS.md`) and record them as a
+    separate "not materializable" count rather than as failures.
+11. The harness records, per run: wall-clock from action acceptance to the last descendant blob
+    reporting downloaded; peak extension-process RSS sampled at ≥1 Hz; every HTTP 403 and 429 with
+    its Drive reason string; total Drive quota units spent by operation type; and counts of items
+    materialized, skipped and errored.
+12. The harness kills the extension process with `SIGKILL` at 40–60% completion in one run per arm,
+    lets the system relaunch it, and counts duplicate transfers — defined as any byte transfer for a
+    `fileId` + content version already recorded terminal before the kill.
+13. Each arm runs three times to completion on the identical corpus; results are reported as median
+    and range, not a single figure.
+14. For each arm the harness records what progress signal is observable to the host app: whether
+    per-item `isDownloading` / `isDownloaded` transitions are visible, whether a retained
+    `globalProgress(for:)` advances, and whether a per-root completion fraction and pre-flight byte
+    total can be computed — the inputs `menubar-pinned-roots.html` and SCR-0008 need.
+15. The harness verifies after every run that the pin set is queryable for total byte size in both
+    arms without an exhaustive filesystem scan.
+16. No measurement path buffers a file body in memory: content streams to disk, every enumeration
+    is paginated, and local reads are memory-mapped (`SYNTHESIS.md` "design as though a memory limit
+    exists").
+17. All scheduling, queueing, state-machine and metric-collection logic lives in the UI-free
+    `AppCore` SPM target so it is exercisable under `swift test` (`docs/TESTING.md` harness map);
+    the extension is a thin shell over it.
+18. Raw per-run output is written as machine-readable records committed to the repo (A5), so a
+    later re-run on a newer macOS is comparable rather than anecdotal.
+19. A decision document is written naming the winning arm, the numbers behind the call, and the
+    conditions that would reverse it (A6), and `docs/ARCHITECTURE.md` gains a pointer to it in the
+    same change.
+20. The decision document records Arm A's gate-zero result verbatim, including the observation
+    window used, because a null result there is the most consequential finding available.
+21. Where an arm cannot supply a signal `DESIGN.md` requires of Keep Offline — pre-flight size,
+    progress, durable resume — the decision document states so explicitly rather than scoring the
+    arm on speed alone.
+22. Neither arm's code is promoted into the shipping feature by this spike; the winner is
+    implemented properly under its own spec.
+
+## Acceptance criteria
+
+- **AC1** — The corpus script produces a tree whose item count is ≥10,000 and whose maximum depth is
+  ≥8, asserted by an enumeration count and a depth walk before any run.
+- **AC2** — A run's start state asserts zero materialized descendants under the pinned root.
+- **AC3** — Arm A's gate-zero result is recorded as a boolean plus the materialized-descendant count
+  over time; the decision document contains it.
+- **AC4** — Both arms produce three completed runs each, or Arm A is recorded as failing gate zero
+  and Arm B produces three.
+- **AC5** — Each completed run reports a wall-clock figure, a peak RSS figure, a 403 count, a 429
+  count and a quota-unit total, all non-null.
+- **AC6** — Each arm's total download quota spend for a completed run is ≥2,000,000 units
+  (10,000 blobs × 200), confirming the tree was actually materialized rather than short-circuited.
+- **AC7** — For the kill run in each arm, the duplicate-transfer count is reported; the target is
+  zero and any non-zero value is itemized by `fileId`.
+- **AC8** — After the kill run, every item terminal before the kill is still terminal afterwards —
+  no item regresses to pending.
+- **AC9** — A query for the pin set's total byte size returns a value in both arms and completes
+  without walking the filesystem, asserted by a test over `AppCore`.
+- **AC10** — A test asserts Workspace-native rows are counted as skipped, not errored, and that no
+  export is attempted.
+- **AC11** — A unit test asserts Arm B's enqueue-and-persist is atomic: a simulated failure between
+  the two leaves the queue with neither a lost nor a duplicated item.
+- **AC12** — A test asserts no code path in either arm reads a whole file body into memory.
+- **AC13** — Peak RSS sampling produced ≥1 sample/second for the duration of each run, asserted from
+  the sample count against the run duration.
+- **AC14** — Building and running the shipping (non-spike) configuration succeeds with no
+  `com.apple.developer.fileprovider.testing-mode` entitlement present, asserted by inspecting the
+  built product's entitlements.
+- **AC15** — The decision document exists, names a winner, cites the run records by identifier, and
+  is linked from `docs/ARCHITECTURE.md`.
+
+## Out of scope
+
+- Shipping "Keep Offline" as a user-facing action, Finder custom action, or settings row — that is
+  the follow-on feature spec that consumes this decision.
+- Any menu-bar or progress UI (SCR-0008), badges (SCR-0009), or the context menu (SCR-0010).
+- Free Up Space / eviction behaviour beyond using `evictItem` as the run reset (SCR-0016).
+- Upload, conflict, and Workspace-doc export paths (SCR-0007, SCR-0011, SCR-0017).
+- Tuning the winning arm's concurrency caps for production; A4 values are run parameters, not
+  product defaults.
+- Byte-heavy corpora, mixed file-size distributions, and bandwidth-bound measurement.
+- Multi-account or multi-domain concurrency.
+- Any comparison against `NSFileProviderNamespacePolicy` — it does not exist in the shipping SDK.
+
+## Assumptions
+
+- **A1** — The corpus is synthetic and generated into a dedicated throwaway Google account rather
+  than measured against a real user's Drive. The brief leaves this open; synthetic wins because the
+  tree must be identical across six runs and because a real Drive's Workspace-native share would
+  change the blob count between arms. A real-corpus audit of Workspace-file prevalence is a separate
+  question `SYNTHESIS.md` raises and this spike does not answer.
+- **A2** — Corpus files are small (nominally 4–64 KB) so the measurement isolates scheduling and API
+  behaviour rather than bandwidth. This is a deliberate limitation, restated in the decision
+  document and in Risks.
+- **A3** — Arm A's gate-zero observation window is 30 minutes with the host awake, on AC power, and
+  the Finder window for the pinned root closed. Tunable run parameter.
+- **A4** — Arm B's initial caps are `openai-gpt56.md`'s stated engineering starting points: 2
+  concurrent folder enumerations, 2–4 concurrent blob downloads, 100–500 queued records resident.
+  That report labels them `CONFIDENCE:LOW` configuration defaults, not empirical claims; they are
+  run parameters here and are not tuned mid-comparison.
+- **A5** — Run records are committed as JSON under `docs/deep-research/measurements/SCR-0015/`,
+  one file per run.
+- **A6** — The decision document is `docs/decisions/recursive-offline.md`; the repo has no
+  `docs/decisions/` directory yet and this spike creates it.
+- **A7** — File Provider metrics export (`openai-gpt56.md` §metrics, citing Apple's "Exporting file
+  provider metrics data") is used where it supplies materialized/dataless counts and pinned-resident
+  percentages more cheaply than Scrim's own accounting; where the two disagree, Scrim's own store is
+  the number reported and the disagreement is recorded.
+- **A8** — "Completion" for Arm A means the materialized-descendant count has been stable for the
+  stability window and equals the expected blob count; the system offers no completion callback for
+  a policy-driven materialization.
+
+## Open questions
+
+1. Does marking an already-enumerated folder eager materialize its existing descendants at all?
+   This is gate zero, and no source in the corpus answers it.
+2. Does the declarative route expose enough progress granularity for SCR-0008's per-root completion
+   readout, or only a terminal state? R14 measures it; the brief raises it and it may split the
+   decision even if Arm A wins on time and memory.
+3. Does Arm A respect Drive's per-user ceiling, or does system-driven materialization burst into
+   sustained 403/429? Neither arm's behaviour under the 325,000 units/min ceiling is documented.
+4. Does a policy set on the root survive a `changes.list` update that re-reports the descendants —
+   i.e. is `.inherited` sticky across a metadata refresh, or does it need re-asserting?
+5. Does the system's own automatic eviction (`claude-local.md` §2.3: "the system will evict local
+   files automatically and without involving your file provider extension when there is an urgent
+   need for disk space") ever evict an eagerly-pinned item under disk pressure, and does that show
+   up as a duplicate transfer?
+6. Is Arm A's materialization affected by whether a Finder window is open on the tree — i.e. is the
+   working set doing the work rather than the policy? A3 closes the window to control for it, but a
+   variant run would answer it.
+
+## Risks
+
+- **A null gate-zero result is the likely outcome and must not be smoothed over.** If Arm A does
+  nothing to an existing subtree, the SDK's documented eager-policy language only covers items
+  *moving into* such a folder, and the whole declarative reading collapses. R6 and R20 exist so this
+  is recorded as the finding rather than as a failed run.
+- **A false Arm A win on speed.** An arm that materializes only part of the tree finishes fast.
+  AC6's quota-floor check is what separates fast from incomplete; weakening it invalidates the
+  comparison.
+- **Small-file bias (A2).** The winner may reverse under large blobs where transfer time dominates
+  scheduling. Stated as a limitation on the decision, not measured here.
+- **Quota exhaustion during corpus build.** Creating 10,000 items spends units against the same
+  per-user ceiling the runs need; a build immediately before a run pollutes the 403/429 count. The
+  corpus is built once and left in place (R3) for this reason.
+- **Rate limiting is normal operation, not a fault** (`DESIGN.md`). A run that hits 403/429 is a
+  data point, and an arm that hits fewer is not automatically correct if it is also slower.
+- **Testing-mode entitlement leaking to a shipping build.** It is dev-only and must be stripped
+  before TestFlight/MAS (`SYNTHESIS.md`); R1, R2 and AC14 guard it.
+- **Six runs across a ≥10,000-item tree is hours of wall-clock**, with a ≥6.2-minute quota floor per
+  run before transfer time. The spike is P0 but it is not fast, and a compressed schedule will show
+  up as fewer runs and a weaker decision.
+- **Measurement on one host and one macOS build.** Nothing here generalizes to macOS 14 or 15
+  automatically; the committed run records (R18) exist so the question can be re-answered rather
+  than re-argued.

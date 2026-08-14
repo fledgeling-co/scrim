@@ -1,15 +1,22 @@
 # ORCHESTRATOR — Scrim remaining-work plan & ledger
 
 **Status:** Running
-**Updated:** 2026-08-15 00:01 — pre-triage fleet in flight (wf_6062eb57-def), 18 items triage→review.
+**Updated:** 2026-08-15 00:04 — pre-triage running, 14 agents; concurrency claim corrected.
 
 ## How to resume
 You are the fleet orchestrator (ship-fleet skill). Read this file top to bottom, reconcile
 the ledger below against reality (`docs/features-to-triage/LEDGER.md`, `docs/specs/*`,
 `git worktree list`, merged branches), correct drifted rows, then continue filling slots.
 
-- **≤5 concurrent runners**, not ship-fleet's 8. A second fleet is armed in `~/Dev/hopper`
-  in another session; it has been quiet for ~12h but would contend if it wakes.
+- **≤5 concurrent IMPLEMENTATION runners**, not ship-fleet's 8. A second fleet is armed in
+  `~/Dev/hopper` in another session; it has been quiet for ~12h but would contend if it wakes.
+  The cap exists for runners that hold a worktree, mutate shared files and queue a merge.
+  **It does not bind read-mostly stages with disjoint writes**, and the pre-triage fleet in
+  fact ran at 14 concurrent — `pipeline()` uses the Workflow tool's own cap
+  (`min(16, CPUs-2)`), not this one. That was a discrepancy between what this file claimed
+  and what ran, corrected here rather than after the fact: triage agents read shared context
+  and each write exactly one `spec-<ID>.md`, so they cannot collide. Implementation runners
+  can, and stay capped at 5.
 - An item starts only when every "Depends on" ID has **merged**, not merely finished.
 - Runners are Opus agents that invoke `ship-feature` and **stop before merge**. The
   orchestrator serializes finalization one branch at a time: rebase → gate → merge →
@@ -83,6 +90,11 @@ stalling the fleet.
   baseline, which a File Provider extension needs either way, so nothing is blocked.
 
 ## Event log (append-only, newest first)
+- 2026-08-15 00:04 concurrency correction: this file claimed ≤5 concurrent while the pre-triage fleet
+  ran at 14. The 5-cap governs implementation runners (worktrees, shared files, merges), not
+  read-mostly stages whose writes are disjoint. Two triage agents independently re-verified
+  claims against the macOS SDK headers rather than trusting the research corpus — the same
+  check that settled the panel's central disagreement.
 - 2026-08-15 00:01 pre-triage fleet launched — workflow `wf_6062eb57-def`, 18 items through
   triage→adversarial-review as a pipeline (no barrier: each spec is reviewed the moment it
   lands). Ids were pre-allocated centrally, which is the only reason triage can fan out at

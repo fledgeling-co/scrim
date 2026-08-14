@@ -54,8 +54,8 @@ block.
 | `--panel` | `#FFFFFF` | `#1B1D21` | Popovers, cards |
 | `--sunk` | `#F1EFEB` | `#0E0F12` | Wells, toolbars, inactive |
 | `--ink` | `#17191C` | `#ECEAE6` | Primary text |
-| `--muted` | `#6E7681` | `#838B95` | Metadata, never body copy |
-| **`--lamp`** | **`#C4661F`** | **`#E08A3C`** | **The single warm accent** |
+| `--muted` | `#636A73` | `#838B95` | Metadata, never body copy |
+| **`--lamp`** | **`#AD5615`** | **`#E08A3C`** | **The single warm accent** |
 | `--cool` | `#2F6FA8` | `#6BA6DC` | Informational only — never success |
 | `--good` / `--warn` / `--bad` | `#2E7D53` / `#9A6B12` / `#B4372E` | `#57B07E` / `#D2A03F` / `#E0695E` | State |
 
