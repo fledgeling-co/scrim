@@ -1,6 +1,6 @@
 # spec-SCR-0006 — Opening a cloud-only file
 
-**Status:** Triaged · **Surface:** macos · **Pipeline:** native / device-gated · **Priority:** P0
+**Status:** In Review · **Surface:** macos · **Pipeline:** native / device-gated · **Priority:** P0
 **Brief:** `docs/features-to-triage/consumed/SCR-fetch-contents-materialization.md`
 **Mock:** `design/mocks/html/finder-item-states.html` (states row 2, "Downloading — the pie fills")
 **Adversarial review:** 2026-08-15 in-family (Claude reviewing Claude), then 2026-08-15
@@ -377,3 +377,79 @@ could have changed the architecture.
 6. **Held-open completion handler.** The system interrupts a fetch that stops making progress and
    calls `cancel` on the progress, expecting a prompt completion (`NSFileProviderReplicatedExtension.h`
    L405–411). An unbounded internal retry loop violates that; clause 14 bounds it.
+
+## Progress — built 2026-08-15
+
+**Status:** In Review · branch `scr-0006-fetch` · gate green
+(`pnpm install --frozen-lockfile` + `turbo run typecheck build --force`, 0 cached of 5;
+`swift build` + `swift test` → **Executed 421 tests, with 20 tests skipped and 0 failures**,
+against a `main` baseline of 375 / 16 / 0 — 46 tests added, none removed or weakened, and the four
+new skips are the device/on-demand lane below).
+
+### Where it lives
+
+| Layer | Files |
+|---|---|
+| Classification | `apps/macos/Sources/AppCore/Fetch/FetchErrorClassifier.swift` — the clause-9 table as a pure function over `FetchCondition` |
+| Staging | `Fetch/StagingLocation.swift` (the `fetch-` prefix, the `flock`), `Fetch/StagingSweeper.swift` (clause 12) |
+| Progress | `Fetch/FetchProgress.swift` |
+| Transport | `Fetch/ContentDownloading.swift` — the streaming seam plus `URLSessionContentDownloader` |
+| Orchestration | `Fetch/ContentFetcher.swift` |
+| Seams | `Fetch/WorkspaceContentProviding.swift` (SCR-0011 clause 9 implements it), `Fetch/FetchRecoveryNotifying.swift` (SCR-0018 consumes it), `Fetch/FetchLog.swift` |
+| Extension | `Sources/FileProviderExtension/FileProviderExtension.swift` — `fetchContents` and the construction-time sweep |
+| Plist | `apps/macos/Signing/Info-Extension.plist` — `NSExtensionFileProviderDownloadPipelineDepth` = 4 |
+
+**No SCR-0001 migration was needed.** Every column this feature reads — `content_version`,
+`remote_size`, `mime_type`, `is_workspace_doc`, `resource_key`, `drive_id` — is already in the head
+schema, shipped with SCR-0005; `contentVersion` is read from the row and not re-derived (clause 8).
+
+### Acceptance criteria
+
+| AC | State | Where |
+|---|---|---|
+| 1 Finder / `cat` / sandboxed app | **partial — device** | the automatable half is `ContentFetcherTests.testTheStagedFileIsByteIdenticalToWhatTheTransportServed`; the three-reader half needs a registered domain and is skipped with its reason in `FetchDeviceLaneTests` |
+| 2 stages into the injected directory only | met | `StagingTests` mounts a RAM disk and compares `st_dev`, so the assertion is about a volume rather than a path; the grep gate is `FetchSourceScanTests`. Skips with a named reason if `diskutil` refuses |
+| 3 progress advances before completion | met | `ContentFetcherTests` — KVO's **intermediate** counts, see the note below |
+| 4 ≥5 GB footprint flat | **partial — on demand** | `FetchDeviceLaneTests`, `SCRIM_FETCH_MEMORY=1`; needs ~16 GB free disk. The structural half (nothing on the path can buffer) runs in the default gate |
+| 5 cancel cancels and cleans up | met | `ContentFetcherTests.testCancellingTheProgressCancelsTheTransferAndRemovesThePartialFile` |
+| 6 every clause-9 row | met | `FetchErrorClassifierTests` — 16 rows, exact domain and code each |
+| 7 no transport error yields `noSuchItem` | met | `FetchErrorClassifierTests` — every status 100–599 except 404/410, plus 6 transport errors, with a positive control that 404/410 still reach it |
+| 8 exactly one completion, incl. double cancel | met | `ContentFetcherTests` — 8 concurrent `cancel()` calls, plus the error rows |
+| 9 version fidelity and mismatch | met | `ContentFetcherTests` — the matching case fetches, the mismatching one returns no item, leaves no staged file, and issues no request |
+| 10 construction sweeps only unlocked staging | met | `ExtensionFetchWiringTests` — through the principal class, with all three files planted at a current mtime |
+| 11 concurrent fetches | **partial** | independence and filename distinctness are met (`ContentFetcherTests`, 8 in parallel); "at the configured pipeline depth" is device-gated — nothing here hosts an extension. The plist value is asserted |
+| 12 Workspace-native reaches the seam | met | `ContentFetcherTests` — and the transport recorded zero requests |
+| 13 recovery notifier | met | `ContentFetcherTests` — 6 outcomes, exactly one entry for the two that stop the system and none for the other four |
+
+### Decisions taken during the build
+
+- **A missing store row is transient, not `noSuchItem`.** Clause 10 only names the transport case,
+  but the same reasoning covers an identifier we cannot resolve: SCR-0005's delta removes an item
+  from the domain before a fetch is issued, so a missing row means the delta has not caught up —
+  and `noSuchItem` on that race deletes the local copy of a file that still exists.
+- **A 403 with no recognised reason is `NSFileReadNoPermissionError`.** The table names exactly two
+  403 outcomes; routing the remainder to the transient catch-all instead would put the file into a
+  permanent invisible retry loop, which is the failure mode clause 15 exists to avoid. Drive's
+  enumeration classifier (`DriveErrorClassifier`) takes the opposite default on purpose — there,
+  transient means "retry and touch nothing", which is the safe direction for a page token.
+- **The connectivity set is narrow.** `serverUnreachable` stops the system until the domain is
+  signalled, so only genuine "the network is not there" codes are in it. `NSURLErrorTimedOut` and
+  `NSURLErrorNetworkConnectionLost` are transient and retried.
+- **The transport seam is new, not `HTTPPerforming`.** That protocol returns `Data`, which clause 4
+  forbids. `ContentDownloading` streams to disk; the only bytes it ever returns are a bounded
+  8 KiB prefix of a *failing* response, which is what lets the classifier read Drive's `reason`.
+- **Progress is created with an explicit `nil` parent.** `Progress()` adopts whatever is current on
+  the calling thread, and a fetch parented to an unrelated operation reports its bytes into
+  someone else's total.
+- **The interactive-fetch count ships now**, as `ContentFetcher.interactiveFetchesInFlight`, even
+  though SCR-0012 is not merged: a count that does not exist is a thumbnail scheduler that never
+  yields. SCR-0012's `InteractiveFetchCounting` conforms to this property; that protocol is its
+  file, not this one's.
+
+### One gate that was nearly vacuous
+
+Acceptance 3's obvious form — read `completedUnitCount` inside the completion handler — **passes
+with the byte callback disconnected**, because the success path sets the final count on its way
+out. Measured by mutation, 2026-08-15: with `advance(toBytesWritten:)` removed, the completion-time
+reading was still the full 4,096. The assertion that actually fails is the one over the
+intermediate counts KVO saw during the transfer, and that is what the test asserts.

@@ -20,6 +20,10 @@ public final class FileProviderExtension: NSObject, NSFileProviderReplicatedExte
     /// account record — SCR-0002's `AccountRecordStore` is in-memory today — so the honest state
     /// here is "not yet", reported as `notAuthenticated` rather than as an empty Drive.
     private let services: EnumerationServices?
+    /// SCR-0006 clause 0 — the whole of `fetchContents` lives in `AppCore` so `swift test` can
+    /// drive it. Nil for the same reason `services` is: without a resolvable account there is no
+    /// transport to fetch through.
+    private let contentFetcher: ContentFetcher?
 
     /// The system instantiates one of these **per registered domain** — that is what makes
     /// multi-account isolation a property of the platform rather than of our code, and why every
@@ -27,15 +31,48 @@ public final class FileProviderExtension: NSObject, NSFileProviderReplicatedExte
     public required init(domain: NSFileProviderDomain) {
         self.domain = domain
         self.services = nil
+        self.contentFetcher = nil
         super.init()
+        Self.sweepStagingDirectory(for: domain)
     }
 
     /// The injection point the app uses once it can resolve an account for the domain, and the
     /// one a test uses to drive the real principal class.
-    public init(domain: NSFileProviderDomain, services: EnumerationServices?) {
+    ///
+    /// `stagingDirectory` exists so SCR-0006's acceptance 10 can be asserted *through this class*
+    /// rather than only against the sweeper: on a device the directory comes from
+    /// `NSFileProviderManager.temporaryDirectoryURL()`, which needs a registered domain, and a
+    /// criterion that could only be reached by calling the helper directly would not be a claim
+    /// about construction at all.
+    public init(
+        domain: NSFileProviderDomain,
+        services: EnumerationServices?,
+        contentFetcher: ContentFetcher? = nil,
+        stagingDirectory: (() throws -> URL)? = nil
+    ) {
         self.domain = domain
         self.services = services
+        self.contentFetcher = contentFetcher
         super.init()
+        if let stagingDirectory {
+            guard let directory = try? stagingDirectory() else { return }
+            StagingSweeper.sweep(directory: directory)
+        } else {
+            Self.sweepStagingDirectory(for: domain)
+        }
+    }
+
+    /// SCR-0006 clause 12 — stranded staging files from a prior crash, swept at construction.
+    ///
+    /// A crash between the completion handler and the system's clone-and-unlink leaves the file
+    /// behind and "the extension is then responsible for deleting that file" (L351–353). The
+    /// predicate is an exclusive `flock`, not an age: see `StagingSweeper`.
+    static func sweepStagingDirectory(for domain: NSFileProviderDomain) {
+        guard
+            let manager = NSFileProviderManager(for: domain),
+            let directory = try? manager.temporaryDirectoryURL()
+        else { return }
+        StagingSweeper.sweep(directory: directory)
     }
 
     /// Called "just before terminating your extension process" — which is also why the host's
@@ -54,14 +91,32 @@ public final class FileProviderExtension: NSObject, NSFileProviderReplicatedExte
         return Progress()
     }
 
+    /// SCR-0006 clause 1 — a non-nullable `Progress`, returned before the transfer completes.
+    ///
+    /// The adapter is thin on purpose: it forwards `isSystemRequest` (documented as valid on
+    /// exactly this method, `NSFileProviderRequest.h` L19–38) and the completion handler, and
+    /// makes no decision of its own. With no fetcher assembled the honest answer is
+    /// `notAuthenticated` — one of the four outcomes the system presents and stops on — rather
+    /// than a transient error it would retry forever with nothing to show for it.
     public func fetchContents(
         for itemIdentifier: NSFileProviderItemIdentifier,
         version requestedVersion: NSFileProviderItemVersion?,
         request: NSFileProviderRequest,
         completionHandler: @escaping (URL?, NSFileProviderItem?, Error?) -> Void
     ) -> Progress {
-        completionHandler(nil, nil, Self.notImplemented)
-        return Progress()
+        guard let contentFetcher else {
+            completionHandler(nil, nil, Self.notAuthenticated)
+            let progress = Progress(parent: nil, userInfo: nil)
+            progress.totalUnitCount = 1
+            progress.completedUnitCount = 1
+            return progress
+        }
+        return contentFetcher.fetch(
+            itemIdentifier: itemIdentifier,
+            requestedVersion: requestedVersion,
+            isSystemRequest: request.isSystemRequest,
+            completionHandler: completionHandler
+        )
     }
 
     public func createItem(

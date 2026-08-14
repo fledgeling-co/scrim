@@ -18,10 +18,20 @@
     public final class EnumeratedItem: NSObject, NSFileProviderItem {
         private let row: Item
         private let domainIdentifier: String
+        /// SCR-0006 clause 8 — on the fetch path `documentSize` must be the byte length of the
+        /// **staged file**, not the row's remote size. The two agree on every path that reaches
+        /// clause 16's length gate; the override exists so the item the completion handler carries
+        /// describes the bytes it is handing over rather than the bytes the catalogue expected.
+        private let documentSizeOverride: Int64?
 
-        public init(row: Item, domainIdentifier: String) {
+        public init(
+            row: Item,
+            domainIdentifier: String,
+            documentSizeOverride: Int64? = nil
+        ) {
             self.row = row
             self.domainIdentifier = domainIdentifier
+            self.documentSizeOverride = documentSizeOverride
             super.init()
         }
 
@@ -75,7 +85,8 @@
         }
 
         public var documentSize: NSNumber? {
-            row.remoteSize.map { NSNumber(value: $0) }
+            if let documentSizeOverride { return NSNumber(value: documentSizeOverride) }
+            return row.remoteSize.map { NSNumber(value: $0) }
         }
 
         public var contentModificationDate: Date? { row.remoteModifiedAt }

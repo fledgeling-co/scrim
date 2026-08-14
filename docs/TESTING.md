@@ -94,6 +94,42 @@ message rather than being deleted:
 **A skipped criterion must not leave the behaviour untested.** Where one is skipped, its
 covering-but-weaker assertion runs unskipped and says so in the skip message — the pattern to copy,
 rather than skipping a criterion and leaving a hole where a gate should be.
+  100,000, against a control holding 6.9 MB then 65.7 MB. The criterion's 15% bound is **not met**
+  (the ratio is 2.0) and the assertion is deliberately left where it is: the residual is SQLite's
+  page cache growing with the row count, quantised to 4 KiB pages, and separating that from the
+  enumerator needs a fresh process per corpus size. Recorded as a partial with its numbers.
+- **`SCRIM_FETCH_MEMORY=1`** runs SCR-0006 AC4, the download footprint
+  (`Tests/AppCoreTests/Fetch/FetchDeviceLaneTests.swift`). Off by default because it streams a
+  5 GB and then a 10 GB body to disk and needs ~16 GB free. The property it pins is that the
+  footprint is **flat in file size**, not that it sits under a number: both bounds (64 MB over
+  baseline, ±10% between the two sizes) are declared starting values — `claude-local.md` §6.3
+  carries `<CONFLICTING_EVIDENCE>` for any macOS File Provider memory ceiling and `<MISSING_DATA>`
+  for throughput. It measures the harness process hosting `ContentFetcher`; footprinting the real
+  extension process is device-only and is not claimed.
+
+## The fetch path's structural gates (SCR-0006)
+
+Two of SCR-0006's rules cannot be a type or a measurement, so they are asserted over the sources in
+`Tests/AppCoreTests/Fetch/FetchSourceScanTests.swift` — and both scans **strip comments before
+matching**, because every file on that path documents the APIs it must not use, and a raw-text scan
+would fail on its own explanation of why it passes:
+
+- **Nothing on the fetch path buffers a body** (clause 4) — no `URLSessionDataTask`, no
+  `Data(contentsOf:)`, no `readDataToEndOfFile`. Structural rather than measured, because a
+  byte-count assertion passes just as happily on an implementation that buffers. Its positive
+  control is that the scan still sees a `URLSessionDownloadTask` somewhere on the path.
+- **Neither the fetch path nor the extension names a process temporary directory** (AC2) —
+  `NSTemporaryDirectory()` works on a single-volume Mac and fails on an external-volume domain, a
+  bug that passes every developer machine. The staging directory is injected, and `StagingTests`
+  mounts a **RAM disk** so the volume assertion is about a volume rather than about a path;
+  comparing against `temporaryDirectoryURL()` itself would be a tautology. If `diskutil` refuses,
+  that half skips with its reason named rather than silently weakening.
+
+`ContentFetcherTests` asserts the pie *moves*: the byte counts KVO saw **during** the transfer, not
+the reading taken at completion. Measured by mutation on 2026-08-15, disconnecting the byte
+callback still leaves the completion-time reading at the full size, because the success path sets
+the final count on its way out — so the intermediate-values assertion is the only one that fails
+when the progress stops advancing.
 
 ## Checks that read the tree rather than the code (SCR-0008)
 

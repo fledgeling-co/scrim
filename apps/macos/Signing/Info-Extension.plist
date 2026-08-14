@@ -36,6 +36,13 @@
 		     different container URLs and the symptom is a location that looks empty. -->
 		<key>NSExtensionFileProviderDocumentGroup</key>
 		<string>group.app.scrim.mac</string>
+		<!-- SCR-0006 clause 13 — how many `fetchContents` the system runs concurrently per
+		     domain. The header documents the legal range as 1–128 inclusive and the key as
+		     honored from macOS 11.0. 4 sits inside the 4–8 concurrency band the Drive research
+		     recommends; it is a declared starting value, cheap to retune because it is a plist
+		     entry rather than code. -->
+		<key>NSExtensionFileProviderDownloadPipelineDepth</key>
+		<integer>4</integer>
 	</dict>
 </dict>
 </plist>
