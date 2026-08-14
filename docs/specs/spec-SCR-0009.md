@@ -268,25 +268,34 @@ rule, and each is a gate a human runs and records, not a claim anyone may mark d
 - **A5** — Durable per-item error state and the pin set are readable synchronously from the shared store
   (SCR-0001) while building an item, so decoration resolution adds no network call to enumeration.
 
-## Open questions
+## Decisions (formerly open questions)
 
-- **Q1** — Which Drive field carries "shared with others" cheaply enough to satisfy clause 12, and does it
-  distinguish shared-by-me from shared-with-me (A3)? Resolve against the Drive v3 files-resource reference
-  during planning; the corpus does not name a candidate field anywhere, so this is a first-party doc read,
-  not a corpus lookup. Also confirm the Context section's inference that widening an issued `files.list`'s
-  `fields` selection costs no extra quota. If either fails, clause 12's fallback applies and the Sharing
-  decoration is cut.
-- **Q2** — Does a decoration change alone reliably cause Finder to redraw, or does the item's content
-  version also have to move? Clause 13 assumes `itemVersion.metadataVersion` + `signalEnumerator` is
-  sufficient; the corpus does not document decoration refresh semantics, and because the whole mechanism
-  traces to one Apple page (see Context), no second source is going to settle it. AC7 is the measurement.
-- **Q3** — Is `Badge` drawn on folders (A1)? Same measurement session as Q2.
-- **Q4** — Does a `LocalizedTitle` referencing a `userInfo` key that is absent on some items render an
-  empty string, fall back, or drop the decoration entirely? Clause 14 now ships literal titles unless this
-  resolves favourably, so this gates an enhancement rather than blocking the release.
-- **Q5** — Does the availability floor for `NSFileProviderItemDecorating` sit at or below macOS 14.0
-  (A2)? Read the SDK header on this machine during planning; if it is above 14.0, A2's type-structure
-  consequence lands in the plan rather than being discovered during implementation.
+All five were settled on 2026-08-15 by out-of-family review (`docs/reviews/review-SCR-0009.md`),
+each against the shipping SDK headers or Google's own discovery document rather than the corpus.
+
+- **Q1 — the "shared with others" field. Decided: `shared` + `ownedByMe`, and the Sharing decoration
+  ships.** Add both to the `fields` mask of every `files.list` / `changes.list` SCR-0005 already
+  issues — widening `fields` does not change the method's quota cost, so this is free. Return the
+  Sharing identifier iff `shared == true` **and** `ownedByMe == true`. Shared-drive items leave both
+  unpopulated ("Not populated for items in shared drives", Google's File schema, read 2026-08-15) and
+  therefore do not badge, which is what A3 already assumed.
+- **Q2 — does Finder redraw on a decoration change? Decided: signal, do not version-bump.**
+  `contentVersion` must not move — the system would re-download the file to redraw a badge.
+  `metadataVersion` is not required by the header. Signalling is parent container(s) + `.workingSet`
+  (clause 13). AC7 remains the ship gate; if it fails, extend SCR-0005's `metadataVersion` derivation
+  with a local decoration component and re-measure. Never remount or relaunch.
+- **Q3 — is `Badge` drawn on folders? Decided: yes, and `FolderBadge` is not declared this release.**
+  The header's category table restricts `FolderBadge` ("Only valid for folders") and does not
+  restrict `Badge`. A1's fallback fires only if AC7's pinned-folder check fails on a live domain.
+- **Q4 — a missing `userInfo` key in a `LocalizedTitle` format. Decided: ship literal titles.** No
+  `NSStringFormat` / `item.userInfo.*` substitution this release. The header shows the substitution
+  form but does not document what a missing key produces, and the two failure modes are both
+  unacceptable — an empty title is a failed VoiceOver label, and dropping the decoration drops the
+  badge. Clause 14's existing fallback is the shipped behaviour.
+- **Q5 — the availability floor of `NSFileProviderItemDecorating`. Decided: macOS 11.0**, which sits
+  below this repo's 14.0 deployment target. `NSFileProviderItemDecoration.h` marks both the
+  identifier typedef and the protocol `FILEPROVIDER_API_AVAILABILITY_V3_IOS`. No `@available` gate,
+  no second item type, and no non-decorating enumeration path.
 
 ## Risks
 
