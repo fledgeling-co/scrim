@@ -3,7 +3,7 @@ import GRDB
 
 public enum SchemaVersion {
     /// The version the head schema produces. Recorded in `PRAGMA user_version` by each migration.
-    public static let head: Int = 5
+    public static let head: Int = 6
 
     /// Versions that have shipped in a released build. A fixture database must exist for each
     /// (AC2). Empty at SCR-0001's completion — nothing has shipped — which is why the
@@ -32,6 +32,7 @@ public enum Migrations {
         registerV3(&migrator)
         registerV4(&migrator)
         registerV5(&migrator)
+        registerV6(&migrator)
         return migrator
     }
 
@@ -283,6 +284,75 @@ public enum Migrations {
             try createShortcutResolutions(db)
             try createTombstoneTriggers(db, tables: ["export_formats", "shortcut_resolutions"])
             try setSchemaVersion(db, 5)
+        }
+    }
+
+    /// v6 — SCR-0017's conflict record.
+    ///
+    /// The v1 `conflicts` table carries the two `fileId`s, the two names and a resolution, which is
+    /// enough to say *that* a conflict exists and nothing about it. Clause 14 needs the parent, the
+    /// machine, both modification times, the cause, and the closure; clause 17a needs a journalled
+    /// swap step; clause 20a needs the acknowledgement stamp; clause 20 needs to mark a trashed
+    /// side without closing the record.
+    ///
+    /// **Before any row exists**, deliberately. A column set cannot be retrofitted once a shipped
+    /// App Group database holds conflicts, and every column here is either nullable or defaulted so
+    /// a database already carrying rows survives the migration.
+    ///
+    /// The two indexes are clause 15's and clause 20's read: "is this `fileId` either side of an
+    /// open conflict". `conflictPage` cannot answer that — it pages a whole domain — and doing it
+    /// with a scan would put a table walk inside every enumerated page's decoration resolve.
+    /// The conflict causes **as v6 shipped them**, frozen as literals.
+    ///
+    /// Same lesson as `v1WorkingSetReasons`: this trigger's vocabulary was derived from
+    /// `ConflictCause.allCases`, which makes the migration a function of the current source. Adding
+    /// a case would retroactively change what the identifier `v6` produced, so two databases both
+    /// recording `user_version = 6` could accept different causes. A later cause arrives in a later
+    /// migration that rebuilds the trigger.
+    static let v6ConflictCauses = ["contentDivergence", "uploadRace"]
+
+    private static func registerV6(_ migrator: inout DatabaseMigrator) {
+        migrator.registerMigration(SchemaVersion.migrationIdentifier(6)) { db in
+            let causes = v6ConflictCauses.map { "'\($0)'" }.joined(separator: ", ")
+            try db.alter(table: "conflicts") { t in
+                t.add(column: "parent_file_id", .text).notNull().defaults(to: "")
+                t.add(column: "machine_name", .text).notNull().defaults(to: "")
+                t.add(column: "local_modified_at", .text)
+                t.add(column: "remote_modified_at", .text)
+                t.add(column: "cause", .text).notNull()
+                    .defaults(to: ConflictCause.contentDivergence.rawValue)
+                t.add(column: "closed_at", .text)
+                t.add(column: "swap_step", .text)
+                t.add(column: "closure_acknowledged_at", .text)
+                t.add(column: "is_local_trashed", .boolean).notNull().defaults(to: false)
+                t.add(column: "is_remote_trashed", .boolean).notNull().defaults(to: false)
+            }
+            // A closed vocabulary at the boundary, like `working_set_membership.reason` and
+            // `transfers.operation`. A typo in a cause is rejected by SQLite rather than read back
+            // later as an unknown string the row model has to guess at.
+            for event in ["INSERT", "UPDATE"] {
+                try db.execute(
+                    sql: """
+                        CREATE TRIGGER conflicts_reject_unknown_cause_\(event.lowercased())
+                        BEFORE \(event) ON conflicts
+                        WHEN NEW.cause NOT IN (\(causes))
+                        BEGIN
+                            SELECT RAISE(ABORT, 'unknown conflict cause');
+                        END
+                        """
+                )
+            }
+            try db.create(
+                index: "conflicts_on_domain_local_file",
+                on: "conflicts",
+                columns: ["domain_id", "local_file_id"]
+            )
+            try db.create(
+                index: "conflicts_on_domain_remote_file",
+                on: "conflicts",
+                columns: ["domain_id", "remote_file_id"]
+            )
+            try setSchemaVersion(db, 6)
         }
     }
 

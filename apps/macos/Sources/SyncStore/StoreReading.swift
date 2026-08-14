@@ -21,6 +21,20 @@ public protocol StoreReading: StoreBacked {
     func pinPage(domainId: String, after: String?, limit: Int) throws -> [Pin]
     func pinOccupancy(domainId: String) throws -> [PinOccupancy]
     func conflictPage(domainId: String, after: Int64?, limit: Int) throws -> [Conflict]
+    /// SCR-0017 clauses 15 and 20 — the conflict rows naming any of these files on **either** side.
+    ///
+    /// `conflictPage` pages a whole domain and cannot answer this. Both callers need it keyed by
+    /// file: the decoration resolver asks "is this item the original of an open conflict" for every
+    /// row of an enumeration page, and the delta close asks "does this permanently-deleted id
+    /// appear in a record". Doing either with a domain scan would put a table walk inside a page.
+    func conflicts(domainId: String, involving fileIds: [String], openOnly: Bool) throws
+        -> [Conflict]
+    /// The open records for one domain, newest last. What the menu bar lists (clause 16).
+    func openConflictPage(domainId: String, after: Int64?, limit: Int) throws -> [Conflict]
+    /// Clause 20a — records that closed without the user acting and have not yet been rendered
+    /// once. A closure that happened while the host was not running is still shown on next launch;
+    /// silent disappearance of a needs-attention state is indistinguishable from a bug.
+    func unacknowledgedClosedConflicts(domainId: String, limit: Int) throws -> [Conflict]
     func errorPage(domainId: String, faultsOnly: Bool, after: Int64?, limit: Int) throws
         -> [ErrorRecord]
     func commandPage(domainId: String, states: [CommandState], after: Int64?, limit: Int) throws
@@ -206,6 +220,93 @@ extension StoreReading {
             sql += " ORDER BY id LIMIT \(limit)"
             return try Conflict.fetchAll(db, sql: sql, arguments: StatementArguments(arguments))
         }
+    }
+
+    /// SCR-0017 clauses 15 and 20 — every record naming any of these files on either side.
+    ///
+    /// Chunked like every other batch read here: SQLite has a bound-variable ceiling and this
+    /// binds each id twice, so an unchunked page of 1,000 items would hit it at half the usual
+    /// size. An empty `fileIds` short-circuits — `IN ()` is not valid SQLite, and a caller passing
+    /// nothing wants nothing.
+    public func conflicts(
+        domainId: String,
+        involving fileIds: [String],
+        openOnly: Bool = true
+    ) throws -> [Conflict] {
+        guard !fileIds.isEmpty else { return [] }
+        return try store.read { db in
+            var found: [Int64: Conflict] = [:]
+            for chunk in Paging.chunked(fileIds) {
+                let placeholders = chunk.map { _ in "?" }.joined(separator: ", ")
+                var sql = """
+                    SELECT * FROM conflicts
+                    WHERE domain_id = ?
+                      AND (local_file_id IN (\(placeholders))
+                           OR remote_file_id IN (\(placeholders)))
+                    """
+                if openOnly { sql += " AND resolution IN (\(Self.openResolutionList))" }
+                sql += " ORDER BY id"
+                let rows = try Conflict.fetchAll(
+                    db,
+                    sql: sql,
+                    arguments: StatementArguments([domainId] + chunk + chunk)
+                )
+                // Keyed by row id so a record naming two ids from the same chunk — or one id in
+                // each of two chunks — is returned once rather than twice.
+                for row in rows { row.id.map { found[$0] = row } }
+            }
+            return found.keys.sorted().compactMap { found[$0] }
+        }
+    }
+
+    public func openConflictPage(
+        domainId: String,
+        after: Int64? = nil,
+        limit: Int = StoreTuning.defaultPageSize
+    ) throws -> [Conflict] {
+        let limit = try Paging.validate(limit)
+        return try store.read { db in
+            var sql = """
+                SELECT * FROM conflicts
+                WHERE domain_id = ? AND resolution IN (\(Self.openResolutionList))
+                """
+            var arguments: [DatabaseValueConvertible?] = [domainId]
+            if let after {
+                sql += " AND id > ?"
+                arguments.append(after)
+            }
+            sql += " ORDER BY id LIMIT \(limit)"
+            return try Conflict.fetchAll(db, sql: sql, arguments: StatementArguments(arguments))
+        }
+    }
+
+    public func unacknowledgedClosedConflicts(
+        domainId: String,
+        limit: Int = StoreTuning.defaultPageSize
+    ) throws -> [Conflict] {
+        let limit = try Paging.validate(limit)
+        return try store.read { db in
+            try Conflict.fetchAll(
+                db,
+                sql: """
+                    SELECT * FROM conflicts
+                    WHERE domain_id = ?
+                      AND closed_at IS NOT NULL
+                      AND closure_acknowledged_at IS NULL
+                    ORDER BY id LIMIT \(limit)
+                    """,
+                arguments: [domainId]
+            )
+        }
+    }
+
+    /// The two open states, as a SQL literal list. Built from the enum rather than hand-written, so
+    /// a case added to `ConflictResolution` cannot leave this list quietly stale.
+    static var openResolutionList: String {
+        ConflictResolution.allCases
+            .filter { $0 == .unresolved || $0 == .bothPresented }
+            .map { "'\($0.rawValue)'" }
+            .joined(separator: ", ")
     }
 
     public func errorPage(
