@@ -487,32 +487,37 @@ duplicate Drive file.
    system will also zip package files for you if you request and present you with consistent
    package-level changes."
 
-## Open questions
+## Decisions (formerly open questions)
 
-1. ~~**Trash or permanent delete, and where does the control live?**~~ **Settled 2026-08-15 — it was
-   the wrong question.** Finder already *is* the control: Move to Trash and Empty Trash are two
-   different user actions that arrive as two different framework calls (a `modifyItem` reparent and a
-   `deleteItem`, clauses 17 and 18). There is no setting to add, and a setting that overrode the
-   distinction would fight the framework — a user who emptied the Trash would find the file still in
-   Drive, or one who trashed a file would find it gone. Assumption 2's per-account setting is
-   withdrawn. Nothing here is deferred: both paths are specified and both are asserted by AC11.
-2. **Is the 750 GB/day cap even distinguishable in the response?** The corpus documents the cap and
-   its 24-hour block and nothing about the error Drive returns when it trips. Until a real rejection
-   is captured, R20 and half of AC12 are conditional. How it is *surfaced* is SCR-0018's
-   failure-class taxonomy to settle, not this spec's; the "auth / quota / rate-limit / disk" grouping
-   floated in an earlier draft is uncited and does not match `DESIGN.md`'s own framing (rate
-   limiting, automatic eviction and offline as the three non-faults).
-3. **Does a paused-by-`disconnect(reason:)` domain need queue rows moved to `paused`, or does the
-   system's own pause presentation cover it?** Interacts with SCR-0008.
-4. **Retention of `complete` queue rows.** The mock shows "Done — 12 today"; the retention window
-   and pruning rule are unset.
-5. **Delete on a shared drive without permission** — Drive returns 403 `insufficientFilePermissions`.
-   Reject the delete and restore the item locally, or accept it and let enumeration re-add it?
-6. **Do resumable chunk `PUT`s each cost quota units?** R7's chunk size trades throughput against
-   request count, and the corpus prices `files.update` at 50 units without saying whether a resumable
-   session's chunk PUTs are individually priced. At 256 KB chunks a 2 GB upload is ~8,000 requests;
-   at 50 units each that is 400,000 units against a 325,000/min ceiling. Measure before fixing a
-   chunk size.
+Settled 2026-08-15 by out-of-family review (`docs/reviews/review-SCR-0007.md`). None waits on a
+human, a later spec, or an experiment we cannot run.
+
+- **Trash or permanent delete, and where does the control live?** ~~Open~~ — **the question was
+  wrong.** Finder already is the control: Move to Trash and Empty Trash arrive as two different
+  framework calls. Trash is a `modifyItem` reparent to `.trashContainer` → `trashed=true`; permanent
+  delete is `deleteItem` → `files.delete` (clauses 17, 18). No setting, and a setting would fight the
+  framework.
+- **Is the 750 GB/day cap distinguishable in the response?** **Not from any published Drive error.**
+  Leave R20 conditional and **do not invent a failure class here** — instead persist the raw status
+  and `reason` on the failed row so a live capture can be classified later. SCR-0018 A7 already
+  places this under `driveFull` if one ever appears.
+- **Does `disconnect(reason:)` need queue rows moved to `paused`?** **No, and there is no `paused`
+  row state** (clause 21). Pause is SCR-0008's `disconnect`, and its clause 9 already says no local
+  paused flag gates transfers. On disconnect: cancel in-flight *resumable* tasks while keeping the
+  session URI and confirmed offset, so the work resumes rather than restarts.
+- **Retention of `complete` queue rows.** **Until local midnight, then pruned, with a hard cap of 200
+  oldest-first** so a busy day cannot grow the table without bound. `failed` and `cancelled` rows
+  stay until the user acts on them — they are the ones carrying information.
+- **Delete on a shared drive without permission.** **Reject with
+  `fileProviderErrorForRejectedDeletion(of:)`** (`NSFileProviderError.deletionRejected`) carrying the
+  current item. The header states this causes the system to re-create the item on disk, which is the
+  correct outcome: the file still exists on Drive and Finder should show it again rather than
+  pretending the delete worked.
+- **Do resumable chunk `PUT`s each cost 50 quota units?** **No.** A chunk `PUT` goes to the session
+  URI, not to `files.update`; the 50-unit price is the `files.update` *method* in Drive's per-method
+  table. The initiate request is the one priced call. An earlier reading would have made large
+  uploads look quota-prohibitive and pushed the design toward avoiding resumable uploads — which are
+  the only thing that survives a kill.
 
 ## Risks
 
