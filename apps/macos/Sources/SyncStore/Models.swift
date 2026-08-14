@@ -80,6 +80,57 @@ public struct Item: Codable, FetchableRecord, PersistableRecord, Equatable, Send
     }
 }
 
+extension Item {
+    /// Explicit row mapping rather than the Codable-derived one.
+    ///
+    /// This is the only record type read 1,000 rows at a time against a 100,000-item domain, and
+    /// Codable decoding is where that read's time goes: measured on the reference machine, a
+    /// 1,000-row page costs 2.7 ms to query and 44 ms to decode through Codable with
+    /// `convertFromSnakeCase`. AC8's 50 ms budget is a decoding budget, not a query one. The
+    /// `Codable` conformance stays for callers that want it; GRDB uses these instead.
+    public init(row: Row) {
+        fileId = row["file_id"]
+        domainId = row["domain_id"]
+        parentId = row["parent_id"]
+        name = row["name"]
+        mimeType = row["mime_type"]
+        remoteModifiedAt = row["remote_modified_at"]
+        remoteSize = row["remote_size"]
+        driveVersion = row["drive_version"]
+        contentVersion = row["content_version"]
+        isTrashed = row["is_trashed"]
+        isShortcut = row["is_shortcut"]
+        shortcutTargetId = row["shortcut_target_id"]
+        isWorkspaceDoc = row["is_workspace_doc"]
+        md5Checksum = row["md5_checksum"]
+        sha256Checksum = row["sha256_checksum"]
+        isMaterialized = row["is_materialized"]
+        localBytes = row["local_bytes"]
+        updatedAt = row["updated_at"]
+    }
+
+    public func encode(to container: inout PersistenceContainer) {
+        container["file_id"] = fileId
+        container["domain_id"] = domainId
+        container["parent_id"] = parentId
+        container["name"] = name
+        container["mime_type"] = mimeType
+        container["remote_modified_at"] = remoteModifiedAt
+        container["remote_size"] = remoteSize
+        container["drive_version"] = driveVersion
+        container["content_version"] = contentVersion
+        container["is_trashed"] = isTrashed
+        container["is_shortcut"] = isShortcut
+        container["shortcut_target_id"] = shortcutTargetId
+        container["is_workspace_doc"] = isWorkspaceDoc
+        container["md5_checksum"] = md5Checksum
+        container["sha256_checksum"] = sha256Checksum
+        container["is_materialized"] = isMaterialized
+        container["local_bytes"] = localBytes
+        container["updated_at"] = updatedAt
+    }
+}
+
 /// One row per (domain, enumerator scope): the serialised Drive `startPageToken` used as the
 /// File Provider sync anchor (`claude-local.md` §1.4).
 ///

@@ -78,7 +78,7 @@ public final class SyncStore: @unchecked Sendable {
         self.databaseURL = StoreLayout.databaseURL(in: directory)
 
         let config = StoreConfiguration.makeConfiguration(label: "SyncStore.\(role.rawValue)")
-        self.pool = try DatabasePool(path: databaseURL.path, configuration: config)
+        self.pool = try SyncStore.openPool(at: databaseURL, configuration: config)
         self.notifier = StoreChangeNotifier(
             name: notificationName,
             coalescingInterval: StoreTuning.notificationCoalescingInterval
@@ -88,10 +88,48 @@ public final class SyncStore: @unchecked Sendable {
             walURL: StoreLayout.walURL(in: directory),
             quiescenceInterval: quiescenceInterval
         )
-        try Migrations.migrator().migrate(pool)
+        // Migrations are serialised across processes. `DatabaseMigrator` decides which migrations
+        // to run from a read taken *before* the write transaction that runs them, so two processes
+        // opening a fresh store can both decide to create the schema and the loser dies with
+        // "table already exists" — measured, not theoretical (see StoreFileLock). Holding the lock
+        // makes the second process re-read `grdb_migrations` after the first has committed, and
+        // find nothing left to do.
+        try StoreFileLock.withLock(at: StoreLayout.migrationLockURL(in: directory)) {
+            try Migrations.migrator().migrate(pool)
+        }
     }
 
     deinit { close() }
+
+    /// Opens the pool, retrying a busy open.
+    ///
+    /// `DatabasePool` runs `PRAGMA journal_mode = WAL` while opening, and that statement takes an
+    /// exclusive lock and does **not** go through SQLite's busy handler — so `busy_timeout` does
+    /// not cover it. With one host and an extension instance per domain all opening the same file
+    /// (Assumption 3), an open that raced a writer failed outright: measured in the three-process
+    /// spike run, both extension-role processes died at open with
+    /// `SQLite error 5: database is locked - while executing PRAGMA journal_mode = WAL` while the
+    /// host ran on. In the field that is an extension that refuses to start whenever the host
+    /// happens to be writing, so the open retries rather than propagating.
+    ///
+    /// The retry is bounded: past the budget the error surfaces, because an open that can never
+    /// succeed must not become a hang.
+    private static func openPool(at url: URL, configuration: Configuration) throws -> DatabasePool {
+        var attempt = 0
+        while true {
+            do {
+                return try DatabasePool(path: url.path, configuration: configuration)
+            } catch let error as DatabaseError
+                where error.resultCode == .SQLITE_BUSY || error.resultCode == .SQLITE_LOCKED
+            {
+                attempt += 1
+                guard attempt < StoreTuning.openRetryLimit else { throw error }
+                Thread.sleep(
+                    forTimeInterval: StoreTuning.openRetryBaseDelay * pow(2, Double(attempt - 1))
+                )
+            }
+        }
+    }
 
     public func close() {
         lock.lock()
@@ -181,6 +219,12 @@ public final class SyncStore: @unchecked Sendable {
     /// hint and never a correctness signal. Consumers must be correct under a polling fallback
     /// and may make no correctness decision on a notification alone (R18,
     /// `openai-gpt56.md` §1.2 IPC table). Which consumer polls and how often belongs to SCR-0008.
+    ///
+    /// Delivery is on the **main runloop**: `CFNotificationCenterGetDarwinNotifyCenter` schedules
+    /// its callbacks there, so a consumer that blocks its main thread receives nothing until it
+    /// stops (measured — 200 committed writes produced zero wakes across a blocked main thread and
+    /// two across a running one). That is another reason the notification is a hint: a busy
+    /// consumer silently misses wakes, and only the polling fallback closes the gap.
     public func observeChanges(_ handler: @escaping @Sendable () -> Void) -> StoreChangeObservation {
         notifier.observe(handler)
     }

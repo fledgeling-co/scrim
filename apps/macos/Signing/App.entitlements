@@ -8,6 +8,12 @@
 	<true/>
 	<key>com.apple.security.network.client</key>
 	<true/>
+	<!-- SCR-0001 R2 additionally depends on this container: the host and every File Provider
+	     extension instance share one SQLite store (WAL) inside it, which needs write access to
+	     the directory and not just the file. SCR-0001 originally declared a second, different
+	     group ($(TeamIdentifierPrefix)app.scrim.shared); the two were reconciled to this one at
+	     merge. A mismatch does not crash — it silently hands the host and the extension
+	     different container URLs, and the symptom is a registered domain that looks empty. -->
 	<!-- SCR-0002 R12: the sandboxed OAuth loopback listener binds a socket on 127.0.0.1.
 	     Under App Sandbox that needs the server entitlement as well as the client one.
 	     Google no longer supports custom URI schemes or OOB for installed apps, so a

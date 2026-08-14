@@ -1,4 +1,5 @@
 import Foundation
+import Security
 
 /// Where the shared store's directory lives.
 ///
@@ -13,10 +14,18 @@ public protocol AppGroupLocating: Sendable {
 }
 
 public enum AppGroupLocationError: Error, CustomStringConvertible {
-    /// `containerURL(forSecurityApplicationGroupIdentifier:)` returned nil. On macOS that means
-    /// the calling process is not signed with `com.apple.security.application-groups` carrying
-    /// this identifier.
+    /// `containerURL(forSecurityApplicationGroupIdentifier:)` returned nil.
     case containerUnavailable(groupIdentifier: String)
+    /// The process does not carry `com.apple.security.application-groups` containing this
+    /// identifier.
+    ///
+    /// This is the case that must fail loudly. On macOS
+    /// `containerURL(forSecurityApplicationGroupIdentifier:)` returns — and creates — a path under
+    /// `~/Library/Group Containers/` for an unentitled process too, so trusting a non-nil return
+    /// hands back a directory that *looks* shared and is private. Every write would then land
+    /// somewhere no other process reads, which is precisely what R2 forbids, and the failure would
+    /// surface much later as an empty Finder rather than as an error here.
+    case entitlementMissing(groupIdentifier: String, declared: [String])
 
     public var description: String {
         switch self {
@@ -25,7 +34,32 @@ public enum AppGroupLocationError: Error, CustomStringConvertible {
                 App Group container unavailable for \(groupIdentifier). The process must be signed \
                 and sandboxed with com.apple.security.application-groups containing this identifier.
                 """
+        case let .entitlementMissing(groupIdentifier, declared):
+            return """
+                This process does not declare com.apple.security.application-groups containing \
+                \(groupIdentifier) (declared: \(declared.isEmpty ? "none" : declared.joined(separator: ", "))). \
+                The container path it would return is private to this process, not shared.
+                """
         }
+    }
+}
+
+/// Reads the running process's own code-signing entitlements.
+enum ProcessEntitlements {
+    static let applicationGroupsKey = "com.apple.security.application-groups"
+
+    /// The App Group identifiers this process is actually signed for. Empty for an unsigned or
+    /// unentitled process — which is every `swift test` process.
+    static func applicationGroups() -> [String] {
+        guard let task = SecTaskCreateFromSelf(nil) else { return [] }
+        guard
+            let value = SecTaskCopyValueForEntitlement(
+                task,
+                applicationGroupsKey as CFString,
+                nil
+            )
+        else { return [] }
+        return (value as? [String]) ?? []
     }
 }
 
@@ -44,6 +78,17 @@ public struct AppGroupLocator: AppGroupLocating {
     }
 
     public func storeDirectory() throws -> URL {
+        // Entitlement first. `containerURL(forSecurityApplicationGroupIdentifier:)` is not a
+        // permission check on macOS — it hands an unentitled process a private path — so a non-nil
+        // return is not evidence the directory is shared (R2, and the spec's "harness proves the
+        // wrong thing" risk).
+        let declared = ProcessEntitlements.applicationGroups()
+        guard declared.contains(groupIdentifier) else {
+            throw AppGroupLocationError.entitlementMissing(
+                groupIdentifier: groupIdentifier,
+                declared: declared
+            )
+        }
         guard
             let container = FileManager.default
                 .containerURL(forSecurityApplicationGroupIdentifier: groupIdentifier)
@@ -84,5 +129,12 @@ public enum StoreLayout {
 
     public static func shmURL(in directory: URL) -> URL {
         directory.appendingPathComponent(databaseFileName + "-shm", isDirectory: false)
+    }
+
+    /// Advisory lock file that serialises migrations across processes. It lives in the store
+    /// directory for the same reason the `-wal` and `-shm` do: every process that opens the
+    /// database must be able to reach it.
+    public static func migrationLockURL(in directory: URL) -> URL {
+        directory.appendingPathComponent(databaseFileName + ".migrate.lock", isDirectory: false)
     }
 }
