@@ -229,6 +229,49 @@ answer.
     (the shape Nextcloud ships, `claude-local.md` §1.3). Callers of the access layer are unchanged;
     only its implementation and the transport differ.
 
+## Schema keys must start with the domain — and the shipped v1 schema does not
+
+**This is a defect in merged code, found by out-of-family review on 2026-08-15, and it must be fixed
+before anything writes real data.**
+
+Drive `fileId` is unique per *resource*, not per *account*. SCR-0004 AC2 has two accounts mounted at
+once, and SCR-0005 clause 2 enumerates Shared Drives beneath each account's root — so **two signed-in
+accounts that are both members of the same Shared Drive see the same `fileId`**. A primary key on
+`fileId` alone makes the second account's insert either a constraint violation or a silent overwrite
+of the first account's row. SCR-0005's item identifiers are already
+`gdrive:<domainUUID>:<driveId-or-myDrive>:<googleFileId>`, so the store key must be at least
+`(domain_id, file_id)`.
+
+What v1 actually shipped (`apps/macos/Sources/SyncStore/Migrations.swift`, read 2026-08-15):
+
+- `items` — `PRIMARY KEY (file_id)`, with `domain_id` present as an ordinary column.
+- `pins` — `PRIMARY KEY (file_id)`, same shape.
+- `pin_membership` — `PRIMARY KEY (pin_root_id, file_id)`, no domain.
+
+This spec's own Risks section predicted the failure as "nothing stops two extension instances from
+writing the same domain-scoped row if a domain column is ever forgotten". The column was **not**
+forgotten — it is right there on both tables. The *key* was. That is why a reviewer reading the
+requirements found it and a test did not: AC1 checks a head schema and a version number, and a
+version-number-only migration test passes a `fileId`-only primary key without complaint.
+
+**Required keys:**
+
+- `items`: `PRIMARY KEY (domain_id, file_id)`, and store `drive_id` too — SCR-0005's identifier is
+  not reconstructible without it.
+- `transfers`: partial unique index on `(domain_id, file_id, direction, requested_version)` over
+  non-terminal rows, **plus** a separate identity for rows that have no Drive `fileId` yet, because a
+  `createItem` has none until it returns (SCR-0007 clause 21a's `item_identifier`).
+- `errors`: unique on `(domain_id, file_id, class)` — one row per condition per domain.
+- `commands`: `domain_id` **required**. With one extension instance per domain, a command that names
+  no domain is unroutable: `pinRoot` and `retryTransfer` cannot be executed by "the" extension.
+- `pins` and `pin_membership`: keyed by domain as well; `pins` keeps its requesting-account column.
+
+AC1 must enumerate these keys rather than assert a version number.
+
+**Timing.** Nothing has written production data yet, so this is a migration edit and not a data
+migration — but only until SCR-0005 populates `items`. It is therefore a prerequisite of SCR-0005,
+not a cleanup after it.
+
 ## The SQLite build is part of the contract
 
 **This machine's system SQLite sits inside the WAL-reset data-race window, and this architecture is

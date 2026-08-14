@@ -92,6 +92,10 @@ stalling the fleet.
 | Sign-out must stop clearing the account record (SCR-0002 R25) | SCR-0004 review | SCR-0004's build | Open — spec amended, **shipped code diverges** |
 | Host-role `purgeDomain(_:)` on the store (SCR-0001 R4 exception) | SCR-0004 review | SCR-0001's build if it lands in time, else SCR-0004's | Open — SCR-0001 is mid-build; findings held for merge |
 | `signalErrorResolved` / `signalEnumerator` ownership → SCR-0018 / SCR-0006 | SCR-0004 review | SCR-0018 and SCR-0006 | Open — spec amended, no code affected yet |
+| **Domain-scoped primary keys on `items`, `pins`, `pin_membership`, `transfers`, `errors`, `commands`** | SCR-0001 review | **Must land before SCR-0005** | Open — **defect in merged v1 schema** |
+| `purgeDomain` tombstone + batched deletes (SCR-0001 4a) | SCR-0001 review | SCR-0004's build | Open — spec written, code not |
+| Drop `CommandName.pauseDomain` / `.resumeDomain` | SCR-0008 review | SCR-0008's build | Open — stale once pause is `disconnect` |
+| Record `sqlite_version()` in the WAL spike; pin ≥ 3.51.3 if unpatched | SCR-0001 review | SCR-0001 follow-up | Open — this Mac ships 3.51.0 |
 
 All four came out of one out-of-family review of SCR-0004. The second is the one to watch: SCR-0002
 has already merged with the old behaviour, so this is a live divergence between shipped code and
@@ -107,6 +111,24 @@ rather than as a bug report.
   baseline, which a File Provider extension needs either way, so nothing is blocked.
 
 ## Event log (append-only, newest first)
+- 2026-08-15 03:00 **A schema defect is sitting in merged code, and it is the highest-priority item
+  in the project right now.** `items` and `pins` are keyed `PRIMARY KEY (file_id)` while carrying
+  `domain_id` as an ordinary column; `pin_membership` is keyed `(pin_root_id, file_id)`. Drive
+  `fileId` is unique per *resource*, not per account — so two signed-in accounts that both belong to
+  one Shared Drive (SCR-0004 AC2 mounts two accounts; SCR-0005 c2 enumerates Shared Drives under each
+  root) produce the same `fileId`, and the second account's insert is a collision or a silent
+  overwrite.
+
+  SCR-0001's own Risks section predicted this as "if a domain column is ever forgotten". The column
+  was not forgotten — it is on both tables. **The key was.** A version-number-only migration test
+  passes a `fileId`-only primary key, which is why review found it and the suite did not.
+
+  Nothing has written production data, so this is a migration edit rather than a data migration —
+  **but only until SCR-0005 populates `items`.** It is a prerequisite of SCR-0005, not a cleanup
+  after it. Not fixed in this turn deliberately: SCR-0004 and SCR-0008 are building against main
+  right now and SCR-0008's plan already expects to add schema v2 tables, so the edit goes in with
+  whichever of them touches `Migrations.swift`, or immediately after they merge.
+
 - 2026-08-15 02:55 **Wave 1 complete: all three items merged.** 107 XCTest tests, 6 skipped, 0
   failures on the merged tree — the first time SCR-0001's store and SCR-0002's auth have been
   compiled against each other. Two things worth carrying forward.
