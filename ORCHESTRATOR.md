@@ -114,7 +114,7 @@ The remaining flags are SDK constants and the extension's target name, and are n
 | SCR-0015 | Settle how recursive offline actually works | ready-for-work | SCR-0006 | claude-local.md, openai-gpt56.md | design/mocks/html/menubar-pinned-roots.html | opus | — | Ready for work | spec: `docs/features-to-triage/SCR-pin-offline-spike.md` |
 | SCR-0016 | Reclaiming disk, honestly | ready-for-work | SCR-0006 | claude-local.md | design/mocks/html/state-partial-eviction.html | opus | — | Ready for work | spec: `docs/features-to-triage/SCR-eviction-free-up-space.md` |
 | SCR-0017 | Never overwrite | ready-for-work | SCR-0007 | claude-local.md, openai-gpt56.md | design/mocks/html/finder-conflict-copy.html | opus | — | Ready for work | spec: `docs/features-to-triage/SCR-conflict-handling.md` |
-| SCR-0018 | The four things that actually go wrong | ready-for-work | SCR-0008 | claude-local.md | design/mocks/html/menubar-errors.html | opus | — | Running | spec: `docs/features-to-triage/SCR-error-surfaces.md` |
+| SCR-0018 | The four things that actually go wrong | ready-for-work | SCR-0008 | claude-local.md | design/mocks/html/menubar-errors.html | opus | — | Merged | spec: `docs/features-to-triage/SCR-error-surfaces.md` |
 | SCR-0019 | Keep Offline, for real: the shipping pin set | ready-for-work | SCR-0005, SCR-0006, SCR-0001 | claude-local.md, openai-gpt56.md | design/mocks/html/menubar-pinned-roots.html | opus | — | Ready for work | **Discovered mid-fleet** by SCR-0010's review: seven specs read the pin set and none fills it. Brief: `docs/features-to-triage/SCR-0019-shipping-pin-set.md` |
 
 ## Deferred children discovered mid-fleet
