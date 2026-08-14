@@ -112,6 +112,28 @@ rather than as a bug report.
   baseline, which a File Provider extension needs either way, so nothing is blocked.
 
 ## Event log (append-only, newest first)
+- 2026-08-15 03:50 **Two parallel builds defined the same seam, and only the second merge found it.**
+  SCR-0004 and SCR-0008 both independently declared `DomainSnapshot` and `DomainManaging` in
+  `AppCore`. Each compiled perfectly in its own worktree; the collision existed only in the union,
+  so the first merge was clean and the second failed with `'DomainManaging' is ambiguous for type
+  lookup`. **This is an argument for the serialized merge, not against parallel builds** — the gate
+  caught it exactly where it was designed to, on the rebased tree before anything landed.
+
+  SCR-0004's definitions win: its `DomainManaging` is a strict superset (it adds `add` and
+  `removeDomain`) and its identifiers are the validated `DomainIdentifier` rather than a raw
+  `String`. SCR-0008's duplicates are removed and its `PauseController` ported; the remaining
+  `String`-vs-`DomainIdentifier` churn through the menu-bar code is with an integration agent.
+
+  **What would have prevented it:** SCR-0008's plan named `DomainManaging` in its Files table and so
+  did `plan-SCR-0004`. Both plans were written before either built, and I read both — the duplicate
+  was visible on paper and I did not catch it. A cheap check before dispatching a wave: diff the
+  Files tables of the plans going out together and flag any type named by two.
+
+  Also worth keeping from SCR-0004's report: it corrected `docs/ARCHITECTURE.md`, which still named
+  the App Group as `$(TeamIdentifierPrefix)app.scrim.shared` — the identifier that *lost* the wave-1
+  reconciliation. The extension target it added is precisely the second process that mismatch
+  silently breaks, and the symptom is a registered location that looks empty.
+
 - 2026-08-15 03:42 **SCR-0004 merged, and the schema key fix landed behind it — deliberately before
   SCR-0005.** 187 tests, 10 skipped, 0 failures. The extension target now exists and builds a real
   `.appex`, which also makes SCR-0001's [ENTITLED] lane runnable for the first time.
