@@ -28,19 +28,48 @@ public struct FileProviderDomainManager: DomainManaging {
     }
 
     public func add(identifier: DomainIdentifier, displayName: String) async throws {
+        try await NSFileProviderManager.add(
+            Self.makeDomain(
+                identifier: identifier,
+                displayName: displayName,
+                useTestingMode: useTestingMode
+            )
+        )
+    }
+
+    /// The one place a domain object is built for `add`, so every property that can only be set
+    /// before registration is set in one place rather than at a call site (R4, R20, SCR-0013 R22).
+    ///
+    /// Split out from `add` because none of what it decides is observable through
+    /// `NSFileProviderManager`: `NSFileProviderDomain` is an immutable snapshot once registered,
+    /// `addDomain` on a re-add updates "the display name and hidden state" and nothing else, and
+    /// there is no manager setter for either of the two flags below. The object this returns is
+    /// therefore the only thing a test can look at, and it is the same object `add` passes.
+    static func makeDomain(
+        identifier: DomainIdentifier,
+        displayName: String,
+        useTestingMode: Bool
+    ) -> NSFileProviderDomain {
         // R4 — the replicated initialiser. The non-replicated
         // `pathRelativeToDocumentStorage` one is not used.
         let domain = NSFileProviderDomain(
             identifier: NSFileProviderDomainIdentifier(rawValue: identifier.rawValue),
             displayName: displayName
         )
+        // SCR-0013 R22 — the search opt-in, which defaults to NO. Conformance to
+        // `NSFileProviderSearching` alone is a silent no-op: the system simply never asks this
+        // domain for results, and nothing in the API reports the omission. It has to be set here
+        // because `add` will not update it later and the class is a snapshot once registered.
+        if #available(macOS 26.0, *) {
+            domain.supportsStringSearchRequest = SearchAvailability.isAvailableOnThisHost
+        }
         #if DEBUG
             // Without `.alwaysEnabled` a freshly added domain on macOS waits on user approval in
             // System Settings and may report `userEnabled == NO`, which makes the device suite
             // flaky in a way that reads as a product bug.
             if useTestingMode { domain.testingModes = [.alwaysEnabled] }
         #endif
-        try await NSFileProviderManager.add(domain)
+        return domain
     }
 
     public func removeDomain(
