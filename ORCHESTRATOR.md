@@ -1,7 +1,7 @@
 # ORCHESTRATOR — Scrim remaining-work plan & ledger
 
-**Status:** Building — wave 1 running, first item merged
-**Updated:** 2026-08-15 02:35 — SCR-0002 merged (gate green post-rebase); SCR-0001 and SCR-0003 still building.
+**Status:** Wave 1 complete — SCR-0001/0002/0003 all merged, no worktrees open
+**Updated:** 2026-08-15 02:55 — 107 tests / 6 skipped / 0 failures on merged main. Wave 2 (SCR-0004, SCR-0008) is unblocked.
 
 ## How to resume
 You are the fleet orchestrator (ship-fleet skill). Read this file top to bottom, reconcile
@@ -107,6 +107,34 @@ rather than as a bug report.
   baseline, which a File Provider extension needs either way, so nothing is blocked.
 
 ## Event log (append-only, newest first)
+- 2026-08-15 02:55 **Wave 1 complete: all three items merged.** 107 XCTest tests, 6 skipped, 0
+  failures on the merged tree — the first time SCR-0001's store and SCR-0002's auth have been
+  compiled against each other. Two things worth carrying forward.
+
+  **The App Group identifier was a real cross-item conflict, not a mechanical one.** SCR-0002 shipped
+  `group.app.scrim.mac`; SCR-0001 declared `$(TeamIdentifierPrefix)app.scrim.shared`. They must be
+  identical or the two processes never share a container — and the failure is silent: no crash, no
+  entitlement error, just a registered domain that looks empty, which is exactly the symptom
+  SCR-0001's own agent named when it fixed the unentitled-container bug. Settled out-of-family toward
+  `group.app.scrim.mac`: Xcode's capability requires the `group.` prefix, and only a `group.*` id can
+  also serve as a keychain access group, which SCR-0002 needs for the refresh token. `AppGroupContainer`
+  takes the id as a parameter, so only entitlements and docs had to conform.
+
+  **`swift test` reports twice and one of the reports lies.** The tail of the run reads
+  `Test run with 0 tests in 0 suites passed` — that is swift-testing finding no swift-testing suites,
+  sitting *after* XCTest's real `Executed 107 tests`. Reading the tail alone turns a 107-test pass
+  into a zero-test pass, and would turn a zero-test regression into a green one. Grep
+  `Executed [0-9]+ test`, never the last line.
+
+  **SCR-0001 merged `partial`, deliberately.** Its [SPM] lane is green; AC4 [ENTITLED] and AC11 (the
+  WAL-across-sandbox spike verdict) are open and recorded as open in
+  `docs/spikes/SCR-0001-wal-spike.md`. They need signed App-Group-entitled processes, which need the
+  extension target SCR-0004 has not built yet — a genuine circularity the spec anticipated with its
+  [SPM]/[ENTITLED] split. Merging was the only non-deadlocking option; **the store therefore ships
+  unverified at the sandbox boundary and that is not a formality.** If AC4 fails later, the fallback
+  (R20: per-process store + XPC) is a materially larger build, so it should be run as soon as
+  SCR-0004 produces an extension target rather than at the end.
+
 - 2026-08-15 02:35 **SCR-0002 merged — the first item to land.** 2 commits, gate green post-rebase in
   its own worktree (pnpm typecheck + build, swift build + test: 58 tests, 3 skipped, 0 failures, run
   twice). The salvaged commit turned out never to have compiled — `PKCE.makeVerifier` was missing its
