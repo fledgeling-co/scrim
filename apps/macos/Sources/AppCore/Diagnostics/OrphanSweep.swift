@@ -42,6 +42,8 @@ public enum OrphanSweep {
 
 /// R23 — the launch-time surface and its one action.
 ///
+/// - Composition: host
+///
 /// `getDomains()` returns this app's own domains: `NSFileProviderManager.domains()` is scoped to
 /// the calling provider, and `DomainSnapshot.init(domain:)` additionally returns `nil` for any
 /// identifier we could not have minted. Another provider's domains are therefore never in the

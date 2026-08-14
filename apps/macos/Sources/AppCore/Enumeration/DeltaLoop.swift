@@ -53,6 +53,8 @@ public struct DeltaTickOutcome: Sendable, Equatable {
 
 /// Clause 14 and 22 — the delta loop.
 ///
+/// - Composition: extension
+///
 /// **One `changes.list` per change log**, because shared drives keep change logs separate from the
 /// user's. Each log has its own token row keyed `(domain, driveId)`, its own pagination, and its
 /// own failure: a single try/catch around the whole tick would let one shared drive's `5xx` stop

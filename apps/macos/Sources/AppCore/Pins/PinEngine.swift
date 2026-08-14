@@ -243,6 +243,11 @@ public actor PinEngine {
     {
         let pending = try store.commandPage(
             domainId: domainId,
+            // SCR-0020 R7 — this drain reads **its own two names**, never the whole queue.
+            // `Command.name` decodes into `CommandName`, so one row carrying a name this build
+            // does not know would throw for the entire page and stop pins draining because of
+            // something a newer build enqueued for a different feature.
+            names: [.pinRoot, .unpinRoot],
             states: [.pending],
             after: nil,
             limit: limit

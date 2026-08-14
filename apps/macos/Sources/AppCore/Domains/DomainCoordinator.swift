@@ -2,6 +2,8 @@ import Foundation
 
 /// R6–R9, R16, R16a, R21, R22 — the host-side owner of the domain lifecycle.
 ///
+/// - Composition: host
+///
 /// It holds no domain list of its own (R11: neither process's in-memory list is authoritative)
 /// and makes no decisions of its own either — `Reconciler` and `RepairPlanner` do that, purely,
 /// and this applies what they returned. What is genuinely here is the *ordering* and the failure

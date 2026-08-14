@@ -80,6 +80,9 @@ public struct EvictionEntryPoints {
     public func drainCommands(limit: Int = 50) async throws -> [EvictionRunReport] {
         let pending = try store.commandPage(
             domainId: domainId,
+            // SCR-0020 R7 — its own name only, for the reason SCR-0019's drain now reads only
+            // its two: a newer build's unrecognised name would otherwise throw for the whole page.
+            names: [.freeUpSpace],
             states: [.pending],
             after: nil,
             limit: limit

@@ -1,6 +1,6 @@
 import Foundation
 
-public enum AccountConnectionState: String, Sendable, Equatable, Codable {
+public enum AccountConnectionState: String, Sendable, Equatable, Codable, CaseIterable {
     case connected
     case needsReauthorization
     case signedOut

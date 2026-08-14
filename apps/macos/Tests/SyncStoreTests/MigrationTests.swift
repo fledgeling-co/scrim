@@ -34,16 +34,17 @@ final class MigrationTests: StoreTestCase {
         XCTAssertEqual(
             tables,
             [
-                "change_journal", "commands", "conflicts", "counters", "domain_tombstones",
-                "errors", "eviction_blockers", "eviction_runs", "export_formats",
-                "item_attributes", "items", "page_cursors", "pin_membership", "pins",
-                "shortcut_resolutions", "sync_anchors", "sync_settings", "sync_status",
+                "accounts", "change_journal", "commands", "conflicts", "counters",
+                "domain_tombstones", "errors", "eviction_blockers", "eviction_runs",
+                "export_formats", "item_attributes", "items", "page_cursors", "pin_membership",
+                "pins", "shortcut_resolutions", "sync_anchors", "sync_settings", "sync_status",
                 "transfers", "working_set_membership",
             ],
             """
             the head schema must carry every table the requirements name (R5-R13, R4a), the five \
             SCR-0005 added, `item_attributes` from SCR-0007 R23 (v3), `counters` from \
-            SCR-0013 R21/R25 (v4), and SCR-0016's run record and its blockers (v8).
+            SCR-0013 R21/R25 (v4), SCR-0016's run record and its blockers (v8), and SCR-0020's \
+            `accounts` (v9).
             """
         )
     }

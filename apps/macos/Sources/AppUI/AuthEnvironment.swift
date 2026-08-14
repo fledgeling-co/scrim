@@ -13,22 +13,37 @@ public final class AuthEnvironment {
     public let clientIDValidation: Result<String, AuthError>
 
     private let coordinator: AuthCoordinator
+    /// SCR-0020 R5 — what happens after a successful sign-in or repair, which is *not* this
+    /// type's business: the record is written by `AuthCoordinator`, and registering a Finder
+    /// location for it is `DomainCoordinator`'s. This is the seam between them, so `AppUI` stays
+    /// free of `NSFileProviderManager` and the composition root stays the only place that knows
+    /// both halves exist.
+    private let onSignedIn: @Sendable (AccountRecord) async -> Void
     private var attempt: Task<Void, Never>?
 
+    /// `records` has **no default**, deliberately.
+    ///
+    /// It used to default to `InMemoryAccountRecordStore()`, and that default is the whole of
+    /// SCR-0020's defect wearing the costume of a convenience: `App.swift` took it, so the app
+    /// compiled, ran, signed in, showed a connected account and forgot it at quit — and the File
+    /// Provider extension, a separate process, could never see the account at all. The type stays
+    /// (it is the right double for the tests that use it) and is dangerous only as a default.
     public init(
         bundle: Bundle = .main,
         credentials: CredentialStore = KeychainCredentialStore(),
-        records: AccountRecordStore = InMemoryAccountRecordStore(),
+        records: AccountRecordStore,
         http: HTTPPerforming = URLSessionHTTPClient(),
         loopback: LoopbackListening = NetworkLoopbackListener(),
         browser: BrowserOpening = SystemBrowser(),
         broadcast: AuthStateBroadcasting = DarwinAuthStateBroadcast(),
-        log: AuthLog = AuthLog(sink: OSLogSink())
+        log: AuthLog = AuthLog(sink: OSLogSink()),
+        onSignedIn: @escaping @Sendable (AccountRecord) async -> Void = { _ in }
     ) {
         // Spec R2 — an absent or unsubstituted client id becomes a named state here, once,
         // and is carried to the screen as a remedy rather than a generic failure.
         let validation = ClientID.fromBundle(bundle)
         self.clientIDValidation = validation
+        self.onSignedIn = onSignedIn
         self.state = AuthState(records: records)
         self.coordinator = AuthCoordinator(
             configuration: validation.map { OAuthClientConfig(clientID: $0) },
@@ -50,13 +65,18 @@ public final class AuthEnvironment {
 
     /// R26 — the hand-off. The screen shows "waiting for the browser" for as long as the
     /// attempt is live, and the failure state when it ends without a redirect.
+    ///
+    /// SCR-0020 R5 — a successful attempt then adds the Finder location. It runs after
+    /// `state.reload()` and before the phase moves to `.connected`, so the surface never reports
+    /// a connected account whose domain registration has not been attempted.
     public func startSignIn() {
         attempt?.cancel()
         state.setPhase(.waitingForBrowser)
-        attempt = Task { [coordinator, state] in
+        attempt = Task { [coordinator, state, onSignedIn] in
             do {
-                _ = try await coordinator.signIn()
+                let record = try await coordinator.signIn()
                 state.reload()
+                await onSignedIn(record)
                 state.setPhase(.connected)
             } catch let error as AuthError {
                 state.setPhase(.failed(error.errorClass))
@@ -67,13 +87,17 @@ public final class AuthEnvironment {
     }
 
     /// R24 — repair reuses the account identifier and clears the latch.
+    ///
+    /// It registers the domain too: a repair is how an account whose `add` failed on a leftover
+    /// replication directory gets back to a Finder location, and reconciliation is idempotent.
     public func startRepair(account: String) {
         attempt?.cancel()
         state.setPhase(.waitingForBrowser)
-        attempt = Task { [coordinator, state] in
+        attempt = Task { [coordinator, state, onSignedIn] in
             do {
-                _ = try await coordinator.repair(account: account)
+                let record = try await coordinator.repair(account: account)
                 state.reload()
+                await onSignedIn(record)
                 state.setPhase(.connected)
             } catch let error as AuthError {
                 state.setPhase(.failed(error.errorClass))

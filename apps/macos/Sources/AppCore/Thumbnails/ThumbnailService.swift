@@ -4,6 +4,8 @@ import SyncStore
 /// The entry point the extension calls, and the only object in this module that knows the others
 /// exist. It owns **no policy of its own** — every decision below is delegated to a named type.
 ///
+/// - Composition: extension
+///
 /// R24: the extension-side conformance forwards four parameters here and forwards results back. It
 /// contains no branch on HTTP status, size, host, cache state or concurrency, so AC1–AC13 and
 /// AC15–AC17 all pass with only the `AppCore` target built.

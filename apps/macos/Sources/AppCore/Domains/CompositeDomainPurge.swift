@@ -12,7 +12,11 @@ import Foundation
 /// caller's error handling was written against the store's purge, and a thumbnail directory that
 /// resisted deletion must not stop the rows being deleted, nor be skipped because they were not.
 public struct CompositeDomainPurge: DomainPurging {
-    private let members: [DomainPurging]
+    /// Readable so SCR-0020 AC4 can assert the registered set **by identity**. A count check
+    /// passes forever at two, which is the state SCR-0012's report warns about: a cache added
+    /// without being registered leaves a directory of legible renderings of a removed account's
+    /// private documents on disk, and the composite still has two members.
+    public let members: [DomainPurging]
 
     public init(_ members: [DomainPurging]) {
         self.members = members

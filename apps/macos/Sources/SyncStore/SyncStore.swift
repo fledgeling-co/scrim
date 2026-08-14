@@ -208,6 +208,25 @@ public final class SyncStore: @unchecked Sendable {
         return try performWrite(operation, body)
     }
 
+    /// SCR-0020 R2 — the `accounts` table, host role only.
+    ///
+    /// A second host-confined writer beside `writeDomainPurge` rather than a reuse of it: the
+    /// purge gate names an operation the extension "has no business" performing on another
+    /// domain, and an account write is a different claim — the host owns account identity because
+    /// it owns sign-in, and the extension reads the record to find out which account its domain
+    /// belongs to. Confined rather than merely permitted, so a future extension-side write fails
+    /// at runtime here as well as failing to find a writer to call.
+    @discardableResult
+    func writeAccountRecords<T>(
+        _ operation: String,
+        _ body: (Database) throws -> T
+    ) throws -> T {
+        guard role == .host else {
+            throw StoreError.roleNotPermitted(role: role, operation: operation)
+        }
+        return try performWrite(operation, body)
+    }
+
     private func performWrite<T>(
         _ operation: String,
         _ body: (Database) throws -> T

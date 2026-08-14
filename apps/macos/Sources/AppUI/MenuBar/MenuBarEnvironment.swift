@@ -22,7 +22,12 @@ public final class MenuBarEnvironment {
     @ObservationIgnored private let storeObserver: StoreObserving?
     @ObservationIgnored private let hostStore: HostStore?
 
-    public init(accountStore: AccountRecordStore = InMemoryAccountRecordStore()) {
+    /// `accountStore` has **no default**.
+    ///
+    /// It used to default to `InMemoryAccountRecordStore()`, which made an unwired app look
+    /// perfectly healthy — the accounts section rendered, and everything in it evaporated at quit
+    /// (SCR-0020). The type stays as a test double; only the default was the bug.
+    public init(accountStore: AccountRecordStore) {
         let domainManager = FileProviderDomainManager()
         var openFailure: String?
         var store: HostStore?
