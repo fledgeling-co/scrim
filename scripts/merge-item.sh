@@ -40,7 +40,18 @@ else
 fi
 
 # 4. the gate must pass AFTER the rebase, in the worktree, on the merged content
+#
+# A fresh worktree has no node_modules, so `pnpm typecheck` dies with
+# "turbo: command not found" — which is not the item failing, it is the gate being
+# unable to run. Install first and fail loudly if that install fails, rather than
+# skipping the web gate when it is inconvenient: a gate that silently does not run
+# is indistinguishable from one that passed.
 echo "── gate (post-rebase, in worktree)"
+if [ ! -d "$WT/node_modules" ]; then
+  echo "   installing workspace deps (worktree has none)"
+  ( cd "$WT" && pnpm install --frozen-lockfile >/tmp/mi-inst.log 2>&1 ) \
+    || { tail -20 /tmp/mi-inst.log; die "pnpm install failed — the web gate cannot run, so nothing is proven"; }
+fi
 ( cd "$WT" && pnpm typecheck >/tmp/mi-tc.log 2>&1 ) || { tail -20 /tmp/mi-tc.log; die "typecheck failed after rebase"; }
 ( cd "$WT" && pnpm build     >/tmp/mi-b.log  2>&1 ) || { tail -20 /tmp/mi-b.log;  die "build failed after rebase"; }
 if [ -f "$WT/apps/macos/Package.swift" ]; then
