@@ -3,7 +3,8 @@
 **ID:** SCR-0010 · **Surface:** macos · **Pipeline:** native / device-gated · **Priority:** P1
 **Brief:** `docs/features-to-triage/SCR-finder-custom-actions.md`
 **Mocks:** `design/mocks/html/finder-context-menu.html`, `design/mocks/html/finder-preflight-alert.html`
-**Status:** Triaged — **blocked on Q1, Q7, Q9** (see Open questions; two are cross-spec, not taste)
+**Status:** Triaged — ready to plan. All three blockers (Q1, Q7, Q9) settled 2026-08-15 by
+out-of-family review; see Decisions.
 
 ## Summary
 
@@ -18,11 +19,14 @@ This feature owns **the menu surface and the dispatch**, not the work behind eac
 belongs to SCR-0016, Workspace export to SCR-0011, retry to SCR-0018, conflict resolution to
 SCR-0017. Scrim calls into those; it does not reimplement them.
 
-**Pinning has no implementing owner yet.** SCR-0015 is a measurement spike — its own spec states
-"Nothing user-facing ships from this spike. No Finder action, no menu-bar surface, no settings row."
-It produces a decision between Arm A and Arm B plus the pin set that arm implies, not a shipping pin
-store. `LEDGER.md` allocates no id for productionising it. Every requirement and criterion here that
-reads or writes "the pin set" therefore depends on a spec that does not exist — Q9.
+**Pinning now has an implementing owner: SCR-0019.** SCR-0015 remains a measurement spike — its own
+spec states "Nothing user-facing ships from this spike. No Finder action, no menu-bar surface, no
+settings row" — and produces a decision between Arm A and Arm B, not a shipping pin store. That gap
+was Q9, and it was real: seven specs read or render the pin set and none wrote it.
+`docs/features-to-triage/SCR-0019-shipping-pin-set.md` now owns it. **This spec declares the action
+and presents the FileProviderUI gate; it does not write the pin set**, and the criteria here that
+asserted store equality have moved to SCR-0019 because an empty pin set compared to itself is
+unchanged, so they would have passed on a feature nobody had built.
 
 ## Context & evidence
 
@@ -358,6 +362,23 @@ treated as mock decoration — see Out of scope.
   them (`$fileproviderItem.userInfo."app.scrim.isPinned"`) because they contain dots.
 - **A6** — Workspace docs are identified by Drive MIME type (`application/vnd.google-apps.*`)
   upstream of this feature, under SCR-0011.
+
+## Decisions
+
+All ten open questions were settled on 2026-08-15 by out-of-family review
+(`docs/reviews/review-SCR-0010.md`), which carries the reasoning and the cost-if-wrong for each. The
+three that blocked this spec:
+
+- **Q1 — pre-flight thresholds. A3 ships as written:** warn at ≥5 GB **or** ≥2,000 pinnable items;
+  block when the download would leave less than 10 GB free. No Settings control (`settings-offline.html`
+  has none) and **no fraction-of-free-disk rule** — a fraction makes the same folder warn on one Mac
+  and not another, which is not something a user can reason about. The mock's block specimen (41.8 GB
+  wanted, 12 GB free) is a plain does-not-fit block, which A3 already produces.
+- **Q7 — extension→host channel. No new channel.** Finding 2 and Q5 removed the two actions that
+  created the gap. SCR-0016 A4 already uses Darwin plus the store for extension→host *results*, and
+  SCR-0008 clause 11 already writes host-legal `commands` rows; a fourth IPC path would be invented
+  for nothing. If Q5's device check fails for pasteboard or `openURL`, SCR-0008 owns the fallback.
+- **Q9 — who productionises pinning. SCR-0019**, allocated the same day (see above).
 
 ## Open questions
 
