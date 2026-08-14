@@ -40,16 +40,23 @@ extension AttentionCause {
     /// - `storeCorrupted` — about us, not about the user's Drive, and a badge on one item would
     ///   misdescribe a store-wide condition.
     ///
-    /// The two that do map read `diskFull` as *this Mac's* disk and `quotaPaused` as *Drive's*
-    /// quota, which is the only reading consistent with `ErrorClass`'s own fault split: local
-    /// exhaustion is something wrong on this machine, and Drive quota pauses a system that is
-    /// otherwise working. Nothing in the repo documents the two words further, so a test pins the
-    /// mapping rather than leaving it to a reader's ear.
+    /// The two that do map read `diskFull` as *this Mac's* disk and `driveQuotaExceeded` as the
+    /// user's **Google** storage — `ErrorClass` documents that distinction itself, and notes the
+    /// two have opposite fixes, so sending someone with a full Drive to local disk cleanup wastes
+    /// their time entirely.
+    ///
+    /// **`quotaPaused` deliberately maps to nil, and an earlier version of this mapped it to
+    /// `.driveFull`.** That was written before `driveQuotaExceeded` existed and it badged a
+    /// non-fault: `ErrorClass` groups `quotaPaused` under "the system working as designed",
+    /// alongside `rateLimited` and `offline`, and this file's own rule above is that those must not
+    /// badge — `DESIGN.md` is explicit that presenting them as errors generates support load for a
+    /// system that is working. The compiler caught the omission when the two branches met; the
+    /// wrong mapping it was hiding is the part worth recording.
     public static func from(errorClass: ErrorClass) -> AttentionCause? {
         switch errorClass {
         case .diskFull: return .diskExhausted
-        case .quotaPaused: return .driveFull
-        case .rateLimited, .automaticallyEvicted, .offline, .authenticationFailed,
+        case .driveQuotaExceeded: return .driveFull
+        case .rateLimited, .automaticallyEvicted, .offline, .quotaPaused, .authenticationFailed,
             .remoteRejected, .transferFailed, .storeCorrupted, .unknown:
             return nil
         }

@@ -142,7 +142,7 @@
             try store.upsertItems([row("f1")])
             _ = try store.recordError(
                 domainId: domain,
-                errorClass: .quotaPaused,
+                errorClass: .driveQuotaExceeded,
                 fileId: "f1",
                 message: "Drive is full"
             )

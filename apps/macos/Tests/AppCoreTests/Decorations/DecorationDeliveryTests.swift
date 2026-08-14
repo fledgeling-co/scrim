@@ -107,7 +107,7 @@ final class DecorationDeliveryTests: XCTestCase {
         )
         _ = try store.recordError(
             domainId: domainId,
-            errorClass: .quotaPaused,
+            errorClass: .driveQuotaExceeded,
             fileId: "shared-reasons",
             message: "Drive is full"
         )
@@ -124,7 +124,7 @@ final class DecorationDeliveryTests: XCTestCase {
             [.materialized, .attention]
         )
 
-        try store.clearError(domainId: domainId, errorClass: .quotaPaused, fileId: "shared-reasons")
+        try store.clearError(domainId: domainId, errorClass: .driveQuotaExceeded, fileId: "shared-reasons")
         let cleared = try await attention.reconcile(fileIds: ["shared-reasons"])
 
         XCTAssertEqual(cleared.cleared, ["shared-reasons"])
@@ -155,7 +155,7 @@ final class DecorationDeliveryTests: XCTestCase {
 
         _ = try store.recordError(
             domainId: domainId,
-            errorClass: .quotaPaused,
+            errorClass: .driveQuotaExceeded,
             fileId: "reverts",
             message: "Drive is full"
         )
@@ -167,7 +167,7 @@ final class DecorationDeliveryTests: XCTestCase {
             "the failure displaces the pin's badge while it lasts"
         )
 
-        try store.clearError(domainId: domainId, errorClass: .quotaPaused, fileId: "reverts")
+        try store.clearError(domainId: domainId, errorClass: .driveQuotaExceeded, fileId: "reverts")
         XCTAssertEqual(
             DecorationResolver.decorations(
                 for: try source.input(domainId: domainId, fileId: "reverts")
@@ -297,7 +297,7 @@ final class DecorationDeliveryTests: XCTestCase {
         try seedItem("was-failing")
         _ = try store.recordError(
             domainId: domainId,
-            errorClass: .quotaPaused,
+            errorClass: .driveQuotaExceeded,
             fileId: "was-failing",
             message: "Drive is full"
         )
@@ -314,7 +314,7 @@ final class DecorationDeliveryTests: XCTestCase {
 
         // The error row is gone, so the item is no longer in the *first* half of the candidate
         // set. It has to be found by the second.
-        try store.clearError(domainId: domainId, errorClass: .quotaPaused, fileId: "was-failing")
+        try store.clearError(domainId: domainId, errorClass: .driveQuotaExceeded, fileId: "was-failing")
         XCTAssertTrue(try attention.candidates().contains("was-failing"))
 
         let cleared = try await attention.reconcile()

@@ -175,25 +175,45 @@ final class DecorationResolverTests: XCTestCase {
         }
         XCTAssertEqual(
             mapped,
-            [.quotaPaused: .driveFull, .diskFull: .diskExhausted],
+            [.driveQuotaExceeded: .driveFull, .diskFull: .diskExhausted],
             """
-            exactly two durable error classes badge: Drive's quota and this Mac's disk. \
+            exactly two durable error classes badge: the user's Google storage and this Mac's disk. \
             `authenticationFailed` is account-level and would badge the whole domain at once; \
             the rest are either normal operation or not actionable on the item itself.
+
+            This pinned `.quotaPaused` until SCR-0018 merged. That was correct when written — it was \
+            then the only class that meant anything about Drive quota — and became wrong the moment \
+            `.driveQuotaExceeded` existed, because `quotaPaused` is grouped with `rateLimited` and \
+            `offline` under the system working as designed, and badging it is what DESIGN.md forbids.
             """
         )
     }
 
-    /// `isFault` is the wrong gate and the difference is not cosmetic: Drive-quota exhaustion is
-    /// recorded as a non-fault and badges anyway, and two faults do not badge at all.
+    /// `isFault` is the wrong gate for a badge, and the difference is not cosmetic: a fault can be
+    /// real and still not belong on one item, and a non-fault must never badge at all.
+    ///
+    /// The divergence used to be shown the other way round — a non-fault (`quotaPaused`) that
+    /// badged anyway. It no longer does, because `.driveQuotaExceeded` arrived and is the honest
+    /// class for Drive being full. What remains is the half that still demonstrates the point:
+    /// `transferFailed` is a genuine fault and deliberately does not badge, because clause 8's set
+    /// is the conditions a user can act on **by looking at that file**.
     func testTheBadgeSetIsNotTheFaultSet() {
+        XCTAssertTrue(ErrorClass.transferFailed.isFault)
+        XCTAssertNil(
+            AttentionCause.from(errorClass: .transferFailed),
+            "a fault that is not actionable on the item must not badge it"
+        )
         XCTAssertFalse(
             ErrorClass.quotaPaused.isFault,
-            "if this ever becomes a fault, the test below stops proving anything"
+            "quotaPaused is normal operation; if it ever becomes a fault the line below changes too"
         )
-        XCTAssertNotNil(AttentionCause.from(errorClass: .quotaPaused))
-        XCTAssertTrue(ErrorClass.transferFailed.isFault)
-        XCTAssertNil(AttentionCause.from(errorClass: .transferFailed))
+        XCTAssertNil(
+            AttentionCause.from(errorClass: .quotaPaused),
+            "a non-fault must not badge — DESIGN.md: presenting it as an error generates support "
+                + "load for a system that is working"
+        )
+        XCTAssertTrue(ErrorClass.driveQuotaExceeded.isFault)
+        XCTAssertEqual(AttentionCause.from(errorClass: .driveQuotaExceeded), .driveFull)
     }
 
     // MARK: - AC6 — the empty case, and the alphabet
