@@ -114,7 +114,7 @@ Things to get right:
    the fallback — keep it as the failure mode rather than inventing a new one, and keep its
    behaviour byte for byte so today's \`notAuthenticated\` arm does not regress.
 
-**Your migration's number is the next free one AT LANDING TIME.** Head is 7 as of SCR-0019's merge.
+**Your migration's number is the next free one AT LANDING TIME.** Head is **8** as of SCR-0016's merge, and you are the only item left, so v9 should still be free when you land.
 Four items in this fleet each authored "the next migration" against a number free when they
 started, and SCR-0019's merge this morning cost a seven-site renumber. Freeze its column set and any
 CHECK vocabulary as **literals**: \`registerV1\` derived its CHECK from \`WorkingSetReason.allCases\`
