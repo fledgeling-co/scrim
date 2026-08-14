@@ -1,0 +1,45 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<!-- The Debug entitlements for the FileProviderUI extension: everything Release carries, plus
+	     testing mode. Carried on both sides of the pair because no source in the corpus states
+	     which process the system reads it from, and the cost of guessing wrong is a device lane
+	     that silently waits on a System Settings approval nobody sees. -->
+	<!-- SCR-0010 R30 — the third bundle adopts SCR-0002's identifiers verbatim rather than
+	     minting its own: an App Group mismatch does not crash, it hands this process a different
+	     container URL, and the symptom is a Finder sheet that reports an empty selection.
+
+	     It needs the Keychain access group and App Group to read the credential the host app
+	     wrote, and network.client to talk to Drive. It binds no listening socket, so it does not
+	     carry network.server. -->
+	<key>com.apple.security.app-sandbox</key>
+	<true/>
+	<key>com.apple.security.network.client</key>
+	<true/>
+	<key>com.apple.security.application-groups</key>
+	<array>
+		<string>group.app.scrim.mac</string>
+	</array>
+	<key>keychain-access-groups</key>
+	<array>
+		<string>$(AppIdentifierPrefix)group.app.scrim.mac</string>
+	</array>
+	<!-- R20 — the File Provider testing-mode entitlement, and the ONLY file in the repo that
+	     carries it. Apple: "you must remove it before you submit your app to TestFlight or the
+	     Mac App Store."
+
+	     It is a whole separate file rather than a key toggled per configuration because that is
+	     what makes AC10a assertable: the Release file is a committed artifact a test can parse
+	     and find the key absent from, where "left out of the Release build" would be a claim
+	     about a build setting nobody can read back.
+
+	     Without it a freshly added domain waits on user approval in System Settings and may
+	     report `userEnabled == NO`, which makes the device suite flaky in a way that reads as a
+	     product bug. Testing modes are fixed at `add()` (Risks), so a Debug build and a Release
+	     build never share a domain: switching between them forces a remove-and-re-add and resets
+	     local state. Developers will hit that and read it as data loss. -->
+	<key>com.apple.developer.fileprovider.testing-mode</key>
+	<true/>
+</dict>
+</plist>

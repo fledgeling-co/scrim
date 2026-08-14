@@ -32,6 +32,12 @@ targets:
       # and it can only find one that ships inside an installed app.
       - target: ScrimFileProvider
         embed: true
+      # SCR-0010 R30 — the FileProviderUI extension, embedded alongside it. The two are separate
+      # processes and separate bundles because the framework makes them so: the declaring target
+      # *is* the receiver, and there is no hand-off from `performAction` into
+      # `prepare(forAction:)`.
+      - target: ScrimFileProviderUI
+        embed: true
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: app.scrim.mac
@@ -81,6 +87,9 @@ targets:
       # the extension target only — the UTI that names it is declared in the extension's plist,
       # and artwork in the host app is R4's silent failure with a different filename.
       - path: Resources/FileProviderDecorations.xcassets
+      # SCR-0010 R4 — the menu titles resolve from this target's own InfoPlist.strings rather
+      # than from English in the plist body.
+      - path: Resources/Extension/en.lproj/InfoPlist.strings
     dependencies:
       - package: ScrimPackage
         product: AppCore
@@ -104,3 +113,43 @@ targets:
         Release:
           CODE_SIGN_IDENTITY: "Developer ID Application"
           CODE_SIGN_ENTITLEMENTS: Signing/Extension.entitlements
+
+  # SCR-0010 R30 — the third bundle. It exists because anything presenting UI has to: a File
+  # Provider extension is not a view service, and `FPUIActionExtensionViewController` is only
+  # instantiated in a `com.apple.fileprovider-actionsui` process.
+  #
+  # Its sources are an SPM target as well (see Package.swift), so `swift build` type-checks the
+  # class that decides what each sheet does and how the request terminates.
+  ScrimFileProviderUI:
+    type: app-extension
+    platform: macOS
+    sources:
+      - path: Sources/FileProviderUIExtension
+      - path: Resources/ExtensionUI/en.lproj/InfoPlist.strings
+    dependencies:
+      - package: ScrimPackage
+        product: AppCore
+      - package: ScrimPackage
+        product: AppUI
+      - package: ScrimPackage
+        product: SyncStore
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: app.scrim.mac.fileproviderui
+        PRODUCT_MODULE_NAME: ScrimFileProviderUI
+        MARKETING_VERSION: "0.1.0"
+        CURRENT_PROJECT_VERSION: "1"
+        INFOPLIST_FILE: Signing/Info-ExtensionUI.plist
+        CODE_SIGN_STYLE: Manual
+        DEVELOPMENT_TEAM: ${DEVELOPMENT_TEAM}
+        ENABLE_HARDENED_RUNTIME: YES
+        SKIP_INSTALL: YES
+      configs:
+        Debug:
+          CODE_SIGN_IDENTITY: "Apple Development"
+          CODE_SIGN_ENTITLEMENTS: Signing/ExtensionUI-Debug.entitlements
+        Release:
+          CODE_SIGN_IDENTITY: "Developer ID Application"
+          # R31 — no testing-mode key here; the Debug file beside it is the only place it appears,
+          # and AC13 parses this one to prove it.
+          CODE_SIGN_ENTITLEMENTS: Signing/ExtensionUI.entitlements

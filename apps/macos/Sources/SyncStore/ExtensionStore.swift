@@ -75,6 +75,16 @@ public protocol ExtensionStoring: StoreReading {
         nextAttemptAt: Date
     ) throws -> ErrorRecord
     func acknowledgeCommand(id: Int64, state: CommandState, acknowledgement: String?) throws
+    /// The command queue is the one table both roles touch (R13), and this is the extension's
+    /// half of writing to it. Added for SCR-0010 R13: Retry Failed Items is invoked in the
+    /// extension's own process and must reach the executor SCR-0007 owns, which reads this queue.
+    /// Without it a menu handler would have to grow a second retry implementation, and the two
+    /// would drift.
+    ///
+    /// It is *not* a sync-state write and does not weaken R4: `writeCommandQueue` is deliberately
+    /// un-role-gated where `writeSyncState` rejects the host, so this adds a caller to an
+    /// already-shared table rather than a new capability.
+    @discardableResult func enqueue(_ command: Command) throws -> Command
     @discardableResult func applyEnumerationDelta(_ delta: EnumerationDelta) throws -> Int64
     func addWorkingSetReason(domainId: String, fileId: String, reason: WorkingSetReason) throws
     func removeWorkingSetReason(domainId: String, fileId: String, reason: WorkingSetReason) throws
@@ -619,6 +629,25 @@ public final class ExtensionStore: ExtensionStoring {
                     """,
                 arguments: [state.rawValue, store.clock.now(), acknowledgement, id]
             )
+        }
+    }
+
+    /// SCR-0010 R13 — the extension's half of the command queue.
+    ///
+    /// Deliberately identical in body to `HostStore.enqueue`: the row is a record of intent
+    /// whichever process wrote it, and a second shape for the extension's rows would mean the
+    /// executor had two things to recognise. `writeCommandQueue` gates neither role, which is
+    /// what makes this legal without touching R4's sync-state rule.
+    @discardableResult
+    public func enqueue(_ command: Command) throws -> Command {
+        var record = command
+        record.state = .pending
+        record.enqueuedAt = store.clock.now()
+        record.acknowledgedAt = nil
+        record.acknowledgement = nil
+        return try store.writeCommandQueue("enqueueCommand") { db in
+            try record.insert(db)
+            return record
         }
     }
 

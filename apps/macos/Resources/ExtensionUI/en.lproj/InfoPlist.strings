@@ -1,0 +1,12 @@
+/* SCR-0010 R4 — the menu titles for the four UI-bearing actions.
+
+   `NSExtensionFileProviderActionName` is documented as localizable and nothing more; resolving
+   it through the declaring target's InfoPlist.strings rather than hard-coding English in the
+   plist body is a Scrim decision, so that a second locale is a strings file rather than a plist
+   edit. If a device check shows the route does not resolve, the fallback is one line per action:
+   put the base-language string in the plist body and keep this file for the echo `ActionCopy`
+   renders. */
+"app.scrim.action.keepOffline.name" = "Keep Offline";
+"app.scrim.action.openInDrive.name" = "Open in Google Drive";
+"app.scrim.action.exportCopy.name" = "Export Copy…";
+"app.scrim.action.resolveConflict.name" = "Resolve Conflict…";

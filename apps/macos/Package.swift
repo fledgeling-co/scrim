@@ -53,9 +53,24 @@ let package = Package(
             dependencies: ["AppCore", "SyncStore"],
             path: "Sources/FileProviderExtension"
         ),
+        // SCR-0010 — the FileProviderUI extension's principal class, an SPM target as well as an
+        // Xcode target for exactly the reason `FileProviderExtension` is: the class that decides
+        // what a Finder action sheet does, and how the request terminates, must not be the one
+        // file in this feature outside the gate. `FileProviderUI` resolves on the bare toolchain
+        // (verified 2026-08-15), so this costs nothing.
+        .target(
+            name: "FileProviderUIExtension",
+            dependencies: ["AppCore", "AppUI", "SyncStore"],
+            path: "Sources/FileProviderUIExtension"
+        ),
+        // AC2's deliverable. `NSPredicate(format:)` raises `NSInvalidArgumentException` on a
+        // malformed format string and Swift cannot catch an `NSException`, so without this the
+        // criterion either crashes the test process or passes vacuously — and a rule that fails to
+        // parse hides its action silently, which is the failure mode this whole feature is
+        // arranged around.
+        .target(name: "PredicateExceptionShim", path: "Sources/PredicateExceptionShim"),
         // Second OS process for the cross-process advisory-lock test (SCR-0002 A11b).
-        .executableTarget(name: "ScrimLockProbe", path: "Sources/ScrimLockProbe"),
-        // Multi-process fixture driven by the SPM tests (AC3) and by the entitled
+        .executableTarget(name: "ScrimLockProbe", path: "Sources/ScrimLockProbe"),        // Multi-process fixture driven by the SPM tests (AC3) and by the entitled
         // spike harness (R1/AC4). Unsandboxed here by construction — see
         // docs/spikes/SCR-0001-wal-spike.md for what that can and cannot prove.
         .executableTarget(
@@ -68,7 +83,10 @@ let package = Package(
             // SCR-0005 wired `enumerator(for:request:)` on the principal class, so the test
             // target links it: that method is the one item behaviour the extension implements,
             // and leaving it untested would put it back outside the gate.
-            dependencies: ["AppCore", "FileProviderExtension", "ScrimLockProbe", "SyncStore"],
+            dependencies: [
+                "AppCore", "FileProviderExtension", "FileProviderUIExtension",
+                "PredicateExceptionShim", "ScrimLockProbe", "SyncStore",
+            ],
             path: "Tests/AppCoreTests"
         ),
         .testTarget(
