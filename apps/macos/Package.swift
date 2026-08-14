@@ -78,6 +78,36 @@ let package = Package(
             dependencies: ["SyncStore"],
             path: "Sources/SyncStoreSpikeHelper"
         ),
+        // SCR-0015 — the recursive-offline measurement spike. **Nothing here ships** (R22): it is
+        // not a dependency of AppCore, AppUI, AppMain or FileProviderExtension, and every source
+        // opens `#if SCRIM_PIN_SPIKE`, which `project.yml` defines under Debug only.
+        //
+        // A separate target rather than AppCore is a deliberate divergence from R17, in one
+        // direction. R17 wants the logic where `swift test` reaches it; R1 forbids spike code in
+        // the shipping app, and AppCore ships. A target SPM always compiles and Release compiles to
+        // nothing keeps both. It depends on SyncStore only for `StoreConfiguration` — the spike's
+        // database is its own file with its own tables and adds no migration to the shipping
+        // schema.
+        .target(
+            name: "PinSpike",
+            dependencies: ["SyncStore"],
+            path: "Sources/PinSpike",
+            swiftSettings: [.define("SCRIM_PIN_SPIKE")]
+        ),
+        // The corpus generator (R3). Foundation only — no AppCore, no SyncStore, no PinSpike. The
+        // independence is the point of the target: a manifest written by the code under test is
+        // the self-computed floor AC6 exists to refuse, so a source scan asserts the isolation.
+        .executableTarget(name: "ScrimPinCorpus", path: "Sources/ScrimPinCorpus"),
+        // Second OS process for the transfer-log durability test. It `SIGKILL`s itself rather than
+        // exiting, so the log is re-read from a process that never closed it — the only way to tell
+        // an `fsync`-per-record log from one that flushes on close, and R12's duplicate count is
+        // computed entirely from that file.
+        .executableTarget(
+            name: "ScrimPinLogProbe",
+            dependencies: ["PinSpike"],
+            path: "Sources/ScrimPinLogProbe",
+            swiftSettings: [.define("SCRIM_PIN_SPIKE")]
+        ),
         .testTarget(
             name: "AppCoreTests",
             // SCR-0005 wired `enumerator(for:request:)` on the principal class, so the test
@@ -102,6 +132,14 @@ let package = Package(
             // is that it fails to compile. `scripts/check-host-role-negative-compile.sh` stages and
             // type-checks it.
             exclude: ["Fixtures"]
+        ),
+        // SCR-0015. Carries the same `SCRIM_PIN_SPIKE` define as the target under test, so the
+        // gate always compiles and drives the spike even though Release compiles it to nothing.
+        .testTarget(
+            name: "PinSpikeTests",
+            dependencies: ["PinSpike", "SyncStore", "ScrimPinLogProbe"],
+            path: "Tests/PinSpikeTests",
+            swiftSettings: [.define("SCRIM_PIN_SPIKE")]
         ),
     ]
 )
