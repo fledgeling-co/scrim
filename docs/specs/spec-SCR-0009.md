@@ -462,6 +462,14 @@ Two divergences from `docs/plans/plan-SCR-0009.md`, both deliberate:
   AC7 asserts it. Without a caller the resolver would be correct, the plist correct, the item
   conforming, and no badge would ever appear on an item that was not already a working-set member
   for some other feature's reason.
+- **Clause 1's `item(for:request:completionHandler:)` half is parked, not met.** That method still
+  returns `NSFeatureUnsupportedError` — SCR-0005 left it stubbed and **no spec owns implementing
+  it**; SCR-0013 clause 16 assumes it exists. The clause is satisfied in the only way available
+  here: the item *type* conforms, so whichever feature implements the method returns a decorated
+  item without touching this code. Implementing it on a guess would be deciding, on another
+  feature's behalf, what a root/trash identifier resolves to and whether a store miss reaches
+  Drive — and `ItemDecorationsTests.testTheItemTypeIsWhatConformsToTheDecoratingProtocol` is what
+  keeps the conformance true when it lands.
 - **`isUploading` / `isUploaded` are resolver inputs and not item properties.** AC6 varies them and
   requires an empty array, which is what clause 5 asks for. Returning them *on the item* needs
   upload state that does not exist yet — SCR-0007 owns it — and a property hardcoded to `false`
