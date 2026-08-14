@@ -87,17 +87,30 @@ slot, so the item must resolve to a single winner before it returns anything, an
    - `app.scrim.mac.fileprovider.keptOffline` — Category `Badge` — "Kept offline"
    - `app.scrim.mac.fileprovider.needsAttention` — Category `Badge` — "Needs attention"
 
-   A third shall be declared **if and only if** clause 12's data-source condition is met:
+   A third **ships** (Q1 is decided — see Decisions):
    - `app.scrim.mac.fileprovider.shared` — Category `Sharing` — "Shared with others"
 
-   The shipped count is therefore two or three, and whichever it is, it is decided once at planning time
-   by resolving Q1 — not left variable at build time.
-3. One UTI per shipped decoration shall be declared as an exported type conforming to
-   `com.apple.icon-decoration.badge`, in the **File Provider extension target's** `Info.plist`
+   **`Sharing` is a string, not artwork, and an earlier draft had this wrong.** Verbatim from
+   `NSFileProviderItemDecoration.h`'s category table: *"Sharing | Adjacent to the icon. The decoration
+   is a **string**, taken from the **Label** key. Only the first label is displayed."* Only `Badge`
+   and `FolderBadge` take an image via `BadgeImageType`. Apple's *published web page* describes
+   Sharing as "the badge image below the icon" — the corpus reading this spec followed — and it
+   contradicts the shipping header in the same SDK. The compiled header is the contract.
+
+   So the Sharing entry carries `Label` (the header's key) **and** `LocalizedTitle` set to the same
+   literal, because Apple's own XML example uses `LocalizedTitle` and the two first-party sources
+   disagree about which key is read. It carries no `BadgeImageType` and no badge UTI, and must not be
+   tested as though it did.
+3. One UTI per shipped decoration **whose category uses `BadgeImageType`** — that is `Badge`, and
+   `FolderBadge` if A1 ever fires, but **not** `Sharing` — shall be declared as an exported type
+   conforming to `com.apple.icon-decoration.badge`, in the **File Provider extension target's**
+   `Info.plist`
    (`UTExportedTypeDeclarations`), each carrying its icon. No decoration shall reference an image file
    path, and no badge UTI shall be declared only in the host app (see R4).
-4. Badge artwork shall follow `DESIGN.md`: kept-offline uses `--lamp`, which `DESIGN.md` designates the
-   single warm accent and reserves for materialization and pinned state; needs-attention uses `--bad`;
+4. Badge artwork shall follow `DESIGN.md` — this clause governs the two `Badge` decorations only,
+   since `Sharing` renders as a string and has no artwork. Kept-offline uses `--lamp`, which
+   `DESIGN.md` designates the single warm accent and reserves for materialization and pinned state;
+   needs-attention uses `--bad`;
    shared uses `--cool` (informational, never success). Colour alone shall not carry the distinction —
    each badge shall differ from the others in silhouette as well as hue, so it survives greyscale,
    increased-contrast and the 16pt size where hue is barely readable. AC9 is the gate.
@@ -198,9 +211,12 @@ rule, and each is a gate a human runs and records, not a claim anyone may mark d
   (`Badge` + `Sharing`). Skipped, not failed, when clause 12's fallback has cut the Sharing decoration;
   the test reads the shipped declaration to decide which.
 - **AC5** — A test over the **built File Provider extension target's** `Info.plist` asserts:
-  `NSFileProviderDecorations` exists under `NSExtension`; its entry count equals the count clause 2
-  resolved to (2 or 3) and its `Category` multiset is `{Badge, Badge}` or `{Badge, Badge, Sharing}`
-  accordingly; every entry carries all four keys with non-empty values; and every `BadgeImageType` UTI
+  `NSFileProviderDecorations` exists under `NSExtension`; there are exactly **three** entries with
+  `Category` multiset `{Badge, Badge, Sharing}` (Q1 is decided); the two `Badge` entries carry
+  `Identifier`, `BadgeImageType`, `Category` and `LocalizedTitle` with non-empty values; the `Sharing`
+  entry carries `Identifier`, `Category`, `Label` and `LocalizedTitle` and **no** `BadgeImageType` —
+  asserting a badge UTI on it would be asserting a requirement the header does not have; and every
+  `BadgeImageType` UTI
   appears in that same extension target's `UTExportedTypeDeclarations` with
   `com.apple.icon-decoration.badge` in its `UTTypeConformsTo`. Asserting the extension target
   specifically is the point — a UTI declared only in the host app is R4's silent failure and would pass a
@@ -222,10 +238,14 @@ rule, and each is a gate a human runs and records, not a claim anyone may mark d
   relaunch. Verified against a fixture tree with at least one independently-pinned descendant, which must
   keep its badge.
 - **AC9** — Manual visual gate, recorded as a contact sheet in the plan's test log. Render every shipped
-  badge over a representative file icon and a folder icon at 16, 32 and 512pt, in light and dark
+  **`Badge` decoration** — the two of them; `Sharing` renders as a string and has nothing to render
+  here — over a representative file icon and a folder icon at 16, 32 and 512pt, in light and dark
   appearance, and once in greyscale. Pass rule, stated so a reviewer cannot pass it on impression:
   (a) at 16pt each badge is identifiable from silhouette alone in the greyscale sheet, which is what
-  clause 4's shape requirement exists to make possible; (b) no badge is confusable with the system's
+  clause 4's shape requirement exists to make possible — note that
+  `design/mocks/html/finder-item-states.html` currently draws Shared and Needs-attention as the same
+  filled circle differing only by `--cool` / `--bad`, which **cannot pass this rule**; the mock needs
+  correcting, and Shared is no longer a badge at all; (b) no badge is confusable with the system's
   cloud or pie glyph at any of the three sizes; (c) each badge meets the `DESIGN.md` contrast floor
   against both light and dark Finder backgrounds. Any cell that fails is a blocker, not a note.
 
