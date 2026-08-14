@@ -1,6 +1,6 @@
 <!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Scrim — Removing an account — the keep-files question</title><link rel="stylesheet" href="_scrim.css">
-<div class="sheet"><header><h1>Removing an account — the keep-files question</h1><p class="why">macOS lets us remove a location while keeping what is already downloaded, and it always keeps anything not yet uploaded. That is a real choice with real consequences, so it is a dialog and not a checkbox buried in settings.</p></header><div class="specimens">
+<div class="sheet"><header><h1>Removing an account — the keep-files question</h1><p class="why">macOS lets us remove a location while keeping what is already downloaded, and it always keeps anything not yet uploaded. That is a real choice with real consequences, so it is a dialog and not a checkbox buried in settings. <b>Revised for SCR-0004 clause 14:</b> the second option calls <code>removeDomain(.preserveDirtyUserData)</code>, which keeps items with unsynced local changes — so it frees less than the total and the old hint (&ldquo;Frees 2.7&nbsp;GB. Everything remains in Google Drive.&rdquo;) was inaccurate whenever dirty items existed. The size line and the unsynced count are shown greyed here because neither is computable until SCR-0016 and SCR-0007 land; the shipped dialog omits both and states the guarantee without a number.</p></header><div class="specimens">
 <figure class="specimen"><figcaption>removal dialog</figcaption>
 <div class="window" style="width:420px">
  <div class="pane" style="padding:22px 24px">
@@ -8,11 +8,11 @@
   <p style="margin:0 0 16px;color:var(--ink-2)">This removes the location from your Finder sidebar and stops syncing.</p>
   <div style="border:1px solid var(--line);border-radius:var(--r-md);padding:12px">
    <label style="display:block;margin-bottom:8px"><input type="radio" name="rm" checked> <b>Keep downloaded files on this Mac</b><br>
-   <span class="hint" style="margin-left:20px;display:block">2.7 GB stays in a normal folder you can open. It stops updating.</span></label>
+   <span class="hint" style="margin-left:20px;display:block">Downloaded copies stay in a normal folder you can open. They stop updating. <span style="opacity:.45">(2.7 GB — SCR-0016)</span></span></label>
    <label style="display:block"><input type="radio" name="rm"> <b>Remove downloaded files too</b><br>
-   <span class="hint" style="margin-left:20px;display:block">Frees 2.7 GB. Everything remains in Google Drive.</span></label>
+   <span class="hint" style="margin-left:20px;display:block">Frees the space used by downloaded copies. Files with changes that haven&rsquo;t reached Drive are kept in a folder on this Mac. <span style="opacity:.45">(2.7 GB — SCR-0016)</span></span></label>
   </div>
-  <div class="notice" style="margin-top:14px"><div><p>3 files have changes that haven&rsquo;t reached Drive yet. <b>They are always kept</b>, whichever option you choose.</p></div></div>
+  <div class="notice" style="margin-top:14px"><div><p>Anything not yet uploaded is <b>kept, whichever option you choose</b>. <span style="opacity:.45">(the &ldquo;3 files&rdquo; count needs the pending set — SCR-0007)</span></p></div></div>
   <p style="margin:18px 0 0;text-align:right"><button class="btn">Cancel</button> <button class="btn btn-primary">Remove</button></p>
  </div></div></figure>
 </div></div>
