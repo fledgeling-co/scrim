@@ -1,0 +1,111 @@
+# Scrim — mock inventory
+
+Every surface, flow, variant, state, menu and action the product has. Derived from
+`docs/deep-research/SYNTHESIS.md`, not invented: each row names the research fact that makes
+it exist. A mock without a reason to exist is decoration.
+
+**Naming:** `<area>-<surface>[-<state>].html`, one file per row.
+**Status:** `todo` → `built` → `reviewed` (design-review passed at 1440 and 390).
+
+## The design thesis
+
+A scrim is a theatre gauze: lit from the front it reads as a solid wall, lit from behind it
+turns transparent. That is a dataless file — fully present in Finder, empty until you look
+through it. The visual system is built on that one idea: **presence without weight**, and the
+moment of materialization is the only place the UI is allowed to be dramatic.
+
+The product's own asymmetry drives the interaction model: **eviction recurses, download does
+not.** Freeing space on a folder is one call; filling it is a scheduled, resumable, interruptible
+job. So "Free Up Space" is instant and "Make Available Offline" is a *tracked commitment* with
+progress, a pre-flight size warning, and durable resume. They must not look like siblings.
+
+## Mobbin reference ledger
+
+Two aimed searches, images opened. Structure and density transfer; identity does not.
+
+| Source | Took | Left |
+|---|---|---|
+| GoPro Quik "Saving Media 2/4" | Per-row transfer list with *distinct* per-row states (Complete / time-remaining / Waiting) and per-row cancel. Directly fixes the pending-set gap: the framework never reports queued-but-not-started work, so our own queue must render "Waiting" | The dark full-screen modal — a menu bar popover cannot take over the screen |
+| Crouton "Sync Status" | A checklist that makes an invisible pipeline legible as discrete preconditions with per-row status glyphs. Maps onto our four real failure modes: auth, Drive quota, rate limit, local disk | The card-stack chrome and the reassurance copy |
+| VSCO inline sync bar | Compact single-line "syncing n/m" with inline cancel — the collapsed state of the transfers panel | Photo-grid context |
+| WeChat storage | Stacked segmented bar with legend for used/other/free — the quota panel shape | The calculating-99% pattern; we always know our numbers |
+| Linear / Windsurf / Shade download pages | Icon-led hero, one button, explicit arch/OS compatibility line; Shade's footer download block | Their palettes and typography entirely |
+| Aqua pricing | Free tier carrying the actual download CTA rather than a signup | Four-tier SaaS ladder — wrong shape for a single desktop app |
+
+## 1 · Menu bar (host app)
+
+The sync engine lives in the File Provider extension, not here. This app is a control plane and
+an observer — it may be quit without stopping sync, and the mocks must never imply otherwise.
+
+| # | File | Surface | Why it exists | Status |
+|---|---|---|---|---|
+| 1 | `menubar-icon-states.html` | Status item, 6 variants: idle · syncing · paused · error · signed-out · offline | The only always-visible surface | built |
+| 2 | `menubar-popover-idle.html` | Popover, everything synced | Default state | built |
+| 3 | `menubar-popover-syncing.html` | Active transfers, throughput, per-row state incl. `Waiting` | Pending set excludes new local files, so our queue is the only source of truth | built |
+| 4 | `menubar-popover-paused.html` | Paused via `disconnect(reason:)` | Pause is a framework call that shows a reason in Finder, not a local flag | built |
+| 5 | `menubar-transfers-expanded.html` | Full transfer list, cancel/retry per row | GoPro pattern | built |
+| 6 | `menubar-pinned-roots.html` | Offline roots with per-root completion | Pin set must stay queryable — Apple's own pinning cannot report its own space | built |
+| 7 | `menubar-storage.html` | Drive quota + local materialized bytes | Two different numbers; `about.get` vs `enumeratorForMaterializedItems` | built |
+| 8 | `menubar-errors.html` | Attention list, grouped by kind | Auth / quota / rate-limit / disk are the four real classes | built |
+| 9 | `menubar-conflicts.html` | Conflict list + keep-both resolution | Conflict copies are created, never silent overwrites | built |
+| 10 | `menubar-accounts.html` | Multi-account switcher | One `NSFileProviderDomain` per Google account | built |
+| 11 | `menubar-signed-out.html` | Re-auth required | Refresh tokens die; `fileproviderd` can wake the extension before the user ever opens the app | built |
+| 12 | `menubar-diagnostics.html` | Sync-status checklist (Crouton pattern) | Makes the invisible pipeline legible | built |
+
+## 2 · Settings window
+
+| # | File | Surface | Why it exists | Status |
+|---|---|---|---|---|
+| 13 | `settings-general.html` | Launch at login, status-item style | Baseline | built |
+| 14 | `settings-accounts.html` | Add / sign out / remove domain | Domain removal mode decides whether local files survive | built |
+| 15 | `settings-accounts-remove.html` | Removal dialog with the keep-files choice | `preserveDirtyUserData` exists and users must be asked | built |
+| 16 | `settings-sync.html` | Poll interval, bandwidth ceiling | Polling is the client-only baseline; interval is a real user-facing trade | built |
+| 17 | `settings-offline.html` | Pin policy, local storage cap | Content policy is per-item and inherited | built |
+| 18 | `settings-workspace-docs.html` | Shortcut vs export default, export format | Export is capped at 10 MB and is a conversion, not the original | built |
+| 19 | `settings-advanced.html` | Diagnostics, reset integration, log export | `requestDiagnosticCollection` exists; ghost domains are a known failure | built |
+| 20 | `settings-about.html` | Version, licences | Baseline | built |
+
+## 3 · Onboarding and auth
+
+| # | File | Surface | Why it exists | Status |
+|---|---|---|---|---|
+| 21 | `onboarding-welcome.html` | First run | — | built |
+| 22 | `onboarding-connect.html` | Hand-off to the system browser | Embedded webviews are refused by Google with `disallowed_useragent` | built |
+| 23 | `onboarding-scopes.html` | What we ask for and why | Restricted scopes need verification + an annual security assessment | built |
+| 24 | `onboarding-first-sync.html` | Initial enumeration progress | First sync is the longest wait the user will ever see | built |
+| 25 | `auth-repair.html` | Re-authenticate a broken domain | Item-level auth errors stop retrying until re-triggered | built |
+
+## 4 · Finder integration (mocked as Finder renderings)
+
+These are what the product actually *is*. They are mocked to specify our contribution — badges,
+menu items, alerts — not to redraw Finder.
+
+| # | File | Surface | Why it exists | Status |
+|---|---|---|---|---|
+| 26 | `finder-sidebar-location.html` | Domain in the sidebar | A domain *is* the sidebar entry | built |
+| 27 | `finder-item-states.html` | Cloud-only · downloading (pie) · materialized · pinned · error · shared | One badge per category, and the system already draws two of these | built |
+| 28 | `finder-context-menu.html` | Keep Downloaded · Free Up Space · Copy Drive Link · Open in Google Drive · Export Copy… · Retry · Resolve Conflict | Custom actions need a predicate or they never appear | built |
+| 29 | `finder-preflight-alert.html` | "This will download 40 GB" | Pre-flight alerts are a real Info.plist feature | built |
+| 30 | `finder-workspace-doc.html` | A Google Doc as a shortcut item | Docs are not blobs and must not look editable offline | built |
+| 31 | `finder-conflict-copy.html` | `name (conflicted copy …).ext` beside the original | Never silently overwrite | built |
+
+## 5 · States that are not screens
+
+| # | File | State | Why it exists | Status |
+|---|---|---|---|---|
+| 32 | `state-empty-drive.html` | A Drive with nothing in it | — | built |
+| 33 | `state-offline.html` | No network | Sync must degrade legibly, not alarmingly | built |
+| 34 | `state-drive-full.html` | Google quota exceeded | `insufficientQuota` is a distinct framework error | built |
+| 35 | `state-rate-limited.html` | Backing off | 403/429 with exponential backoff is normal operation, not a failure | built |
+| 36 | `state-disk-full.html` | Local disk pressure, eviction offered | The system evicts automatically; we explain what happened | built |
+| 37 | `state-partial-eviction.html` | Free Up Space partially failed | Eviction stops at the first non-evictable child — the UI must report partial success, never a boolean | built |
+
+## 6 · Marketing
+
+| # | File | Surface | Status |
+|---|---|---|---|
+| 38 | `marketing-hero.html` | Icon-led hero, one download CTA, arch compatibility line | built |
+| 39 | `marketing-how-it-works.html` | The scrim idea made visual | built |
+| 40 | `marketing-pricing.html` | Single desktop app, not a SaaS ladder | built |
+
+**Total: 40 surfaces.** The `mocks` gate floor is 20; that is a floor, not the target.

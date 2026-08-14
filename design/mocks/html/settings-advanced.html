@@ -1,0 +1,20 @@
+<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Scrim — Settings — Advanced</title><link rel="stylesheet" href="_scrim.css">
+<div class="sheet"><header><h1>Settings — Advanced</h1><p class="why">The two things support actually needs: a diagnostics bundle the system can produce for us, and a way to rebuild a location when macOS leaves a stale one behind &mdash; a documented, recurring failure for File Provider apps.</p></header><div class="specimens">
+<figure class="specimen"><figcaption>advanced</figcaption><div class="window"><div class="titlebar"><div class="lights"><i style="background:#ED6A5E"></i><i style="background:#F4BF4F"></i><i style="background:#61C554"></i></div><span class="t">Scrim Settings</span><span style="width:40px"></span></div>
+<div class="toolbar">
+ <div class="tab" >General</div>
+ <div class="tab" >Accounts</div>
+ <div class="tab" >Sync</div>
+ <div class="tab" >Offline</div>
+ <div class="tab" >Google&nbsp;Docs</div>
+ <div class="tab" aria-selected="true">Advanced</div>
+</div><div class="pane">
+<div class="field"><div class="lbl">Diagnostics</div><div class="ctl"><button class="btn">Collect a report&hellip;</button>
+<p class="hint">Asks macOS for its own sync logs alongside ours. Nothing is sent anywhere &mdash; you get a file to attach.</p></div></div>
+<div class="field"><div class="lbl">If Finder looks wrong</div><div class="ctl"><button class="btn">Rebuild this location&hellip;</button>
+<p class="hint">Removes and re-adds the Finder location, keeping downloaded files. Fixes stale entries left behind by a macOS upgrade or an old install.</p></div></div>
+<div class="field"><div class="lbl">Logging</div><div class="ctl"><label><input type="checkbox"> Verbose sync logging</label>
+<p class="hint">Slows sync noticeably. Turn it on only while reproducing a problem.</p></div></div>
+<div class="field"><div class="lbl">Version</div><div class="ctl"><span style="font-family:var(--mono);font-size:11.5px">1.0.0 (build 118) &middot; macOS 26.6</span></div></div>
+</div></div></figure></div></div>

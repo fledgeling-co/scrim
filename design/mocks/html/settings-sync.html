@@ -1,0 +1,20 @@
+<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Scrim — Settings — Sync</title><link rel="stylesheet" href="_scrim.css">
+<div class="sheet"><header><h1>Settings — Sync</h1><p class="why">Polling interval is a genuine trade the user owns: Google&rsquo;s push notifications need a public HTTPS endpoint, which a Mac does not have, so we poll. The copy says so rather than pretending the number is magic.</p></header><div class="specimens">
+<figure class="specimen"><figcaption>sync</figcaption><div class="window"><div class="titlebar"><div class="lights"><i style="background:#ED6A5E"></i><i style="background:#F4BF4F"></i><i style="background:#61C554"></i></div><span class="t">Scrim Settings</span><span style="width:40px"></span></div>
+<div class="toolbar">
+ <div class="tab" >General</div>
+ <div class="tab" >Accounts</div>
+ <div class="tab" aria-selected="true">Sync</div>
+ <div class="tab" >Offline</div>
+ <div class="tab" >Google&nbsp;Docs</div>
+ <div class="tab" >Advanced</div>
+</div><div class="pane">
+<div class="field"><div class="lbl">Check Drive for changes</div><div class="ctl">
+<select><option>Every 15 seconds</option><option selected>Every 30 seconds</option><option>Every 2 minutes</option><option>Every 10 minutes</option></select>
+<p class="hint">Google can only push notifications to a public web address, which your Mac does not have, so Scrim asks Drive instead. Checking more often uses more of your account&rsquo;s daily API budget; checking less often means changes made elsewhere take longer to appear.</p></div></div>
+<div class="field"><div class="lbl">Download speed</div><div class="ctl"><label><input type="radio" name="dl" checked> No limit</label> &nbsp; <label><input type="radio" name="dl"> Limit to <input type="text" value="5" size="3"> MB/s</label></div></div>
+<div class="field"><div class="lbl">Upload speed</div><div class="ctl"><label><input type="radio" name="ul" checked> No limit</label> &nbsp; <label><input type="radio" name="ul"> Limit to <input type="text" value="2" size="3"> MB/s</label>
+<p class="hint">macOS already slows transfers on battery or when the Mac is hot.</p></div></div>
+<div class="field"><div class="lbl">On battery</div><div class="ctl"><label><input type="checkbox"> Pause uploads</label></div></div>
+</div></div></figure></div></div>

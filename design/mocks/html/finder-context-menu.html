@@ -1,0 +1,37 @@
+<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Scrim — Finder — context menu</title><link rel="stylesheet" href="_scrim.css">
+<div class="sheet"><header><h1>Finder — context menu</h1><p class="why">Every item here is a File Provider custom action. Two rules from the framework shape the list: an action <b>with no predicate never appears at all</b>, and actions that need their own UI have to live in a separate extension. So the menu is split by that boundary, not by taste.</p></header><div class="specimens">
+<figure class="specimen"><figcaption>a cloud-only folder</figcaption>
+<div class="ctx">
+ <div class="it">Open</div><div class="sep"></div>
+ <div class="it">Keep Offline<span class="kbd">&#8963;&#8984;K</span></div>
+ <div class="it" aria-disabled="true">Free Up Space</div>
+ <div class="sep"></div>
+ <div class="it">Copy Drive Link</div>
+ <div class="it">Open in Google Drive</div>
+ <div class="sep"></div>
+ <div class="it">Share&hellip;</div>
+</div></figure>
+<figure class="specimen"><figcaption>a pinned folder, partly downloaded</figcaption>
+<div class="ctx">
+ <div class="it">Open</div><div class="sep"></div>
+ <div class="it" aria-disabled="true">Keep Offline</div>
+ <div class="it">Free Up Space<span class="kbd">&#8963;&#8984;F</span></div>
+ <div class="sep"></div>
+ <div class="it">Copy Drive Link</div>
+ <div class="it">Open in Google Drive</div>
+ <div class="sep"></div>
+ <div class="it">Retry 2 failed items</div>
+ <div class="it">Share&hellip;</div>
+</div></figure>
+<figure class="specimen"><figcaption>a Google Doc</figcaption>
+<div class="ctx">
+ <div class="it">Open in Google Drive</div><div class="sep"></div>
+ <div class="it" aria-disabled="true">Keep Offline</div>
+ <div class="it">Export Copy&hellip;</div>
+ <div class="sep"></div>
+ <div class="it">Copy Drive Link</div>
+ <div class="it">Share&hellip;</div>
+</div></figure>
+<figure class="specimen" style="flex:1 1 100%"><div class="notice"><div><p class="h">Why &ldquo;Keep Offline&rdquo; is greyed out on a Doc</p><p>A Google Doc has no file to download. Offering the action and then failing would be worse than disabling it, and disabling it is what tells the user something real about Drive.</p></div></div></figure>
+</div></div>

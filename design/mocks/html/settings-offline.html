@@ -1,0 +1,24 @@
+<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Scrim — Settings — Offline</title><link rel="stylesheet" href="_scrim.css">
+<div class="sheet"><header><h1>Settings — Offline</h1><p class="why">A local storage cap is honest only if it says what happens at the ceiling. Pinned folders are never evicted, so the cap applies to cached files &mdash; and if pinned content alone exceeds it, we say that instead of silently failing.</p></header><div class="specimens">
+<figure class="specimen"><figcaption>offline</figcaption><div class="window"><div class="titlebar"><div class="lights"><i style="background:#ED6A5E"></i><i style="background:#F4BF4F"></i><i style="background:#61C554"></i></div><span class="t">Scrim Settings</span><span style="width:40px"></span></div>
+<div class="toolbar">
+ <div class="tab" >General</div>
+ <div class="tab" >Accounts</div>
+ <div class="tab" >Sync</div>
+ <div class="tab" aria-selected="true">Offline</div>
+ <div class="tab" >Google&nbsp;Docs</div>
+ <div class="tab" >Advanced</div>
+</div><div class="pane">
+<div class="field"><div class="lbl">Kept offline</div><div class="ctl">
+<div class="row"><span class="name">Clients / Northwind</span><span class="meta">1.9 GB</span><button class="x">&times;</button></div>
+<div class="row"><span class="name">Brand assets</span><span class="meta">1.1 GB</span><button class="x">&times;</button></div>
+<p style="margin-top:8px"><button class="btn">Add folder&hellip;</button></p>
+<p class="hint">These never get removed automatically, even when the disk is nearly full.</p></div></div>
+<div class="field"><div class="lbl">Cache limit</div><div class="ctl"><label><input type="radio" name="c" checked> Let macOS manage it</label><br>
+<label><input type="radio" name="c"> Keep under <input type="text" value="10" size="3"> GB</label>
+<p class="hint">Applies to files opened once and kept around, not to the folders above. macOS removes the least recently used first.</p></div></div>
+<div class="field"><div class="lbl">When a pinned file changes in Drive</div><div class="ctl">
+<label><input type="radio" name="u" checked> Download the new version straight away</label><br>
+<label><input type="radio" name="u"> Wait until I open it</label></div></div>
+</div></div></figure></div></div>

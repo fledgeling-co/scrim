@@ -16,4 +16,21 @@ IDs: briefs are named `SCR-<slug>.md`; formal ledger IDs are allocated at triage
 
 | Brief | Surface | Pipeline | Priority |
 |---|---|---|---|
-| *(add a row per brief)* | | | |
+| [`SCR-drive-oauth-keychain`](SCR-drive-oauth-keychain.md) | macos | native / device-gated | P0 |
+| [`SCR-enumeration-and-sync-anchor`](SCR-enumeration-and-sync-anchor.md) | macos | native / logic-only | P0 |
+| [`SCR-fetch-contents-materialization`](SCR-fetch-contents-materialization.md) | macos | native / device-gated | P0 |
+| [`SCR-fileprovider-domain-lifecycle`](SCR-fileprovider-domain-lifecycle.md) | macos | native / device-gated | P0 |
+| [`SCR-local-change-upload`](SCR-local-change-upload.md) | macos | native / device-gated | P0 |
+| [`SCR-pin-offline-spike`](SCR-pin-offline-spike.md) | macos | native / device-gated | P0 |
+| [`SCR-sync-state-store`](SCR-sync-state-store.md) | macos | native / logic-only | P0 |
+| [`SCR-conflict-handling`](SCR-conflict-handling.md) | macos | native / logic-only | P1 |
+| [`SCR-error-surfaces`](SCR-error-surfaces.md) | macos | native / device-gated | P1 |
+| [`SCR-eviction-free-up-space`](SCR-eviction-free-up-space.md) | macos | native / device-gated | P1 |
+| [`SCR-finder-badges-decorations`](SCR-finder-badges-decorations.md) | macos | native / device-gated | P1 |
+| [`SCR-finder-custom-actions`](SCR-finder-custom-actions.md) | macos | native / device-gated | P1 |
+| [`SCR-menubar-status-app`](SCR-menubar-status-app.md) | macos | native / device-gated | P1 |
+| [`SCR-workspace-docs`](SCR-workspace-docs.md) | macos | native / logic-only | P1 |
+| [`SCR-diagnostics-and-rebuild`](SCR-diagnostics-and-rebuild.md) | macos | native / device-gated | P2 |
+| [`SCR-marketing-site`](SCR-marketing-site.md) | web | web-pipeline | P2 |
+| [`SCR-spotlight-search`](SCR-spotlight-search.md) | macos | native / device-gated | P2 |
+| [`SCR-thumbnails`](SCR-thumbnails.md) | macos | native / logic-only | P2 |

@@ -1,0 +1,17 @@
+<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Scrim — Kept offline — pinned roots</title><link rel="stylesheet" href="_scrim.css">
+<div class="sheet"><header><h1>Kept offline — pinned roots</h1><p class="why">Apple&rsquo;s own pinning cannot tell you what is pinned or what it costs; the state lives in an undocumented extended attribute and there is no way to total it. So we keep the pin set in our own database and it is <b>queryable by construction</b> &mdash; every row here is a real number, not an estimate.</p></header><div class="specimens">
+<figure class="specimen"><figcaption>popover section</figcaption>
+<div class="popover">
+ <div class="pop-head"><div><div class="t">Kept offline</div><div class="sub">3 folders &middot; 3.1 GB on this Mac</div></div><span class="spacer"></span><button class="btn">Add&hellip;</button></div>
+ <div class="section">
+  <div class="row"><span class="name">Clients / Northwind</span><span class="st st-done">Complete</span><span class="meta">1.9 GB</span></div>
+  <div class="row"><span class="name">Brand assets</span><span class="st st-active">412 / 980</span><span class="meta">1.1 GB</span></div>
+  <div class="bar" style="margin:2px 0 6px"><i style="width:42%"></i></div>
+  <div class="row"><span class="name">Field recordings</span><span class="st st-waiting">Queued</span><span class="meta">&mdash;</span></div>
+ </div>
+ <div class="section"><div class="notice"><div><p class="h">These survive a restart</p><p>Pinning is recorded before anything downloads, so an interrupted folder resumes where it stopped rather than starting again.</p></div></div></div>
+</div></figure>
+<figure class="specimen"><figcaption>the asymmetry, stated</figcaption>
+<div class="notice lamp" style="width:320px"><div><p class="h">Filling is not the opposite of emptying</p><p>macOS can empty a whole folder tree in one call &mdash; eviction recurses. There is no matching call to fill one. So <b>Free Up Space</b> is instant and <b>Keep Offline</b> is a tracked job with progress and resume. They are not siblings and the interface must not present them as a pair.</p></div></div></figure>
+</div></div>

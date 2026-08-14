@@ -1,0 +1,16 @@
+<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Scrim — Menu bar popover — paused</title><link rel="stylesheet" href="_scrim.css">
+<div class="sheet"><header><h1>Menu bar popover — paused</h1><p class="why">Pause is <code>disconnect(reason:)</code>, not a flag we keep. The reason string we pass is shown by Finder itself, so the wording is a user-facing decision, not a log line. Resuming is <code>reconnect()</code>.</p></header><div class="specimens">
+<figure class="specimen"><figcaption>paused by the user</figcaption>
+<div class="popover">
+ <div class="pop-head"><svg class="mark" viewBox="0 0 18 18"><rect x="2" y="2" width="14" height="14" rx="3.5" fill="none" stroke="currentColor" stroke-width="1.3"/><rect x="4" y="8" width="10" height="2" rx="1" fill="currentColor"/></svg>
+  <div><div class="t">Sync paused</div><div class="sub">5 items waiting &middot; nothing will transfer</div></div>
+  <span class="spacer"></span><button class="btn btn-primary">Resume</button></div>
+ <div class="section"><div class="notice"><div><p class="h">Finder shows this reason</p><p style="color:var(--ink-2)">&ldquo;Paused by you in Scrim&rdquo;</p></div></div></div>
+ <div class="section"><p class="section-title">Waiting</p>
+  <div class="row"><span class="name">notes.md</span><span class="st st-waiting">Waiting</span></div>
+  <div class="row"><span class="name">Screenshot 2026-08-14.png</span><span class="st st-waiting">Waiting</span></div>
+  <div class="row"><span class="name">field-recording-04.wav</span><span class="st st-waiting">Waiting &middot; 22% done</span></div></div>
+ <div class="section"><div class="row"><span class="name" style="color:var(--muted)">Files already on this Mac stay available.</span></div></div>
+</div></figure>
+</div></div>
