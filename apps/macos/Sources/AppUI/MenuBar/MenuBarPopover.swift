@@ -16,6 +16,7 @@ public struct MenuBarPopover: View {
     private let onShowAllTransfers: () -> Void
     private let onOpenInFinder: () -> Void
     private let onSignIn: () -> Void
+    private let onConflictAction: (ConflictRow, ConflictAction) -> Void
 
     public init(
         state: MenuBarViewState,
@@ -26,7 +27,8 @@ public struct MenuBarPopover: View {
         onCancel: @escaping (TransferRow) -> Void = { _ in },
         onShowAllTransfers: @escaping () -> Void = {},
         onOpenInFinder: @escaping () -> Void = {},
-        onSignIn: @escaping () -> Void = {}
+        onSignIn: @escaping () -> Void = {},
+        onConflictAction: @escaping (ConflictRow, ConflictAction) -> Void = { _, _ in }
     ) {
         self.state = state
         self.now = now
@@ -37,6 +39,7 @@ public struct MenuBarPopover: View {
         self.onShowAllTransfers = onShowAllTransfers
         self.onOpenInFinder = onOpenInFinder
         self.onSignIn = onSignIn
+        self.onConflictAction = onConflictAction
     }
 
     public var body: some View {
@@ -58,6 +61,10 @@ public struct MenuBarPopover: View {
             if !state.attention.isEmpty {
                 AttentionSection(groups: state.attention)
             }
+            // SCR-0017 clause 16 — above the transfer body for the same reason the attention
+            // groups are: an open conflict is something the user has to decide, and a decision
+            // ranks above a progress readout.
+            ConflictsSection(rows: state.conflicts, onAction: onConflictAction)
             switch state.status {
             case .signedOut:
                 SignedOutSection(

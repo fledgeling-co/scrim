@@ -361,14 +361,19 @@ enum MigrationFixtures {
             fileId: "fixture-item",
             domainId: TestData.domain
         ).insert(db)
-        var conflict = Conflict(
-            domainId: TestData.domain,
-            localFileId: "fixture-item",
-            localDisplayName: "a.bin",
-            remoteFileId: "fixture-doc",
-            remoteDisplayName: "a (remote).bin"
+        // Raw SQL for the same reason as `transfers` above: a `Conflict` value carries whatever
+        // columns the model has today, and SCR-0017's v6 added eleven of them to a table this
+        // fixture is deliberately holding at v1.
+        try db.execute(
+            sql: """
+                INSERT INTO conflicts
+                    (domain_id, local_file_id, local_display_name, remote_file_id,
+                     remote_display_name, discovered_at, resolution)
+                VALUES (?, ?, ?, ?, ?, ?, ?)
+                """,
+            arguments: [TestData.domain, "fixture-item", "a.bin", "fixture-doc",
+                        "a (remote).bin", Date(), "unresolved"]
         )
-        try conflict.insert(db)
         var error = ErrorRecord(
             domainId: TestData.domain,
             errorClass: .rateLimited,
