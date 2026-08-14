@@ -246,7 +246,7 @@ The rule all three cases teach: **when a capture looks wrong, measure the comput
 changing the CSS.** Changing correct code to satisfy a broken renderer is the more expensive error, because
 the result is then wrong in every real browser.
 
-## Judged looking pass — 2026-08-15 (26 of 40)
+## Judged looking pass — 2026-08-15 (30 of 40)
 
 The gates check what is computable. This records what was checked by *looking*, and at what
 denominator, because a review that does not state its sample reads exactly like one that covered
@@ -258,7 +258,8 @@ everything.
 `finder-context-menu`, `marketing-hero`, `marketing-pricing`, `settings-accounts`,
 `settings-workspace-docs`, `state-rate-limited`, `state-offline`, `finder-sidebar-location`, `settings-advanced`,
 `settings-sync`,
-`settings-workspace-docs`, `settings-accounts-remove`, `finder-preflight-alert` — read from the markup where obscura cannot draw the surface, because obscura draws none of their controls and a capture of them shows labels beside empty space. Sampling basis: the primary task path, then the surfaces most likely to
+`settings-workspace-docs`, `settings-accounts-remove`, `finder-preflight-alert`, `state-empty-drive`, `onboarding-first-sync`,
+`menubar-pinned-roots`, `finder-workspace-doc` — read from the markup where obscura cannot draw the surface, because obscura draws none of their controls and a capture of them shows labels beside empty space. Sampling basis: the primary task path, then the surfaces most likely to
 carry a public claim, avoiding the four a live runner owned.
 
 **The SDK claims were then checked across the whole set, and the pre-flight one was the only
@@ -302,6 +303,9 @@ only looks like 1.6:1 because obscura paints its ring as a fill.
   `defaultPollIntervalSeconds` is `30`.
 - `settings-workspace-docs` offers four export formats; `ExportFormatChoice.label` returns the same
   four strings, character for character and in the same order.
+- `finder-workspace-doc`'s export dialog offers Word (.docx), PDF, OpenDocument (.odt) and
+  Markdown (.md); `ExportFormatCatalog`'s `ExportTarget` labels carry those four exactly, among the
+  seventeen it declares across all source types. That file's own comment cites this mock by name.
 
 **The pattern that emerges is worth more than either check.** The *product* surfaces and the code
 were kept in step deliberately — the Swift cites these mocks by path, and the values agree. The
@@ -326,6 +330,6 @@ calls it a badge image.
 cancel a queued upload while offline — but the two surfaces answer it differently, and only a
 product decision settles which is right.
 
-**Not looked at:** the other 14, including most of `settings-*` and every `finder-*` surface bar
+**Not looked at:** the other 10, including most of `settings-*` and every `finder-*` surface bar
 two.
 
