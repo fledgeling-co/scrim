@@ -25,6 +25,7 @@
   --lamp:     #AD5615;
   --lamp-2:   #E08A3C;
   --lamp-bg:  rgba(173, 86, 21, 0.08);
+  --on-lamp:  #FFFFFF;   /* foreground ON the lamp — flips in dark */
 
   --cool:     #2F6FA8;   /* informational, never success */
   --cool-bg:  rgba(47, 111, 168, 0.10);
@@ -43,24 +44,26 @@
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
     --paper:  #131417;  --panel: #1B1D21;  --sunk: #0E0F12;
-    --ink:    #ECEAE6;  --ink-2: #B6BCC4;  --muted: #838B95;
+    --ink:    #ECEAE6;  --ink-2: #B6BCC4;  --muted: #939BA5;
     --line:   rgba(236, 234, 230, 0.12);
     --line-2: rgba(236, 234, 230, 0.07);
     --lamp:   #E08A3C;  --lamp-2: #F0A55E; --lamp-bg: rgba(224, 138, 60, 0.14);
+    --on-lamp: #17191C;
     --cool:   #6BA6DC;  --cool-bg: rgba(107, 166, 220, 0.14);
     --good:   #57B07E;  --warn: #D2A03F;   --bad: #E0695E;
-    --bad-bg: rgba(224, 105, 94, 0.14);
+    --bad-bg: rgba(224, 105, 94, 0.08);
   }
 }
 :root[data-theme="dark"] {
   --paper:  #131417;  --panel: #1B1D21;  --sunk: #0E0F12;
-  --ink:    #ECEAE6;  --ink-2: #B6BCC4;  --muted: #838B95;
+  --ink:    #ECEAE6;  --ink-2: #B6BCC4;  --muted: #939BA5;
   --line:   rgba(236, 234, 230, 0.12);
   --line-2: rgba(236, 234, 230, 0.07);
   --lamp:   #E08A3C;  --lamp-2: #F0A55E; --lamp-bg: rgba(224, 138, 60, 0.14);
+    --on-lamp: #17191C;
   --cool:   #6BA6DC;  --cool-bg: rgba(107, 166, 220, 0.14);
   --good:   #57B07E;  --warn: #D2A03F;   --bad: #E0695E;
-  --bad-bg: rgba(224, 105, 94, 0.14);
+  --bad-bg: rgba(224, 105, 94, 0.08);
 }
 
 body {
@@ -168,7 +171,7 @@ figure.specimen { margin: 0; }
   cursor: pointer;
 }
 .btn:hover { background: var(--sunk); }
-.btn-primary { background: var(--lamp); border-color: var(--lamp); color: #fff; }
+.btn-primary { background: var(--lamp); border-color: var(--lamp); color: var(--on-lamp); }
 .btn-primary:hover { background: var(--lamp-2); }
 .btn-quiet { border-color: transparent; background: none; color: var(--cool); }
 
