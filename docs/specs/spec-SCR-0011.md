@@ -118,12 +118,22 @@ Drive's 10 MB export ceiling. Drive shortcuts (`vnd.google-apps.shortcut`) resol
 
 **Offline**
 
-13. **Keep Offline** never applies to a Workspace-native item. The mechanism is the activation predicate,
-    and its real behaviour is stated rather than wished for: the rule is a `SUBQUERY(fileproviderItems, …)
-    .@count > 0` predicate (`claude-local.md` §3.3), so on a *mixed* selection the action still appears —
-    it matches the non-Workspace members. When invoked on a mixed selection it applies only to the
-    non-Workspace members and the result names the skipped items. On a selection containing only
-    Workspace-native items the predicate matches nothing and the action is absent.
+13. **Keep Offline never downloads a Workspace-native item — but it is still offered, so the product
+    can say why.** The rule is a `SUBQUERY(fileproviderItems, …).@count > 0` predicate
+    (`claude-local.md` §3.3), so on a *mixed* selection the action appears and, when invoked, applies
+    only to the non-Workspace members and names the skipped items.
+
+    **On a selection of only Workspace-native items the action is still shown**, and invoking it
+    issues zero `fetchContents` and ends in `completeRequest()` after presenting SCR-0010 R11's
+    explanation ("A Google Doc has no file to download"). An earlier draft had the predicate match
+    nothing so the action vanished, which directly contradicted SCR-0010 R10/R11 — the two could not
+    both be built. This spec now follows SCR-0010.
+
+    The reason for that direction: `DESIGN.md` forbids the interface from implying a Google Doc is a
+    file you can edit offline, and a menu item that silently disappears teaches the user nothing
+    about why, whereas naming the reason at the moment they ask for it is the house voice
+    ("Say what the system did and what it means"). SCR-0010 R11 owns the sheet; this clause owns the
+    predicate that lets it run.
 14. The reason is discoverable without invoking anything: the Settings → Google Docs pane
     (`settings-workspace-docs.html`) states it. The `finder-context-menu.html` mock shows **Keep Offline
     greyed out** on a Doc *and* **Export Copy…** as a separate row below it; the framework offers presence,
@@ -224,9 +234,15 @@ Drive's 10 MB export ceiling. Drive shortcuts (`vnd.google-apps.shortcut`) resol
 - A shortcut whose `files.get` returns 404 presents as a `.glink` stub, and Finder shows no broken alias.
 - A lint over this feature's user-facing string catalogue — the host app's `.strings`/String Catalog
   entries, the `Info.plist` action names and UTI descriptions, and the Settings and export-sheet copy —
-  matches none of a denylist including "download", "offline", "available offline", "edit locally" in any
-  string reachable from a Workspace-native item (`DESIGN.md`). The denylist and the file set are named in
-  the plan; "no string anywhere in this feature" is not assertable and is not the criterion.
+  asserts that no string reachable from a Workspace-native item **promises** a local copy: the
+  denylist covers "download", "available offline", "edit locally" and equivalents (`DESIGN.md`).
+
+  **The action name "Keep Offline" is explicitly allowed**, because clause 13 now shows that action on
+  a Workspace-only selection so SCR-0010 R11 can explain it. A blanket ban on the substring "offline"
+  would have made the shipped menu fail its own lint — the earlier draft banned the word rather than
+  the promise, which is the distinction that matters here: what must never appear is copy claiming the
+  doc *is* available offline or editable locally. The denylist and the file set are named in the plan;
+  "no string anywhere in this feature" is not assertable and is not the criterion.
 
 ## Out of scope
 

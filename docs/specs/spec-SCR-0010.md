@@ -140,7 +140,10 @@ treated as mock decoration — see Out of scope.
 **Action inventory and predicates**
 
 10. `app.scrim.action.keepOffline` — "Keep Offline". Rule matches items where
-    `app.scrim.isPinned == NO` (Workspace docs included, per R11). Not offered on an item already
+    `app.scrim.isPinned == NO` (Workspace docs included, per R11 — this **overrides** SCR-0011
+    clause 13's earlier "the predicate matches nothing" on a Workspace-only selection, and that spec
+    has been amended to follow; mixed selections already agreed, pinning only the blob members).
+    Not offered on an item already
     covered by a pin — accepted divergence from the mock, case 2 above.
 11. Invoking Keep Offline on a selection containing a Workspace doc does not attempt a download. It
     routes to the FileProviderUI extension, which presents the explanation from the mock ("A Google
