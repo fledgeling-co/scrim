@@ -5,6 +5,7 @@ import PackageDescription
 
 let package = Package(
     name: "ScrimPackage",
+    defaultLocalization: "en",
     platforms: [.macOS(.v14)],
     products: [
         .library(name: "AppCore", targets: ["AppCore"]),
@@ -18,11 +19,21 @@ let package = Package(
         // SCR-0004 clause 16 needs SCR-0001's host-role `purgeDomain(_:)`, so the adapter
         // (`Domains/SyncStoreDomainPurge.swift`) needs both modules in scope. Wiring it in
         // AppMain instead would put it where only Xcode compiles it, outside this gate.
+        // SCR-0008 clause 26: the menu bar's models map the shared store's row types directly. A
+        // parallel model layer would be a second source of truth for the same rows, and the mapping
+        // between them is where drift lives.
         .target(name: "AppCore", dependencies: ["SyncStore"], path: "Sources/AppCore"),
         // SwiftUI screens live in the package (not AppMain) so `swift build` compiles
         // them — a view written into AppMain is only ever compiled by Xcode and would
-        // ship outside the gate.
-        .target(name: "AppUI", dependencies: ["AppCore"], path: "Sources/AppUI"),
+        // ship outside the gate. The String Catalog ships here for the same reason: a catalog in
+        // the app target is compiled only by Xcode, so SCR-0008 AC16's lint would run outside the
+        // gate (a deliberate divergence from that spec's clause 27, recorded in plan-SCR-0008).
+        .target(
+            name: "AppUI",
+            dependencies: ["AppCore"],
+            path: "Sources/AppUI",
+            resources: [.process("Resources")]
+        ),
         .target(
             name: "SyncStore",
             dependencies: [.product(name: "GRDB", package: "GRDB.swift")],
@@ -46,10 +57,14 @@ let package = Package(
         ),
         .testTarget(
             name: "AppCoreTests",
-            dependencies: ["AppCore", "ScrimLockProbe"],
+            dependencies: ["AppCore", "ScrimLockProbe", "SyncStore"],
             path: "Tests/AppCoreTests"
         ),
-        .testTarget(name: "AppUITests", dependencies: ["AppUI"], path: "Tests/AppUITests"),
+        .testTarget(
+            name: "AppUITests",
+            dependencies: ["AppUI", "SyncStore"],
+            path: "Tests/AppUITests"
+        ),
         .testTarget(
             name: "SyncStoreTests",
             dependencies: ["SyncStore"],
