@@ -1,7 +1,7 @@
 # spec-SCR-0001 — The durable store both processes share
 
 **Status:** Triaged · **Surface:** macos · **Pipeline:** native / logic-only · **Priority:** P0
-**Brief:** `docs/features-to-triage/SCR-sync-state-store.md`
+**Brief:** `docs/features-to-triage/consumed/SCR-sync-state-store.md`
 **Mock:** none (no user-facing surface; this feature ships no UI)
 
 ## Summary

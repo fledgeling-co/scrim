@@ -3,7 +3,7 @@
 - **Status:** Triaged — ready to plan
 - **Surface:** macos (File Provider extension classifier + host menu-bar presentation)
 - **Priority:** P1
-- **Brief:** `docs/features-to-triage/SCR-error-surfaces.md`
+- **Brief:** `docs/features-to-triage/consumed/SCR-error-surfaces.md`
 - **Mocks:** `design/mocks/html/menubar-errors.html`, `auth-repair.html`, `state-drive-full.html`,
   `state-rate-limited.html`, `state-disk-full.html`, `state-offline.html`,
   `menubar-signed-out.html`, `menubar-diagnostics.html`
@@ -159,8 +159,7 @@ support load for a system working correctly (`DESIGN.md`, "Writing").
 - **AC4** — `syncAnchorExpired`, `pageExpired` and a disconnected domain each produce no cause and
   no presented condition.
 - **AC5** — Given 40 failing items across 2 causes, the presentation model returns 2 entries with
-  counts 
-  summing to 40, not 40 entries.
+  counts summing to 40, not 40 entries.
 - **AC6** — The `rateLimited` entry exposes a next-attempt timestamp and is excluded from the
   needs-attention count; snapshot assert that it carries no error styling class.
 - **AC7** — A string/DOM assertion over the rendered `driveFull` surface finds no reference to local

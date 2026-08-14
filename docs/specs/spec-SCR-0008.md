@@ -1,11 +1,16 @@
 # SCR-0008 — The menu bar control plane
 
-**Status:** Ready for Plan
+**Status:** Needs input — two blocking items (B1, B2) under Open questions
 **Surface:** macOS (`apps/macos`) · **Pipeline:** native / device-gated · **Priority:** P1
-**Brief:** `docs/features-to-triage/SCR-menubar-status-app.md`
+**Brief:** `docs/features-to-triage/consumed/SCR-menubar-status-app.md`
 **Mocks:** `design/mocks/html/menubar-icon-states.html`, `-popover-idle`, `-popover-syncing`,
-`-popover-paused`, `-transfers-expanded`, `-pinned-roots`, `-storage`, `-errors`, `-accounts`,
-`-signed-out`
+`-popover-paused`, `-transfers-expanded`, `-pinned-roots`, `-storage`, `-accounts`, `-signed-out`;
+`-errors` **for layout only** — its rows, grouping semantics and copy belong to SCR-0018.
+
+> **Review-lane note (2026-08-15).** The adversarial review of this spec ran **in-family** — a
+> Claude model reviewing a Claude-authored spec — because the out-of-family lane
+> (`codex gpt-5.6-sol`) is rate-limited until 2026-08-20. Shared-blind-spot risk is therefore
+> unretired; re-run the review out-of-family before this spec grounds a shipped claim.
 
 ## Summary
 

@@ -1,7 +1,7 @@
 # spec-SCR-0006 — Opening a cloud-only file
 
 **Status:** Triaged · **Surface:** macos · **Pipeline:** native / device-gated · **Priority:** P0
-**Brief:** `docs/features-to-triage/SCR-fetch-contents-materialization.md`
+**Brief:** `docs/features-to-triage/consumed/SCR-fetch-contents-materialization.md`
 **Mock:** `design/mocks/html/finder-item-states.html` (states row 2, "Downloading — the pie fills")
 
 ## Summary

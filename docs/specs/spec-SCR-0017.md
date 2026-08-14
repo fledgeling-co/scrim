@@ -3,7 +3,7 @@
 - **Status:** Triaged — ready to plan
 - **Surface:** macos (File Provider extension write path + menu bar conflict list)
 - **Priority:** P1
-- **Brief:** `docs/features-to-triage/SCR-conflict-handling.md`
+- **Brief:** `docs/features-to-triage/consumed/SCR-conflict-handling.md`
 - **Mocks:** `design/mocks/html/finder-conflict-copy.html`, `design/mocks/html/menubar-conflicts.html`
 - **Depends on:** SCR-0007 (`modifyItem`/`createItem` and the resumable upload path), SCR-0001 (durable
   store for conflict records), SCR-0005 (enumeration + field mask), SCR-0008 (menu bar shell),

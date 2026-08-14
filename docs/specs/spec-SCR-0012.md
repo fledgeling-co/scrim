@@ -1,7 +1,7 @@
 # SCR-0012 — Previews without downloading
 
 **Status:** Triaged · **Surface:** macos · **Pipeline:** native / logic-only · **Priority:** P2
-**Brief:** `docs/features-to-triage/SCR-thumbnails.md`
+**Brief:** `docs/features-to-triage/consumed/SCR-thumbnails.md`
 
 ## Summary
 
@@ -33,6 +33,14 @@ which is the authority over any report:
   may skip per-item handlers and the `completionHandler` error covers the remainder; if the
   returned `NSProgress` is cancelled the extension completes with `NSUserCancelledError`; the
   system cancels the operation if it *"takes more than a few tens seconds"*.
+- **Two limits of that header, recorded so the plan does not over-read it.** (a) The
+  execution-time sentence reads verbatim *"…to complete the retrieval of the services exposed on
+  the item"* — Apple copy-pasted it from the `NSFileProviderServicing` block directly above, so
+  the *"few tens seconds"* number is the only part of it that is about thumbnails at all; treat it
+  as an order of magnitude, not a contract. (b) On cancellation the header says only that the
+  implementation *"should clean up any held resources"* and call the completion handler with
+  `NSUserCancelledError`. It does **not** say per-item handlers must stop. R21's stop-calling
+  behaviour is our choice (it keeps the per-item contract in R18 decidable), not a header rule.
 
 **Why remote, not local.** `docs/deep-research/claude-local.md` §3.4: map the protocol onto
 Drive's `thumbnailLink` *"rather than downloading and rendering — the per-thumbnail completion
@@ -46,20 +54,39 @@ Its scheduler table (§ recommended initial scheduler limits) proposes *2 concur
 fetches, low priority* — explicitly tagged `<CONFIDENCE:LOW>` as *"engineering starting points,
 not Apple- or Google-published performance targets"*, so treat it as a tunable default.
 
-**Drive fields** (Drive API v3 `files` resource reference, fetched 2026-08-15):
-`thumbnailLink` is a temporary URL that *"typically lasts on the order of hours"*, is present
-only when the calling app can access the file's content, and for non-public files *"must be
-fetched using a credentialed request"*. `thumbnailVersion` (int64) exists *"for use in thumbnail
-cache invalidation"*. `hasThumbnail` *"doesn't indicate whether the requesting app has access to
-the thumbnail"* — presence of `thumbnailLink` is the access test.
+**Drive fields.** Source: <https://developers.google.com/workspace/drive/api/reference/rest/v3/files>,
+fetched first-party 2026-08-15. **This block is not in the deep-research corpus** — the corpus
+mentions `thumbnailLink` exactly once (`claude-local.md` §3.4, one clause) and never mentions
+`thumbnailVersion` or `hasThumbnail`. R4, R5, R6 and R7 rest entirely on this block, so it was
+re-verified against the vendor page rather than the corpus during adversarial review:
+
+- `thumbnailLink` (string, output only) — *"A short-lived link to the file's thumbnail, if
+  available. Typically lasts on the order of hours."* *"Only populated when the requesting app
+  can access the file's content."* For non-public files it *"must be fetched using a credentialed
+  request."*
+- `thumbnailVersion` — *"The thumbnail version for use in thumbnail cache invalidation."*
+  **Wire type is `string` with `int64` format**, not a JSON number; decode it as `String` and key
+  the cache on the string, or a numeric decode fails on the first response.
+- `hasThumbnail` (boolean, output only) — *"Whether this file has a thumbnail"*, and it
+  *"doesn't indicate whether the requesting app has access to the thumbnail"*; to test access
+  *"look for the presence of the thumbnailLink field."*
+- The page also warns `thumbnailLink` is *"Not intended for direct usage on web applications"*
+  because of CORS. Not binding on a native `URLSession` client; recorded so nobody re-derives it.
+- **The page documents no parameter for requesting a thumbnail at a chosen size.** See R3a and
+  Open question 6 — this is the one gap in the feature that no source closes.
 
 **Quota context.** `docs/deep-research/SYNTHESIS.md`: 325,000 units/min/user; `files.get` = 5
 units, download = 200, `files.list` = 100. Whether a `thumbnailLink` GET is metered at all is
 unresolved (Open question 2).
 
-**Design authority.** `DESIGN.md`: rate limiting and eviction are normal operation, not faults —
-a missing thumbnail is not an error surface. Thumbnails also give Google Docs a real preview
-without implying they are editable offline blobs.
+**Design authority.** `DESIGN.md`, verbatim: *"Rate limiting, automatic eviction and offline are
+normal operation. Presenting them as errors generates support load for a system working
+correctly."* R17 follows directly from that line. **Inference, not a `DESIGN.md` clause:** that a
+missing thumbnail is therefore not an error surface, and that a thumbnail gives a Google Doc a
+real preview without implying it is an editable offline blob. `DESIGN.md` says nothing about
+thumbnails; the Workspace half is our reading of its *"never imply … a Google Doc is a file you
+can edit offline"* rule, and nothing in this spec should be planned as if `DESIGN.md` had ruled
+on previews.
 
 ## Requirements
 

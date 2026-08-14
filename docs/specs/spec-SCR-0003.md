@@ -1,7 +1,7 @@
 # spec-SCR-0003 — Port the marketing page into apps/web
 
 **Status:** Triaged · **Surface:** web · **Pipeline:** web-pipeline · **Priority:** P2
-**Brief:** `docs/features-to-triage/SCR-marketing-site.md`
+**Brief:** `docs/features-to-triage/consumed/SCR-marketing-site.md`
 **Mocks:** `design/mocks/html/marketing-hero.html`, `marketing-how-it-works.html`, `marketing-pricing.html` (INDEX.md §6, surfaces 38–40)
 
 ## Summary

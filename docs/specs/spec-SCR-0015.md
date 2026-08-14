@@ -1,7 +1,7 @@
 # SCR-0015 — Settle how recursive offline actually works
 
 **Status:** Triaged · **Surface:** macos · **Pipeline:** native / device-gated · **Priority:** P0
-**Brief:** `docs/features-to-triage/SCR-pin-offline-spike.md`
+**Brief:** `docs/features-to-triage/consumed/SCR-pin-offline-spike.md`
 
 ## Summary
 

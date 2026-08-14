@@ -1,7 +1,18 @@
 # SCR-0013 — Finding cloud-only files
 
-**Status:** Triaged · **Surface:** macos · **Pipeline:** native / device-gated · **Priority:** P2
-**Brief:** `docs/features-to-triage/SCR-spotlight-search.md`
+**Status:** Needs input (1 blocking question — see Essential questions) · **Surface:** macos
+**Pipeline:** native / device-gated · **Priority:** P2
+**Brief:** `docs/features-to-triage/consumed/SCR-spotlight-search.md`
+**Depends on:** SCR-0004 (domain registration), SCR-0005 (enumeration + local store), SCR-0002
+(credentials). See Dependencies.
+
+> **Review note (2026-08-15).** Adversarially reviewed **in-family** (Claude reviewing a
+> Claude-written spec) because the out-of-family lane (`codex` / `gpt-5.6-sol`) is rate-limited
+> until 2026-08-20. This is a logged downgrade: the same failure modes that produced the spec
+> could survive the review. The review found one flatly false first-party claim (the domain
+> search flag, below), a miscited quota source, and a protocol/value-type confusion — all of
+> which were the *verified-against-the-SDK* parts of the document. Re-run out-of-family before
+> this ships if the lane returns.
 
 ## Summary
 
@@ -11,10 +22,11 @@ without being materialized. The protocol is macOS 26.0+ and macOS-only, so the w
 gated behind availability; on macOS 14 and 15 the product ships exactly as it does today with no
 search affordance and no UI implying one exists.
 
-Scope is the search path only: protocol conformance, query translation to a Drive `files.list`
-`q=` expression, paging, cancellation, a quota budget, and resolving a returned identifier back to
-a real item. It does not touch enumeration (SCR-0005), materialization (SCR-0006), or thumbnails
-(SCR-0012).
+Scope is the search path only: protocol conformance, the domain-level search opt-in, query
+translation to a Drive `files.list` `q=` expression, paging, cancellation, a quota budget, and
+resolving a returned identifier back to a real item. It does not touch enumeration (SCR-0005),
+materialization (SCR-0006), or thumbnails (SCR-0012) — with one deliberate exception recorded in
+R16, which writes item metadata into the store SCR-0005 owns.
 
 ## Context & evidence
 
@@ -39,13 +51,29 @@ on this machine (SDK 26.5, host macOS 26.6):
   system does **not** retry.
 - `NSFileProviderSearchEnumerator.invalidate` is called when the user changes the query or the
   system is done with the enumerator; the extension must cancel outstanding requests.
-- `NSFileProviderSearchResult` carries `itemIdentifier`, `filename`, `creationDate`,
-  `contentModificationDate`, `lastUsedDate`, `contentType` (`UTType`), `documentSize` — the last
-  four nullable except `contentType`. The header states the identifier "should be usable on API
-  calls from the `NSFileProviderReplicatedExtension` protocol".
+- `NSFileProviderSearchResult` is a **protocol**, not a class or struct, and every property is
+  `readonly` — the extension supplies its own conforming type. It declares `itemIdentifier`,
+  `filename`, `creationDate`, `contentModificationDate`, `lastUsedDate`, `contentType` (`UTType`)
+  and `documentSize` (`NSNumber`). Nullable: `creationDate`, `contentModificationDate`,
+  `lastUsedDate`, `documentSize`. Non-null: `itemIdentifier`, `filename`, `contentType`. The
+  header states the identifier "should be usable on API calls from the
+  `NSFileProviderReplicatedExtension` protocol".
 
-No Info.plist key, entitlement, or `NSFileProviderDomain` flag for search appears anywhere in the
-framework headers; `FileProvider.h:28` simply imports the header. Conformance is the opt-in.
+**Conformance alone is NOT the opt-in — there is a domain flag, and it defaults to NO.**
+`NSFileProviderDomain.h:279` declares
+`@property (readwrite, assign) BOOL supportsStringSearchRequest FILEPROVIDER_API_AVAILABILITY_SEARCH;`,
+documented as "Whether the system should use this domain's `NSFileProviderSearching` implementation
+to support search experiences. **Defaults to NO.**" An extension that conforms to the protocol but
+leaves the flag unset is never asked for results, and nothing in the API reports the mistake —
+searches simply return no Drive hits. No Info.plist key and no entitlement for search appears in
+the framework headers (`FileProvider.h:28` simply imports `NSFileProviderSearch.h`), but the domain
+flag does, and it is load-bearing.
+
+An earlier draft of this section asserted the opposite ("No Info.plist key, entitlement, or
+`NSFileProviderDomain` flag for search appears anywhere in the framework headers") against the same
+SDK. It was wrong, and it was the only claim in the document marked as first-party-verified that
+would have shipped a silently dead feature. Recorded here rather than quietly deleted, because it
+is the reason this spec's remaining "verified" claims deserve a second pass.
 
 **Why local indexing cannot carry this.** `SYNTHESIS.md` lists Spotlight indexing semantics for
 dataless items under "What nobody knows"; `claude-local.md` line 216 returns `MISSING_DATA` on
@@ -54,27 +82,35 @@ notes only that the system can materialize the *working set* in the background f
 index — which is a subset, and materializing to make things findable is the outcome this feature
 exists to avoid.
 
-**The cost model.** `files.list` is 100 quota units against 325,000 units/min/user and
-1,000,000 units/min/project (`openai-gpt56.md` lines 298–305, `claude-local.md` line 28, both
-citing Drive's usage-limits guide). Per user that is ~3,250 `files.list`/min — a keystroke-rate
-query stream is affordable individually. The binding ceiling is the project budget shared across
-the whole installed base: ~10,000 `files.list`/min across all users
+**The cost model.** `files.list` costs 100 quota units (`claude-local.md` line 28, citing Drive's
+usage-limits guide; `SYNTHESIS.md` repeats it). The ceilings are 325,000 units/min/user and
+1,000,000 units/min/project (`openai-gpt56.md` line 28 and its limits table at lines 489–490;
+`claude-local.md` line 28 — both citing the same guide). Per user that is ~3,250 `files.list`/min —
+a keystroke-rate query stream is affordable individually. The binding ceiling is the project budget
+shared across the whole installed base: ~10,000 `files.list`/min across all users
 (`claude-local.md` line 292 makes the same project-vs-user argument for polling). That is what the
 budget clauses below defend.
+
+> Note: `openai-gpt56.md` does **not** state the 100-unit `files.list` cost anywhere; only
+> `claude-local.md` does. An earlier draft cited `openai-gpt56.md` lines 298–305 for the whole cost
+> model — those lines are a table of recommended scheduler concurrency defaults and say nothing
+> about quota. Both halves of that citation were wrong.
 
 **Workspace files.** Google Docs carry no `md5Checksum`, `sha256Checksum` or `headRevisionId` and
 `files.export` is capped at 10 MB (`SYNTHESIS.md`); Drive returns no `size` for them, which is why
 `documentSize` is nullable and must be left nil rather than faked.
 
-**Design.** `DESIGN.md` — "the copy is about Drive and this Mac, never about our sync engine", and
-the interface must never imply capabilities the system does not have. No new mock exists for this
-feature and none is required; the feature has no surface of its own.
+**Design.** `DESIGN.md` (repo root) line 87 — "the copy is about Drive and this Mac, never about
+our sync engine" — and line 92, which classes rate limiting, automatic eviction and offline as
+"normal operation", not faults. `DESIGN.md:96` ("What the interface must never imply") is the
+governing rule for R3. No new mock exists for this feature and none is required; the feature has
+no surface of its own.
 
 ## Requirements
 
 1. The extension principal class conforms to `NSFileProviderSearching`, guarded by
    `@available(macOS 26.0, *)`, and the project continues to build and run with a deployment
-   target of macOS 14.
+   target of macOS 14. Conformance alone does not enable the feature — R22 is the other half.
 2. On macOS 14 and 15 the extension does not conform to `NSFileProviderSearching` and every other
    code path behaves identically to the pre-feature build.
 3. No user-visible affordance, settings row, onboarding line or marketing claim asserts Drive

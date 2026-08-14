@@ -1,36 +1,35 @@
 # spec-SCR-0014 — When Finder looks wrong
 
 **Status:** Triaged · **Surface:** macos · **Priority:** P2 · **Pipeline:** native / device-gated
-**Brief:** `docs/features-to-triage/SCR-diagnostics-and-rebuild.md`
+**Brief:** `docs/features-to-triage/consumed/SCR-diagnostics-and-rebuild.md`
 **Mocks:** `design/mocks/html/settings-advanced.html` (primary), `design/mocks/html/menubar-diagnostics.html`
 
 ## Summary
 
-Two recovery affordances for the case where the Finder location is visibly wrong and the user
-has no way to say why. **Collect a report** assembles a Scrim-authored diagnostics bundle the
-user saves to disk and attaches to an email — nothing is transmitted. **Rebuild this location**
-removes and re-adds the File Provider domain while preserving downloaded content, which is the
-documented repair for stale/ghost domains left by an uninstalled app or an OS upgrade. A
-verbose-logging toggle that auto-expires feeds the first.
+Two recovery affordances for a Finder location that is visibly wrong when the user has no way to
+say why. **Collect a report** assembles a Scrim-authored diagnostics bundle the user saves to disk
+and attaches to an email — nothing is transmitted. **Rebuild this location** removes and re-adds the
+File Provider domain while preserving downloaded content, the documented repair for stale/ghost
+domains left by an uninstalled app or an OS upgrade. An auto-expiring verbose-logging toggle feeds
+the first.
 
-The brief assumed `requestDiagnosticCollection` produces our attachable file. The SDK says
-otherwise (§R2, §R3): it prompts the user, sends to **Apple**, and returns nothing to us. It is
-therefore a secondary, optional "also report this to Apple" action, not the diagnostics
-mechanism.
+The brief assumed `requestDiagnosticCollection` produces our attachable file. The SDK says otherwise
+(`NSFileProviderManager.h:635-663`): it prompts the user, sends to **Apple**, returns nothing to us,
+and is macOS 15.4+. It is therefore a secondary, optional "also report this to Apple" action, not
+the diagnostics mechanism.
 
 ## Context & evidence
 
 - `docs/deep-research/claude-local.md` §6.1 names `requestDiagnosticCollection(for:errorReason:completionHandler:)`
   and Apple's downloadable File Provider logging `.mobileconfig` profile as the two things worth
-  wiring into a Report a Problem flow.
-- `docs/deep-research/perplexity.md` §2 (eviction/purgeable subsection): macOS upgrades and File
-  Provider behaviour produce "ghost File Provider extensions from apps that were uninstalled long
-  ago", requiring "removal of old domain entries", and recommends "a 'reset integration' option
-  that removes and readds domains to clear erroneous state". Same report §1 records that
-  `NSFileProviderManager.DomainRemovalMode` lets macOS callers "retain already downloaded files or
-  those with unsynchronized local changes"; `docs/deep-research/gemini.md` cites `.preserveDirtyUserData`
-  for the same purpose. `docs/deep-research/claude-local.md` §1 table: "`DomainRemovalMode` controls
+  wiring into a Report a Problem flow; its §1 table records that "`DomainRemovalMode` controls
   whether local files survive".
+- `docs/deep-research/perplexity.md` §2 (eviction/purgeable subsection): macOS upgrades produce
+  "ghost File Provider extensions from apps that were uninstalled long ago", requiring "removal of
+  old domain entries", and recommends "a 'reset integration' option that removes and readds domains
+  to clear erroneous state". Its §1 records that `DomainRemovalMode` lets macOS callers "retain
+  already downloaded files or those with unsynchronized local changes";
+  `docs/deep-research/gemini.md` cites `.preserveDirtyUserData` for the same purpose.
 - **SDK verification** (`MacOSX26.5.sdk/…/FileProvider.framework/Headers/`, read 2026-08-15):
   - `NSFileProviderManager.h:20-31` — `RemoveAll`=0, `PreserveDirtyUserData`=1 ("keeps the at least
     all the dirty corresponding user data around"), `PreserveDownloadedUserData`=2 ("keeps all the
@@ -70,60 +69,56 @@ mechanism.
 
 **Diagnostics bundle**
 
-- **R1.** Settings → Advanced exposes **Collect a report…**. It assembles a Scrim-authored bundle,
-  presents an `NSSavePanel`, and writes a single `.zip` named
-  `Scrim-diagnostics-<yyyyMMdd-HHmmss>.zip`. No file is written outside the user-chosen location.
-- **R2.** Collection performs **no network request**. The bundle is never uploaded, and no copy is
-  retained after the save panel completes.
-- **R3.** The bundle contains, at minimum: Scrim app + extension version and build; macOS version;
-  every registered domain's `identifier`, `displayName`, `isDisconnected`, `userEnabled`, `hidden`,
-  `replicated`, and whether an account row backs it; the last sync-status checklist state (the six
-  rows in `menubar-diagnostics.html`); counts (items enumerated, pinned roots, pending items,
-  errored items by `NSFileProviderError` code); the last 24 h of Scrim's own OSLog entries from the
-  app and extension subsystems; and a `manifest.json` listing every included file with its byte size.
-- **R4.** The bundle attempts to include the system's File Provider log entries via
-  `OSLogStore(scope: .system)`. When that throws — the documented case for a non-admin account
-  (Store.h:71) — the bundle includes `system-logs-unavailable.txt` stating the reason and the
-  command a user can run themselves, and collection still succeeds. Absence of system logs is never
-  a collection failure.
-- **R5.** No OAuth access token, refresh token, `Authorization` header value, client secret, PKCE
-  verifier, or Keychain item value appears anywhere in the bundle, in any file, at any nesting depth.
-- **R6.** No file content appears in the bundle: no file bytes, no exported Google Docs conversions,
-  no thumbnails, no QuickLook previews.
-- **R7.** File and folder names are replaced by `name-<hex>` where `<hex>` is the first 8 bytes of
-  `SHA-256(salt ‖ name)` and `salt` is 32 random bytes generated per bundle and never written into
-  it. Two occurrences of one name are identical within a bundle and uncorrelated across bundles.
-  Drive `fileId`s are included unredacted (they are opaque and needed to correlate with Drive).
-- **R8.** The redaction in R5–R7 is applied by an allowlist: a field is included only if its key is
-  on the allowlist. A newly added log field is excluded by default.
-- **R9.** The menu bar sync-status popover's **Copy diagnostics** button copies a plain-text summary
-  — the six checklist rows with their current state and metadata — to the pasteboard. It is a
-  distinct, lighter action from R1 and is subject to R5–R7.
+- **R1.** Settings → Advanced exposes **Collect a report…**: assembles a Scrim-authored bundle,
+  presents an `NSSavePanel`, writes one `.zip` named `Scrim-diagnostics-<yyyyMMdd-HHmmss>.zip`, and
+  writes nothing outside the chosen location.
+- **R2.** Collection performs **no network request**; nothing is uploaded and no copy is retained
+  after the save panel completes.
+- **R3.** The bundle contains at minimum: app + extension version/build; macOS version; each
+  registered domain's `identifier`, `displayName`, `isDisconnected`, `userEnabled`, `hidden`,
+  `replicated` and whether an account row backs it; the six sync-status checklist rows from
+  `menubar-diagnostics.html`; counts (items enumerated, pinned roots, pending items, errored items
+  by `NSFileProviderError` code); the last 24 h of Scrim's own OSLog entries from both subsystems;
+  and a `manifest.json` listing every included file with its byte size.
+- **R4.** The bundle attempts system File Provider log entries via `OSLogStore(scope: .system)`. When
+  that throws — the documented non-admin case (Store.h:71) — it includes
+  `system-logs-unavailable.txt` naming the reason and the command the user can run, and collection
+  still succeeds. Missing system logs are never a collection failure.
+- **R5.** No OAuth access token, refresh token, `Authorization` value, client secret, PKCE verifier
+  or Keychain item value appears anywhere in the bundle, in any file, at any nesting depth.
+- **R6.** No file content appears: no file bytes, no exported Google Docs conversions, no thumbnails,
+  no QuickLook previews.
+- **R7.** File and folder names are replaced by `name-<hex>`, `<hex>` = first 8 bytes of
+  `SHA-256(salt ‖ name)`, `salt` = 32 random bytes generated per bundle and never written into it —
+  so occurrences of one name match within a bundle and not across bundles. Drive `fileId`s stay
+  unredacted; they are opaque and needed to correlate with Drive.
+- **R8.** R5–R7 are enforced by allowlist: a field is included only if its key is on the allowlist,
+  so a newly added log field is excluded by default.
+- **R9.** The menu bar popover's **Copy diagnostics** copies a plain-text summary — the six checklist
+  rows with state and metadata — to the pasteboard, subject to R5–R7. It is lighter than R1, not a
+  substitute for it.
 
 **Reporting to Apple (secondary)**
 
-- **R10.** When running on macOS 15.4 or later, the report flow offers a separate, unchecked
-  **Also send a report to Apple** control that calls
-  `requestDiagnosticCollection(for:errorReason:completionHandler:)` with the identifier of the item
-  the user is reporting about, or `.rootContainer` when there is none, and an `NSError` describing
-  the observed symptom. Below macOS 15.4 the control is absent.
-- **R11.** The control's copy states that macOS asks the user for permission, that the report goes
-  to Apple and not to Scrim, and that macOS may decline. The completion handler's non-error result
-  is reported as "macOS accepted the request" and never as "a report was sent" — per the header, a
-  success return means the call was allowed, not that collection occurred.
-- **R12.** R10 never blocks or gates R1. A failure, throttle, or decline from
-  `requestDiagnosticCollection` leaves the saved bundle unaffected and produces no error alert.
+- **R10.** On macOS 15.4+ the report flow offers a separate, unchecked **Also send a report to
+  Apple** control calling `requestDiagnosticCollection(for:errorReason:completionHandler:)` with the
+  reported item's identifier, or `.rootContainer` when there is none, and an `NSError` describing the
+  symptom. Below 15.4 the control is absent.
+- **R11.** Its copy states that macOS asks permission, that the report goes to Apple and not to
+  Scrim, and that macOS may decline. A non-error completion is reported as "macOS accepted the
+  request", never "a report was sent" — per the header, success means the call was allowed, not that
+  collection occurred.
+- **R12.** R10 never gates R1. A failure, throttle or decline leaves the saved bundle unaffected and
+  raises no error alert.
 
 **Verbose logging**
 
-- **R13.** Settings → Advanced exposes a **Verbose sync logging** toggle, off by default. Its state
-  and an expiry timestamp are persisted in the shared store so both the app and the extension read
-  the same value.
-- **R14.** Enabling verbose logging sets the expiry to now + 24 h. Both processes treat verbose
-  logging as off once the expiry has passed, checked on process launch and on each state read; the
-  toggle then renders off. No timer is required to survive a restart.
-- **R15.** The toggle's hint states that it slows sync, and the UI shows the remaining time while it
-  is on.
+- **R13.** Settings → Advanced exposes a **Verbose sync logging** toggle, off by default; its state
+  and expiry timestamp live in the shared store so app and extension read one value.
+- **R14.** Enabling sets expiry to now + 24 h. Both processes treat verbose logging as off once
+  expiry has passed — checked at launch and on each state read — and the toggle then renders off, so
+  no timer needs to survive a restart.
+- **R15.** The toggle's hint states that it slows sync, and the UI shows remaining time while on.
 
 **Rebuild this location**
 

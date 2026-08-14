@@ -2,7 +2,7 @@
 
 **Status:** Triaged — ready to plan
 **Surface:** macos · **Pipeline:** native / logic-only · **Priority:** P0
-**Brief:** `docs/features-to-triage/SCR-enumeration-and-sync-anchor.md`
+**Brief:** `docs/features-to-triage/consumed/SCR-enumeration-and-sync-anchor.md`
 **Depends on:** SCR-0001 (shared store), SCR-0002 (OAuth/token), SCR-0004 (domain lifecycle)
 
 ## Summary

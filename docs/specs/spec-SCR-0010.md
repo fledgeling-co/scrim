@@ -1,7 +1,7 @@
 # spec-SCR-0010 — The right-click menu (Finder custom actions)
 
 **ID:** SCR-0010 · **Surface:** macos · **Pipeline:** native / device-gated · **Priority:** P1
-**Brief:** `docs/features-to-triage/SCR-finder-custom-actions.md`
+**Brief:** `docs/features-to-triage/consumed/SCR-finder-custom-actions.md`
 **Mocks:** `design/mocks/html/finder-context-menu.html`, `design/mocks/html/finder-preflight-alert.html`
 **Status:** Triaged
 

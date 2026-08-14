@@ -1,7 +1,7 @@
 # spec-SCR-0011 — Google Docs, Sheets and Slides
 
 **Status:** Triaged · **Surface:** macos · **Pipeline:** native / logic-only · **Priority:** P1
-**Brief:** `docs/features-to-triage/SCR-workspace-docs.md` · **Mocks:** `design/mocks/html/finder-workspace-doc.html`, `settings-workspace-docs.html`, `finder-context-menu.html` (Google Doc specimen)
+**Brief:** `docs/features-to-triage/consumed/SCR-workspace-docs.md` · **Mocks:** `design/mocks/html/finder-workspace-doc.html`, `settings-workspace-docs.html`, `finder-context-menu.html` (Google Doc specimen)
 
 ## Summary
 

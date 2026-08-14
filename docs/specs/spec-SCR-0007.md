@@ -2,7 +2,7 @@
 
 **ID:** SCR-0007 · **Surface:** macos · **Pipeline:** native / device-gated · **Priority:** P0
 **Status:** Triaged — ready to plan
-**Brief:** `docs/features-to-triage/SCR-local-change-upload.md`
+**Brief:** `docs/features-to-triage/consumed/SCR-local-change-upload.md`
 **Related surfaces:** `design/mocks/html/menubar-transfers-expanded.html`, `design/mocks/html/state-drive-full.html`
 
 ## Summary

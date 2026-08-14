@@ -3,17 +3,22 @@
 - **Status:** Triaged — ready to plan
 - **Surface:** macos (File Provider extension + host asset catalog)
 - **Priority:** P1
-- **Brief:** `docs/features-to-triage/SCR-finder-badges-decorations.md`
+- **Brief:** `docs/features-to-triage/consumed/SCR-finder-badges-decorations.md`
 - **Mock:** `design/mocks/html/finder-item-states.html`
-- **Depends on:** SCR-0004 (the extension target and domain must exist), SCR-0001 (durable pin/error state), SCR-0005 (enumeration field mask)
+- **Depends on:** SCR-0004 (the extension target and domain must exist), SCR-0001 (durable pin/error
+  state), SCR-0005 (the Drive enumeration this spec must add a `fields` selection to — see clause 12),
+  SCR-0018 (the error classifier whose output clause 8 constrains)
 
 ## Summary
 
-Adopt `NSFileProviderItemDecorating` on the replicated extension and declare three decorations in the
-extension's `Info.plist`, backed by three custom badge UTIs. The decorations cover exactly the states
-macOS does not model itself: **kept offline**, **needs attention**, and **shared**. Cloud-only,
-downloading and on-this-Mac are already drawn by the system from `isDownloaded` / `isDownloading` and
-get no custom badge.
+Adopt `NSFileProviderItemDecorating` on the **item type** the extension returns from enumeration —
+the protocol refines `NSFileProviderItem`, so the conformance and the `decorations` property live on
+the item, not on `NSFileProviderReplicatedExtension` — and declare the matching decorations in the
+extension's `Info.plist`, backed by one custom badge UTI each. The decorations cover exactly the
+states macOS does not model itself: **kept offline**, **needs attention**, and (conditionally, see
+clause 12) **shared**. Cloud-only, downloading and on-this-Mac get no custom badge; they are conveyed
+by returning correct `isDownloaded` / `isDownloading` / `isUploading` and letting Finder draw what it
+elects to draw.
 
 The whole feature is shaped by one framework limit: macOS displays **only the first decoration in each
 category** (`Badge`, `Sharing`, `FolderBadge`). Kept-offline and needs-attention both want the `Badge`
@@ -22,9 +27,9 @@ slot, so the item must resolve to a single winner before it returns anything, an
 ## Context & evidence
 
 - `docs/deep-research/claude-local.md` §3.2 is the authority for the mechanism. Two halves are required:
-  implement `decorations` on the item, and declare an `NSFileProviderDecorations` array under
+  implement `decorations` **on the item**, and declare an `NSFileProviderDecorations` array under
   `NSExtension` in the extension's `Info.plist`. Declared keys, verbatim: `Identifier`, `BadgeImageType`,
-  `Category`, `LocalizedTitle`.
+  `Category`, `LocalizedTitle`. Note the wording: the property is on the item, not on the extension.
 - Same section, verbatim on artwork: `BadgeImageType` is "A UTI for the item's badge. To define the badge,
   create a new UTI that conforms to `com.apple.icon-decoration.badge` and set its icon." Confirmed by
   WWDC21 ("You provide custom artwork for the decorations via a UTType declared in your app"). Artwork is
@@ -32,23 +37,43 @@ slot, so the item must resolve to a single winner before it returns anything, an
 - Same section: "It only displays the first `Badge` image" — and likewise for `Sharing` and `FolderBadge`.
   Same section again recommends reserving the custom budget for states the system does not model, since
   cloud-only and downloading come free from `isDownloaded`/`isDownloading`.
-- `docs/deep-research/openai-gpt56.md` (Finder integration section) independently confirms the three
-  categories and the first-only rule, and proposes a decoration table including `shared` (Sharing) and
-  `offline` ("FolderBadge or Badge"). Its `syncing` and `cloudOnly` rows are declined here for the reason
-  above.
+- **Corroboration is weaker than it looks.** `docs/deep-research/openai-gpt56.md` §1.9 states the same
+  three categories and the same first-only rule, but cites the *same* Apple page
+  (`developer.apple.com/documentation/fileprovider/nsfileprovideritemdecorating`) that `claude-local.md`
+  §3.2 cites. `SYNTHESIS.md` restates it a third time from the same root. This is one primary source read
+  by two backends, not three independent confirmations — the mechanism is well-sourced, but nothing in
+  the corpus is a second *witness* to it, and anything Apple's page leaves out is unattested everywhere.
+- `openai-gpt56.md` §1.9 proposes a decoration table including `shared` (Sharing) and `offline`
+  ("FolderBadge or Badge"). Its `syncing` and `cloudOnly` rows are declined here for the reason above.
+- **A caveat the corpus states explicitly and this spec must carry.** `openai-gpt56.md` §1.9 marks
+  `<INSUFFICIENT_EVIDENCE>`: Apple's documentation "does not guarantee that every Finder view will render
+  a pie chart, progress column, or Finder status-bar text for a third-party provider", and recommends
+  specifying "system-native progress where Finder elects to display it". Clause 5 declines custom badges
+  for cloud-only/downloading/uploading on the strength of a system rendering that is documented but not
+  guaranteed. That is still the right call — a custom Badge cannot be spent on those states without
+  displacing kept-offline or needs-attention — but it is a judgement, not a guarantee, and SCR-0008's
+  menu bar remains the surface that must always show transfer state.
 - `docs/deep-research/SYNTHESIS.md` ("Facts to design against"): "One badge per category … a four-state
   sync machine must resolve to a single winning decoration."
-- `LocalizedTitle` uses `NSStringFormat` + `NSStringFormatValues` referencing `item.userInfo.*` keys
-  (`claude-local.md` §3.2), so badge tooltip text is driven by the same `userInfo` dictionary SCR-0010
-  uses for context-menu predicates.
+- `LocalizedTitle` is documented in `claude-local.md` §3.2 as taking `NSStringFormat` +
+  `NSStringFormatValues` referencing `item.userInfo.*` keys. That is a description of what the key
+  accepts, not a requirement to use substitution; a literal title is not ruled out anywhere in the
+  corpus. Clause 14 is written accordingly.
 - `docs/deep-research/claude-local.md` (domain lifecycle table) gives the refresh path:
   `signalEnumerator(for:completionHandler:)` with `.workingSet` for remote deltas.
+- `claude-local.md` §5 gives the error vocabulary clause 8 draws from —
+  `NSFileProviderError.insufficientQuota` among others — and names `signalErrorResolved(_:)` as the way
+  to clear a signalled error.
 - `DESIGN.md` supplies the palette assignment and one product rule that constrains the error badge:
   "Three of the four failure classes are not faults. Rate limiting, automatic eviction and offline are
   normal operation. Presenting them as errors generates support load for a system working correctly."
 - Drive quota costs, for the Sharing-decoration decision: `files.list` = 100 units, `files.get` = 5 units,
-  against 325,000 units/min/user (`claude-local.md` §5.3 quota table). Widening an existing list's `fields`
-  mask costs nothing extra; a per-item read costs 5 units × item count.
+  against 325,000 units/min/user (`claude-local.md` §5.3 quota table). A per-item read therefore costs
+  5 units × item count. **Inference, not sourced:** that widening an already-issued `files.list`'s
+  `fields` selection costs no additional quota. The §5.3 table prices *methods*, and neither it nor the
+  Google limits page it cites says anything about field selection changing a method's cost. The
+  inference is the ordinary reading of a per-method quota, and clause 12 depends on it; if planning
+  finds it wrong, clause 12's economics change and its fallback applies.
 
 ## Requirements
 
