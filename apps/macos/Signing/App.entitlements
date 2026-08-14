@@ -8,5 +8,24 @@
 	<true/>
 	<key>com.apple.security.network.client</key>
 	<true/>
+	<!-- SCR-0002 R12: the sandboxed OAuth loopback listener binds a socket on 127.0.0.1.
+	     Under App Sandbox that needs the server entitlement as well as the client one.
+	     Google no longer supports custom URI schemes or OOB for installed apps, so a
+	     loopback redirect is the only route and this entitlement is load-bearing. -->
+	<key>com.apple.security.network.server</key>
+	<true/>
+	<!-- SCR-0002 R12 / Assumption 4: the shared containers the host app and the File
+	     Provider extension both read. The extension target does not exist yet (SCR-0004
+	     creates it) and adopts these identifiers verbatim — see Signing/Extension.entitlements.
+	     $(AppIdentifierPrefix) is substituted by the signing toolchain, so the real Team ID
+	     never enters the repo. -->
+	<key>com.apple.security.application-groups</key>
+	<array>
+		<string>group.app.scrim.mac</string>
+	</array>
+	<key>keychain-access-groups</key>
+	<array>
+		<string>$(AppIdentifierPrefix)group.app.scrim.mac</string>
+	</array>
 </dict>
 </plist>

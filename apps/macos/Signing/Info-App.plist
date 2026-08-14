@@ -26,5 +26,12 @@
 	<string>© 2026</string>
 	<key>NSPrincipalClass</key>
 	<string>NSApplication</string>
+	<!-- SCR-0002 R2: the Google OAuth client id, injected from the build environment by
+	     project.yml. It is a public-client identifier, not a secret — an installed app cannot
+	     keep one — but it is per-installation, so it is never committed as a literal. An unset
+	     variable reaches this plist as the verbatim string `$(SCRIM_GOOGLE_CLIENT_ID)`, which
+	     ClientID.validate detects and reports as .notConfigured with a named remedy. -->
+	<key>SCRIMGoogleClientID</key>
+	<string>$(SCRIM_GOOGLE_CLIENT_ID)</string>
 </dict>
 </plist>

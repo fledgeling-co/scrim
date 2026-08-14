@@ -1,0 +1,126 @@
+import AppCore
+import Foundation
+import SwiftUI
+
+/// The composition root for the auth surface.
+///
+/// It lives in `AppUI` rather than `AppMain` so `swift build` compiles it — a wiring mistake
+/// in a file only Xcode ever builds would ship outside the gate.
+@MainActor
+@Observable
+public final class AuthEnvironment {
+    public let state: AuthState
+    public let clientIDValidation: Result<String, AuthError>
+
+    private let coordinator: AuthCoordinator
+    private var attempt: Task<Void, Never>?
+
+    public init(
+        bundle: Bundle = .main,
+        credentials: CredentialStore = KeychainCredentialStore(),
+        records: AccountRecordStore = InMemoryAccountRecordStore(),
+        http: HTTPPerforming = URLSessionHTTPClient(),
+        loopback: LoopbackListening = NetworkLoopbackListener(),
+        browser: BrowserOpening = SystemBrowser(),
+        broadcast: AuthStateBroadcasting = DarwinAuthStateBroadcast(),
+        log: AuthLog = AuthLog(sink: OSLogSink())
+    ) {
+        // Spec R2 — an absent or unsubstituted client id becomes a named state here, once,
+        // and is carried to the screen as a remedy rather than a generic failure.
+        let validation = ClientID.fromBundle(bundle)
+        self.clientIDValidation = validation
+        self.state = AuthState(records: records)
+        self.coordinator = AuthCoordinator(
+            configuration: validation.map { OAuthClientConfig(clientID: $0) },
+            credentials: credentials,
+            records: records,
+            http: http,
+            loopback: loopback,
+            browser: browser,
+            broadcast: broadcast,
+            log: log
+        )
+        state.reload()
+    }
+
+    public var notConfiguredRemedy: String? {
+        guard case .failure(.notConfigured(let remedy)) = clientIDValidation else { return nil }
+        return remedy
+    }
+
+    /// R26 — the hand-off. The screen shows "waiting for the browser" for as long as the
+    /// attempt is live, and the failure state when it ends without a redirect.
+    public func startSignIn() {
+        attempt?.cancel()
+        state.setPhase(.waitingForBrowser)
+        attempt = Task { [coordinator, state] in
+            do {
+                _ = try await coordinator.signIn()
+                state.reload()
+                state.setPhase(.connected)
+            } catch let error as AuthError {
+                state.setPhase(.failed(error.errorClass))
+            } catch {
+                state.setPhase(.failed(.transient))
+            }
+        }
+    }
+
+    /// R24 — repair reuses the account identifier and clears the latch.
+    public func startRepair(account: String) {
+        attempt?.cancel()
+        state.setPhase(.waitingForBrowser)
+        attempt = Task { [coordinator, state] in
+            do {
+                _ = try await coordinator.repair(account: account)
+                state.reload()
+                state.setPhase(.connected)
+            } catch let error as AuthError {
+                state.setPhase(.failed(error.errorClass))
+            } catch {
+                state.setPhase(.failed(.transient))
+            }
+        }
+    }
+
+    public func cancelSignIn() {
+        attempt?.cancel()
+        attempt = nil
+        Task { [coordinator, state] in
+            await coordinator.cancelSignIn()
+            state.setPhase(.idle)
+        }
+    }
+
+    /// Re-reads the shared account records — what the R22 Darwin notification asks every
+    /// process to do, since the notification itself carries no payload.
+    public func reload() {
+        state.reload()
+    }
+}
+
+/// The single auth surface: the repair screen when an account is latched, the hand-off screen
+/// otherwise.
+public struct AuthSurface: View {
+    private let environment: AuthEnvironment
+
+    public init(environment: AuthEnvironment) {
+        self.environment = environment
+    }
+
+    public var body: some View {
+        if let account = environment.state.accountNeedingRepair {
+            AuthRepairView(
+                account: account,
+                onSignIn: { environment.startRepair(account: account.accountID) }
+            )
+        } else {
+            ConnectAccountView(
+                phase: environment.state.phase,
+                notConfiguredRemedy: environment.notConfiguredRemedy,
+                onOpenAgain: { environment.startSignIn() },
+                onCancel: { environment.cancelSignIn() }
+            )
+        }
+    }
+}

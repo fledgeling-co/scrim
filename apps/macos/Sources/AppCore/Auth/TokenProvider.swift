@@ -1,0 +1,145 @@
+import Foundation
+
+/// The access-token lifecycle (spec R17–R23).
+///
+/// Deliberately stateless: every fact it needs lives in the `CredentialStore` (secret) or the
+/// `AccountRecordStore` (non-secret), both of which the File Provider extension will read in
+/// its own process. Holding a cached token here would make the in-process answer diverge from
+/// the cross-process one, and would let A11's losing caller pick up an in-memory result
+/// instead of re-reading the store.
+public struct TokenProvider: Sendable {
+    private let config: OAuthClientConfig
+    private let credentials: CredentialStore
+    private let records: AccountRecordStore
+    private let endpoint: TokenEndpointClient
+    private let refreshLock: RefreshLocking
+    private let clock: DateProviding
+    private let sleeper: Sleeping
+    private let jitter: JitterSource
+    private let broadcast: AuthStateBroadcasting
+    private let log: AuthLog
+
+    public init(
+        config: OAuthClientConfig,
+        credentials: CredentialStore,
+        records: AccountRecordStore,
+        endpoint: TokenEndpointClient,
+        refreshLock: RefreshLocking,
+        clock: DateProviding = SystemClock(),
+        sleeper: Sleeping = TaskSleeper(),
+        jitter: JitterSource = SystemJitter(),
+        broadcast: AuthStateBroadcasting = RecordingAuthStateBroadcast(),
+        log: AuthLog
+    ) {
+        self.config = config
+        self.credentials = credentials
+        self.records = records
+        self.endpoint = endpoint
+        self.refreshLock = refreshLock
+        self.clock = clock
+        self.sleeper = sleeper
+        self.jitter = jitter
+        self.broadcast = broadcast
+        self.log = log
+    }
+
+    private var backoff: Backoff { Backoff(base: config.backoffBase, cap: config.backoffCap) }
+
+    /// Spec R17 — a valid cached token is reused; a missing, expired or nearly-expired one is
+    /// refreshed under the cross-process lock.
+    public func validAccessToken(for account: String) async throws -> AccessToken {
+        // Spec R22/R23 — the latch is checked before anything can reach the network, so a
+        // terminal failure genuinely stops retrying rather than merely reporting.
+        if try records.record(for: account)?.needsReauthorization == true {
+            throw AuthError.needsReauthorization
+        }
+
+        guard let credential = try credentials.load(account: account) else {
+            throw AuthError.noStoredCredential
+        }
+        if let token = credential.accessToken,
+            credential.isAccessTokenValid(at: clock.now(), skew: config.refreshSkew) {
+            return token
+        }
+
+        // Spec R18 — wait for whoever is refreshing rather than issuing a second request.
+        let handle = try await refreshLock.acquire(account: account)
+        defer { handle.release() }
+
+        // Spec R18/A11 — re-read after taking the lock. The winner's token arrives this way,
+        // never through shared in-memory state.
+        guard let current = try credentials.load(account: account) else {
+            throw AuthError.noStoredCredential
+        }
+        if let token = current.accessToken,
+            current.isAccessTokenValid(at: clock.now(), skew: config.refreshSkew) {
+            return token
+        }
+        if try records.record(for: account)?.needsReauthorization == true {
+            throw AuthError.needsReauthorization
+        }
+
+        return try await refreshHoldingLock(credential: current)
+    }
+
+    private func refreshHoldingLock(credential: StoredCredential) async throws -> AccessToken {
+        var attempt = 0
+        while true {
+            do {
+                let response = try await endpoint.refresh(refreshToken: credential.refreshToken)
+                // Spec R19 — write the new access token and expiry back, preserving the
+                // existing refresh token when the response omits one.
+                let updated = credential
+                    .replacingRefreshToken(response.refreshToken)
+                    .replacingAccessToken(
+                        response.accessToken,
+                        expiry: clock.now().addingTimeInterval(response.expiresIn)
+                    )
+                try credentials.save(updated)
+                try clearTransientError(account: credential.accountID)
+                log.info("refreshed access token for account \(credential.accountID)")
+                return response.accessToken
+            } catch let error as AuthError {
+                switch error {
+                case .terminal(let reason):
+                    try latchNeedsReauthorization(account: credential.accountID, reason: reason)
+                    throw error
+                case .transient:
+                    // Spec R21 — never a sign-out, and the account state is untouched.
+                    guard attempt + 1 < config.maxRefreshAttempts else {
+                        log.error("giving up on transient refresh failure after \(attempt + 1) attempts", error: error)
+                        throw error
+                    }
+                    let delay = backoff.delay(forAttempt: attempt, jitter: jitter)
+                    log.notice("transient refresh failure, retrying in \(delay)s")
+                    try await sleeper.sleep(delay)
+                    attempt += 1
+                default:
+                    throw error
+                }
+            }
+        }
+    }
+
+    /// Spec R22 — latch, publish to both processes, stop refreshing until a repair completes.
+    public func latchNeedsReauthorization(account: String, reason: TerminalTokenError) throws {
+        var record = try records.record(for: account) ?? AccountRecord(accountID: account, email: "")
+        record.connectionState = .needsReauthorization
+        record.lastErrorClass = .terminal
+        if record.connectionEndedAt == nil { record.connectionEndedAt = clock.now() }
+        try records.upsert(record)
+        broadcast.post(.needsReauthorization)
+        log.error("account \(account) needs reauthorization (\(reason.rawValue))")
+    }
+
+    private func clearTransientError(account: String) throws {
+        guard var record = try records.record(for: account) else { return }
+        guard record.lastErrorClass != .none || record.connectionState != .connected else { return }
+        // A transient failure never moved the account out of `.connected` (R21), so this only
+        // clears the error class it recorded on the way past.
+        if record.connectionState == .connected {
+            record.lastErrorClass = .none
+            try records.upsert(record)
+        }
+    }
+}
