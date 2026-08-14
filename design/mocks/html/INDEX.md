@@ -236,8 +236,14 @@ measured, so they are written down rather than remembered.
   written down rather than left as a silent regression in coverage. It is still the mock to check in
   a real browser.
 
-The rule both cases teach: **when a capture looks wrong, measure the computed style before changing
-the CSS.** Changing correct code to satisfy a broken renderer is the more expensive error, because
+- **No native form control is drawn at all.** Obscura renders `<input>` and `<select>` as nothing,
+  so a screenshot of a settings surface shows labels with empty space beside them. Twenty-six
+  controls across seven mocks are invisible this way — `settings-sync` alone has eight — which makes
+  those surfaces largely unreviewable by looking. `visual-gate.sh` now lists them so the gap is
+  stated rather than discovered by mistaking it for a missing control.
+
+The rule all three cases teach: **when a capture looks wrong, measure the computed style before
+changing the CSS.** Changing correct code to satisfy a broken renderer is the more expensive error, because
 the result is then wrong in every real browser.
 
 ## Judged looking pass — 2026-08-15 (20 of 40)

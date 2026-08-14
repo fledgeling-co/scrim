@@ -83,6 +83,29 @@ for r in bad:
 sys.exit(1 if (bad or errs) else 0)
 PY
 
+# Informational, never a failure: which surfaces the captures cannot show in full.
+# Obscura renders no native form controls, so a checkbox, radio or select is simply absent
+# from a screenshot while being present in the DOM and in the computed styles. A judged
+# looking pass over these surfaces will see labels with nothing beside them and read it as a
+# missing control, which is wrong. Static, so it costs nothing and cannot be thrown by the
+# engine it is describing.
+python3 - "$(dirname "$0")/../design/mocks/html" <<'PYEOF'
+import pathlib, re, sys
+root = pathlib.Path(sys.argv[1])
+rows = []
+for f in sorted(root.glob('*.html')):
+    n = len(re.findall(r'<(?:input|select)\b', f.read_text()))
+    if n:
+        rows.append((f.name, n))
+if rows:
+    total = sum(n for _, n in rows)
+    print(f"  native form controls: {total} across {len(rows)} mock(s) — obscura draws none of "
+          f"them, so their screenshots omit every checkbox, radio and select. Review these from "
+          f"the markup or a real browser, not from a capture.")
+    for name, n in rows:
+        print(f"    {name}  {n}")
+PYEOF
+
 # The tone rule, checked over every mock rather than the ones anybody happened to open.
 # Separate from the probe run above because it is static: it reads the markup, needs no
 # browser, and is therefore unaffected by the surfaces obscura cannot lay out.
