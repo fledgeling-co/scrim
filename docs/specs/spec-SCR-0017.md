@@ -416,29 +416,36 @@ discard the local copy.
 - **A7** — The clause 1 pre-commit read is a `files.get` (5 units) on a field-restricted mask, not a
   `files.list`.
 
-## Open questions
+## Decisions (formerly open questions)
 
-- **Q1** — Do we ever offer a real diff? Deferred out of this release (A1); revisit once we know how often
-  conflicts actually fire in the field.
-- **Q2** — Does `modifyItem` completing successfully with the server item cause the system to discard the
-  local copy immediately, or does it keep it until the next fetch? Clause 8's ordering is correct either
-  way, but the answer determines whether AC5 needs a settle window. Measure on a live domain.
-- **Q3** — Does the framework's case-insensitive collision check compare with Unicode normalisation
-  (NFC/NFD) as well as case? If it does, clause 10's equality predicate must normalise too, or a folder
-  containing precomposed and decomposed forms of one name hits the same trap. Measure.
-- **Q4** — What does the system do with `filenameCollision` returned from `createItem` — does it retry
-  with a system-chosen name, or surface to the user? Determines whether clause 7's disambiguation is
-  needed on the create path as well as the conflict-copy path.
-- **Q5** — Is the sibling list needed for clause 7's case-insensitive check already resident from the
-  SCR-0005 enumeration cache, or does it cost a `files.list` (100 units) per conflict?
-- **Q6** — How long may a `modifyItem` completion handler block before the system times it out or kills
-  the extension, and does that ceiling scale with anything the extension controls? Clause 8 holds the
-  handler open for a whole conflict-copy upload, and no reviewed source — corpus or SDK header — states a
-  deadline. R7 is the risk; measure on a live domain with clone sizes spanning 1 MB to 5 GB, and record
-  what the system does at the ceiling. Until this is answered, clause 8's ordering is correct but its
-  cost on large files is unknown. (An earlier draft cited a "Q6" that did not exist in this spec, to
-  settle whether `files.update` can write `createdTime`; clause 11 no longer keys on `createdTime`, so
-  that question is gone rather than renumbered.)
+Settled 2026-08-15 (`docs/reviews/decisions-SCR-0017.md`).
+
+- **Which colour carries a conflict? `--bad`**, one colour across the Finder needs-attention badge and
+  the menu-bar pill. `menubar-conflicts.html` uses `pill-lamp` and needs the edit; `DESIGN.md` does
+  not change — the lamp is reserved for materialization, and spending it on a conflict spends the one
+  thing that means something.
+- **Does the product need a real diff? No**, not as specified. Compare reveals both files in Finder
+  and stops there. This is not held open pending field frequency: a diff is a different product
+  surface, and `DESIGN.md`'s rule is already that a conflict is not resolved by choosing — both
+  versions survive and the user deletes one.
+- **Does the system re-fetch after a conflict write? Yes.** It unlinks the *clone URL* when the
+  completion handler returns and then calls `fetchContents` to pull the returned `contentVersion` and
+  replace the on-disk bytes. AC1 and AC5 keep an assertion on that sequence rather than assuming it.
+- **Case folding in the collision check.** The question was the wrong one. **The framework's
+  collision check is case-insensitive — that is in the shipping header, not a forum post** — and
+  whether Apple additionally folds NFC/NFD does not change what this spec must do, because our own
+  disambiguation (SCR-0005 clause 6) runs first and is deterministic by `fileId`.
+- **What happens on a name collision at create?** On a replicated extension the system **bounces**
+  one item to a system-chosen name (`a.txt` → `a 2.txt`) and calls `createItemBasedOnTemplate`
+  **again**. It does not present a replace sheet. Anything built expecting a sheet would wait for an
+  event that never arrives.
+- **Where does the sibling-name lookup read from?** SCR-0001's `items` table, keyed
+  `(domain_id, parent_id)`. **No `files.list` on the conflict path** — a network call there would put
+  a Drive round trip inside a rename.
+- **Is there a deadline for the conflict upload?** **There is no numeric deadline in the SDK and this
+  spec does not invent one.** The system grants time while content is passed and interrupts if
+  progress stops. Writing a timeout we made up would produce a failure mode the framework does not
+  have.
 
 ## Risks
 
