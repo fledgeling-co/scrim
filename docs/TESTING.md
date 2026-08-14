@@ -51,6 +51,16 @@ message rather than being deleted:
 - **`SCRIM_LOOPBACK_LIVE_TEST=1`** binds a real `127.0.0.1` listener for the OAuth loopback
   round trip. Off by default: binding a listening socket can raise a firewall prompt, and a
   gate that can hang is worse than one that skips.
+- **`SCRIM_MEMORY_CURVE=1`** runs SCR-0005 AC6, the enumeration memory curve
+  (`Tests/AppCoreTests/Enumeration/MemoryCurveTests.swift`). Off by default because it enumerates a
+  220,000-item synthetic corpus and takes about 70 s. It carries a **positive control** — the same
+  instrument pointed at an enumeration that deliberately keeps every page — because a memory
+  measurement whose failure mode is "it saw nothing and reported a flat curve" proves nothing on
+  its own. Measured 2026-08-15: the shipping enumerator held 278 KB at 10,000 items and 557 KB at
+  100,000, against a control holding 6.9 MB then 65.7 MB. The criterion's 15% bound is **not met**
+  (the ratio is 2.0) and the assertion is deliberately left where it is: the residual is SQLite's
+  page cache growing with the row count, quantised to 4 KiB pages, and separating that from the
+  enumerator needs a fresh process per corpus size. Recorded as a partial with its numbers.
 
 ## Checks that read the tree rather than the code (SCR-0008)
 
