@@ -1,7 +1,7 @@
 # ORCHESTRATOR — Scrim remaining-work plan & ledger
 
-**Status:** Wave 1 complete — SCR-0001/0002/0003 all merged, no worktrees open
-**Updated:** 2026-08-15 02:55 — 107 tests / 6 skipped / 0 failures on merged main. Wave 2 (SCR-0004, SCR-0008) is unblocked.
+**Status:** Wave 2 building (SCR-0004, SCR-0008); every spec under out-of-family review
+**Updated:** 2026-08-15 03:10 — wave 1 merged (107 tests green). 16/18 specs have an applied out-of-family review; SCR-0012/0013 in flight.
 
 ## How to resume
 You are the fleet orchestrator (ship-fleet skill). Read this file top to bottom, reconcile
@@ -111,6 +111,27 @@ rather than as a bug report.
   baseline, which a File Provider extension needs either way, so nothing is blocked.
 
 ## Event log (append-only, newest first)
+- 2026-08-15 03:10 **The out-of-family review lane has become the most productive thing in this run,
+  and it is worth saying why so it is not treated as optional later.** It runs on grok-4.6 via xAI,
+  so it costs the Anthropic gateway nothing and cannot starve a build wave — which is what makes it
+  the right work to do *alongside* builds rather than instead of them. Across ten specs it has found:
+
+  - a **data-loss path** (SCR-0007 R24: `excludedFromSync` makes the system download an item and
+    every descendant and then `deleteItem` it — editing a Google Doc would have deleted it);
+  - a **silent-corruption path** (SCR-0007: every Drive write omitted `supportsAllDrives`, so a
+    Shared Drive delete 404s, is read as "already gone", and reports success while the file survives);
+  - a **schema defect in merged code** (SCR-0001: `items`/`pins` keyed on `file_id` alone, so two
+    accounts sharing one Shared Drive collide);
+  - an **API that does not exist** (SCR-0008 c20: `NSFileProviderManager.domains`);
+  - **two mechanisms that do nothing** on a replicated extension (SCR-0009 c5's
+    `isDownloaded`/`isDownloading`; SCR-0009 c13's `metadataVersion` bump);
+  - and a **corpus claim that contradicts the header** (SCR-0008: `globalProgress` idles at 1 and
+    `finished`, not at 0 — the spec followed `claude-local.md` over the SDK).
+
+  The pattern worth carrying: **the majority are cross-spec contradictions, which single-spec review
+  structurally cannot find**, and several passed their own acceptance criteria while broken. Two of
+  the corrections overturned text *this session* had just written and been confident about.
+
 - 2026-08-15 03:00 **A schema defect is sitting in merged code, and it is the highest-priority item
   in the project right now.** `items` and `pins` are keyed `PRIMARY KEY (file_id)` while carrying
   `domain_id` as an ordinary column; `pin_membership` is keyed `(pin_root_id, file_id)`. Drive
