@@ -6,7 +6,8 @@ BP §15 posture: bias toward end-to-end coverage over unit tests; type checking 
 
 | Surface | Harness | Run | Covers |
 |---|---|---|---|
-| `apps/web` | Playwright (`e2e/`) | `pnpm --filter web test:e2e` | golden-path flows; build suites with the acceptance-e2e skill. **Not reached by `pnpm -r test`** — see below |
+| `apps/web` | Vitest (`lib/**/*.test.ts`) | `pnpm test` / `pnpm gate` | pure `lib/` logic. Today: `lib/site.ts`'s two honesty rules — artifact mode needs the flag **and** a URL, and the compatibility line is withheld in holding mode whatever is configured (R19/R20) |
+| `apps/web` | Playwright (`e2e/`) | `pnpm --filter web test:e2e` | golden-path flows; build suites with the acceptance-e2e skill. **Not reached by `pnpm test`** — see below |
 | `apps/macos` | XCTest over SPM `AppCore` | `cd apps/macos && swift test` | UI-free app logic (keep AppMain a thin shell) |
 | `apps/macos` | XCTest over SPM `AppUI` | `cd apps/macos && swift test` | SwiftUI screens and their copy. Views live in the `AppUI` SPM target, not `AppMain`, so `swift build` compiles them — a view written into `AppMain` is only ever built by Xcode and ships outside the gate |
 | `apps/macos` shared store | XCTest over SPM `SyncStore` | `cd apps/macos && swift test` | schema, migrations, the transfer queue, role discipline, WAL bounds, credential audit, domain purge ([SPM] lane only — see below) |
@@ -23,15 +24,31 @@ a target run on every change — but it is exactly the shape of gap that lets a 
 than it looks. It is written down here so the reader knows the boundary rather than inferring the
 wrong one:
 
-- **`pnpm -r test` covers:** the Swift suites, and nothing in `apps/web`.
+- **`pnpm test` (= `turbo run test`) covers:** `apps/web`'s vitest lane. It does **not** run the
+  Swift suites — those are `cd apps/macos && swift test`, and no JS task shells out to them.
 - **`pnpm --filter web test:e2e` covers:** the marketing page's rendered behaviour, accessibility
   and theme assertions. Run it before merging anything that touches `apps/web`, and after a batch
   of unrelated merges — it was run on 2026-08-15 at 33 passed / 2 skipped with eight items merged
   since the last time apps/web itself changed.
-- **Nothing covers** the two together, because there is nothing that needs both.
+- **Nothing covers** all three together, because nothing needs them together.
 
-If a fast unit lane ever exists for `lib/`, it belongs in `test` and this note shrinks to the first
-bullet.
+**The unit lane this note used to wish for now exists** (2026-08-15). The section previously said
+*"if a fast unit lane ever exists for `lib/`, it belongs in `test`"* — and until then `apps/web`'s
+`test` script was `echo 'unit tests: add vitest for pure lib/ logic (BP §15)'`, so
+`pnpm -r --if-present test` exited 0 having run nothing. The goal harness's `tests` gate accepted
+that, and its other clause (">=1 test file exists") was satisfied by the Playwright specs, so the
+whole gate was green end to end without executing an assertion.
+
+Two things had to change, and the second is the one that is easy to miss: the script became
+`vitest run`, **and** `test` was added to the pre-push hook and to `pnpm gate`, which ran only
+lint/typecheck/build. `turbo.json` had declared a `test` task all along and nothing invoked it. A
+test script, a task and a gate that does not call it is three things that each look present while
+the composition does nothing.
+
+The vitest config includes `lib/` only. `e2e/` uses the same `.spec.ts` suffix, so a default glob
+would load `@playwright/test` outside a Playwright runner and fail in a way that reads as a product
+defect. `server-only` is aliased to an empty module for the unit run alone — it throws by design
+outside a server component — and the real guard is untouched everywhere else.
 
 ## Finder custom actions: what the gate can and cannot see (SCR-0010)
 
@@ -424,3 +441,33 @@ The three states this feature can actually distinguish, and what each does: **no
 = 0`** is *no thumbnail*, `(nil, nil)`, zero calls; a **stored link** fetches. Access is decided by
 the presence of `thumbnailLink` and never by `hasThumbnail` — Drive's own reference says
 `hasThumbnail` "doesn't indicate whether the requesting app has access to the thumbnail".
+
+## The mock set's gates (design/mocks)
+
+`scripts/visual-gate.sh` runs all 40 mocks × 2 themes through `design/mocks/probe.js` and reports
+**three things separately**, because conflating them is how a clean sweep gets claimed over a page
+that never rendered:
+
+1. **What it measured** — contrast composited over the real background, child overflow via
+   `scrollWidth`, and clipped labels against an off-screen span carrying the element's font. The
+   denominator is printed (`runs 80/80 · text nodes examined N`), because "0 failures" over 0
+   examined nodes is a gate that never ran and reads identically to a clean one.
+2. **What it could not measure** — any text-bearing block whose box has zero width. Obscura is a
+   Rust engine, not packaged Chrome, and it has reported block divs at 0×64 whose identically-marked
+   siblings measured 238×28. Every check above is a comparison of box measurements, so a zero-width
+   box makes them meaningless rather than clean. Those runs print as NOT MEASURABLE and deliberately
+   **do not fail** the gate: failing would make an engine gap look like a design defect, and hiding
+   it would let a clean sweep stand over an unrendered page.
+3. **What the markup says** — `scripts/mock-tone-check.py` fails when a non-fault state is painted
+   in the fault tone. `DESIGN.md` is explicit that rate limiting, going offline and a paused quota
+   are the system working as designed; `ErrorClass` groups them as non-faults. It is static, so it
+   is unaffected by anything obscura cannot lay out, and it carries a `--self-test` built from the
+   markup that actually shipped (`pill-bad` + "both kept" must be caught, `pill-cool` + "both kept"
+   must not) — a checker that cannot fail is not a checker.
+
+**Two obscura capture limits are documented in `design/mocks/html/INDEX.md`**, both found by nearly
+acting on them as design defects: a spread-only `box-shadow` ring is painted as a solid fill, and
+one surface drops spaces from rows containing a floated shortcut. Computed styles are reliable;
+screenshots are not. **Measure the computed style before changing the CSS** — changing correct code
+to satisfy a broken renderer is wrong in every real browser.
+
