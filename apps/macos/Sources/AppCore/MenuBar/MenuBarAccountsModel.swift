@@ -78,7 +78,7 @@ public enum MenuBarAccountsModel {
         quota: DriveQuotaProviding
     ) -> [MenuBarAccountRow] {
         links.links.map { link in
-            let domainID = link.domain?.identifier
+            let domainID = link.domain?.identifier.rawValue
             let activity: DomainActivity
             if let domainID, let known = activities[domainID] {
                 activity = known

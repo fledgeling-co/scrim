@@ -11,7 +11,7 @@ import XCTest
 /// user disabled in System Settings, which we cannot write anyway.
 final class PauseControllerTests: XCTestCase {
     func testPauseDisconnectsEveryEligibleDomainOnceWithTheReasonFinderShows() async {
-        let manager = RecordingDomainManager(domains: [
+        let manager = RecordingPauseManager(domains: [
             MenuBarFixtures.domain("a"),
             MenuBarFixtures.domain("b"),
         ])
@@ -34,7 +34,7 @@ final class PauseControllerTests: XCTestCase {
     }
 
     func testResumeReconnectsEveryEligibleDomainOnce() async {
-        let manager = RecordingDomainManager(domains: [MenuBarFixtures.domain("a")])
+        let manager = RecordingPauseManager(domains: [MenuBarFixtures.domain("a")])
         let controller = PauseController(manager: manager)
         _ = await controller.resume(accounts: [MenuBarFixtures.account("a")])
 
@@ -43,7 +43,7 @@ final class PauseControllerTests: XCTestCase {
 
     /// The first zero: a signed-out account is registered and disconnected, and must not be woken.
     func testResumeIssuesZeroCallsForASignedOutAccount() async {
-        let manager = RecordingDomainManager(domains: [
+        let manager = RecordingPauseManager(domains: [
             MenuBarFixtures.domain("a"),
             MenuBarFixtures.domain("out"),
         ])
@@ -64,7 +64,7 @@ final class PauseControllerTests: XCTestCase {
 
     /// The second zero: the System Settings switch is not ours to fight.
     func testResumeIssuesZeroCallsForAUserDisabledDomain() async {
-        let manager = RecordingDomainManager(domains: [
+        let manager = RecordingPauseManager(domains: [
             MenuBarFixtures.domain("a"),
             MenuBarFixtures.domain("off", userEnabled: false),
         ])
@@ -79,7 +79,7 @@ final class PauseControllerTests: XCTestCase {
     }
 
     func testPauseIssuesZeroCallsForTheSameTwoExclusions() async {
-        let manager = RecordingDomainManager(domains: [
+        let manager = RecordingPauseManager(domains: [
             MenuBarFixtures.domain("out"),
             MenuBarFixtures.domain("off", userEnabled: false),
         ])
@@ -94,7 +94,7 @@ final class PauseControllerTests: XCTestCase {
     // MARK: - AC6
 
     func testAPartialPauseNamesTheStillRunningDomainAndScopesTheRetryToIt() async {
-        let manager = RecordingDomainManager(
+        let manager = RecordingPauseManager(
             domains: [MenuBarFixtures.domain("a"), MenuBarFixtures.domain("b", displayName: "Work")],
             failingDomains: ["b"]
         )
@@ -124,7 +124,7 @@ final class PauseControllerTests: XCTestCase {
     }
 
     func testRetryTouchesOnlyTheNamedDomains() async {
-        let manager = RecordingDomainManager(
+        let manager = RecordingPauseManager(
             domains: [MenuBarFixtures.domain("a"), MenuBarFixtures.domain("b")],
             failingDomains: ["b"]
         )
@@ -148,7 +148,7 @@ final class PauseControllerTests: XCTestCase {
     }
 
     func testAFailureFetchingDomainsIsReportedRatherThanSwallowed() async {
-        let manager = RecordingDomainManager(domains: [], domainsThrows: true)
+        let manager = RecordingPauseManager(domains: [], domainsThrows: true)
         let controller = PauseController(manager: manager)
         let outcome = await controller.pause(accounts: [])
         XCTAssertEqual(outcome.outcomes, [])

@@ -44,7 +44,7 @@ public enum StatusDerivation {
         }
 
         return DomainActivityResult(
-            domainID: input.domain.identifier,
+            domainID: input.domain.identifier.rawValue,
             isEligible: eligible,
             activity: activity
         )

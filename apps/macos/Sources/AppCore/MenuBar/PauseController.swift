@@ -7,13 +7,12 @@ import Foundation
 /// running extension, and **nowhere else, no custom XPC command** (clause 9, SCR-0004 clause 22).
 /// An earlier draft routed both over XPC, which made the extension-not-running path the way you
 /// *fail to pause*.
-public protocol DomainManaging: Sendable {
-    /// `+[NSFileProviderManager getDomainsWithCompletionHandler:]`. There is no `domains` property
-    /// on the manager; the spec named one and it does not exist.
-    func domains() async throws -> [DomainSnapshot]
-    func disconnect(domainID: String, reason: String) async throws
-    func reconnect(domainID: String) async throws
-}
+// `DomainManaging` is SCR-0004's (`Domains/DomainManaging.swift`) — the canonical framework seam
+// for the whole app. SCR-0008 originally declared its own three-method version with `String`
+// identifiers; both landed in `AppCore` from parallel builds and the compiler reported
+// `'DomainManaging' is ambiguous for type lookup`. SCR-0004's is a strict superset (it adds `add`
+// and `removeDomain`) and its identifiers are the validated `DomainIdentifier` rather than a raw
+// string, so this file uses it and declares nothing of its own.
 
 /// The reason string Finder itself displays (clause 9, `menubar-popover-paused.html`). It is
 /// user-facing copy shown by another app's UI, which is why it is a stated constant rather than a
@@ -136,7 +135,7 @@ public actor PauseController {
     ) async -> PauseOutcome {
         let domains: [DomainSnapshot]
         do {
-            domains = try await manager.domains()
+            domains = try await manager.getDomains()
         } catch {
             // Reported rather than swallowed: a Pause that quietly does nothing is worse than one
             // that says it could not read the domain list.
@@ -148,12 +147,12 @@ public actor PauseController {
         var skipped: [DomainOutcome] = []
 
         for domain in domains {
-            if let subset, !subset.contains(domain.identifier) { continue }
+            if let subset, !subset.contains(domain.identifier.rawValue) { continue }
             let state = links.connectionState(forDomain: domain.identifier)
             guard PauseController.isEligible(domain: domain, connectionState: state) else {
                 skipped.append(
                     DomainOutcome(
-                        domainID: domain.identifier,
+                        domainID: domain.identifier.rawValue,
                         displayName: domain.displayName,
                         succeeded: false,
                         failureDescription: nil
@@ -164,13 +163,13 @@ public actor PauseController {
             do {
                 switch action {
                 case .pause:
-                    try await manager.disconnect(domainID: domain.identifier, reason: reason)
+                    try await manager.disconnect(domain.identifier, reason: reason)
                 case .resume:
-                    try await manager.reconnect(domainID: domain.identifier)
+                    try await manager.reconnect(domain.identifier)
                 }
                 outcomes.append(
                     DomainOutcome(
-                        domainID: domain.identifier,
+                        domainID: domain.identifier.rawValue,
                         displayName: domain.displayName,
                         succeeded: true
                     )
@@ -178,7 +177,7 @@ public actor PauseController {
             } catch {
                 outcomes.append(
                     DomainOutcome(
-                        domainID: domain.identifier,
+                        domainID: domain.identifier.rawValue,
                         displayName: domain.displayName,
                         succeeded: false,
                         failureDescription: String(describing: error)

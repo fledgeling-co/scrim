@@ -70,7 +70,11 @@ public struct FileProviderDomainManager: DomainManaging {
     /// `NSFileProviderManager(for:)` returns `nil` for a domain the system does not know, which
     /// is a reachable state rather than a programming error — a repair row exists precisely
     /// because a domain can be missing. Treated as "nothing to disconnect".
-    private func manager(for identifier: DomainIdentifier) throws -> NSFileProviderManager? {
+    ///
+    /// Module-internal rather than private because SCR-0008's `FileProviderProgressSource` needs
+    /// the same manager to retain `globalProgress(for:)`, and two copies of "which domain value
+    /// does `NSFileProviderManager(for:)` get" is where they would drift apart.
+    func manager(for identifier: DomainIdentifier) throws -> NSFileProviderManager? {
         let domain = NSFileProviderDomain(
             identifier: NSFileProviderDomainIdentifier(rawValue: identifier.rawValue),
             displayName: identifier.rawValue

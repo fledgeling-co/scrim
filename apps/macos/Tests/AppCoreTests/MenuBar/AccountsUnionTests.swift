@@ -36,7 +36,7 @@ final class AccountsUnionTests: XCTestCase {
         XCTAssertEqual(links.links.count, 1)
         XCTAssertEqual(links.links.first?.isOrphanDomain, false)
         XCTAssertEqual(links.links.first?.isUnregisteredAccount, false)
-        XCTAssertEqual(links.connectionState(forDomain: "a"), .connected)
+        XCTAssertEqual(links.connectionState(forDomain: MenuBarFixtures.identifier("a")), .connected)
     }
 
     func testTheAccountsListRendersTheUnionWithNoActiveAccountMode() {

@@ -9,24 +9,23 @@ import Foundation
 /// account record, not a `getDomains` hit.
 public enum AccountDomainMatching {
     /// One `NSFileProviderDomain` per Google account (clause: "Accounts are domains"), joined on
-    /// the account id.
+    /// the identifier the account record carries.
     ///
-    /// SCR-0004 registers the domains and has not merged, so the join lives here, in one function,
-    /// rather than being spelled inline at four call sites: when 0004 lands a different identifier
-    /// scheme, this is the one place that changes.
-    public static func domainIdentifier(forAccount accountID: String) -> String { accountID }
-
+    /// SCR-0004 has merged and landed exactly the different identifier scheme this file was
+    /// written to absorb: `AccountRecord.domainIdentifier` is a stable UUID minted at first
+    /// sign-in (R2/R3), not the account id, so the join reads that field rather than assuming the
+    /// two strings are the same.
     public static func match(
         accounts: [AccountRecord],
         domains: [DomainSnapshot]
     ) -> AccountDomainLinks {
-        var byIdentifier: [String: DomainSnapshot] = [:]
+        var byIdentifier: [DomainIdentifier: DomainSnapshot] = [:]
         for domain in domains { byIdentifier[domain.identifier] = domain }
 
         var links: [AccountDomainLink] = []
-        var claimed: Set<String> = []
+        var claimed: Set<DomainIdentifier> = []
         for account in accounts.sorted(by: { $0.accountID < $1.accountID }) {
-            let identifier = domainIdentifier(forAccount: account.accountID)
+            let identifier = account.domainIdentifier
             let domain = byIdentifier[identifier]
             if domain != nil { claimed.insert(identifier) }
             links.append(AccountDomainLink(account: account, domain: domain))
@@ -51,8 +50,9 @@ public struct AccountDomainLink: Equatable, Sendable, Identifiable {
         self.domain = domain
     }
 
+    /// The row's SwiftUI identity, which is a string on both surfaces that render it.
     public var id: String {
-        account?.accountID ?? domain?.identifier ?? ""
+        account?.accountID ?? domain?.identifier.rawValue ?? ""
     }
 
     /// A domain with no account record behind it.
@@ -69,11 +69,11 @@ public struct AccountDomainLinks: Equatable, Sendable {
         self.links = links
     }
 
-    public func connectionState(forDomain domainID: String) -> AccountConnectionState? {
+    public func connectionState(forDomain domainID: DomainIdentifier) -> AccountConnectionState? {
         links.first { $0.domain?.identifier == domainID }?.account?.connectionState
     }
 
-    public func link(forDomain domainID: String) -> AccountDomainLink? {
+    public func link(forDomain domainID: DomainIdentifier) -> AccountDomainLink? {
         links.first { $0.domain?.identifier == domainID }
     }
 }

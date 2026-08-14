@@ -83,11 +83,11 @@ public final class MenuBarModel {
 
     public func refresh() async {
         let now = self.now()
-        let domains = (try? await domainManager.domains()) ?? []
+        let domains = (try? await domainManager.getDomains()) ?? []
         let accounts = (try? data.accounts()) ?? []
         let links = AccountDomainMatching.match(accounts: accounts, domains: domains)
 
-        retainProgressIfNeeded(for: domains.map(\.identifier))
+        retainProgressIfNeeded(for: domains.map(\.identifier.rawValue))
         let readouts = progressObserver?.readouts(at: now) ?? []
         let throughput = sampler.ingest(readouts, at: now)
 
@@ -102,7 +102,10 @@ public final class MenuBarModel {
 
         for domain in domains {
             let identifier = domain.identifier
-            let domainErrors = (try? data.errors(domainID: identifier)) ?? []
+            // The shared store, the retained progress readouts and the view-model dictionaries are
+            // all keyed by the raw string; only the domain layer speaks `DomainIdentifier`.
+            let domainID = identifier.rawValue
+            let domainErrors = (try? data.errors(domainID: domainID)) ?? []
             errorRows.append(contentsOf: domainErrors)
 
             let input = DomainInput(
@@ -111,38 +114,38 @@ public final class MenuBarModel {
                 // Three of the four failure classes are normal operation; only a fault turns the
                 // status item.
                 hasFaultRows: domainErrors.contains(where: \.isFault),
-                pauseFailed: failedPauseDomains.contains(identifier),
-                progress: readouts.filter { $0.domainID == identifier },
-                lastCompletedAt: try? data.lastCompletedAt(domainID: identifier)
+                pauseFailed: failedPauseDomains.contains(domainID),
+                progress: readouts.filter { $0.domainID == domainID },
+                lastCompletedAt: try? data.lastCompletedAt(domainID: domainID)
             )
             inputs.append(input)
-            activities[identifier] = StatusDerivation.activity(
+            activities[domainID] = StatusDerivation.activity(
                 for: input,
                 now: now,
                 completeHoldSeconds: completeHoldSeconds
             ).activity
 
-            let count = (try? data.itemCount(domainID: identifier)) ?? 0
-            itemCounts[identifier] = count
+            let count = (try? data.itemCount(domainID: domainID)) ?? 0
+            itemCounts[domainID] = count
             totalItems += count
 
-            for transfer in (try? data.transfers(domainID: identifier)) ?? [] {
+            for transfer in (try? data.transfers(domainID: domainID)) ?? [] {
                 let name =
-                    (try? data.itemName(domainID: identifier, fileID: transfer.fileId))
+                    (try? data.itemName(domainID: domainID, fileID: transfer.fileId))
                     ?? transfer.fileId
                 if let row = TransferRowMapping.row(for: transfer, name: name) {
                     rows.append(row)
                 }
             }
 
-            for occupancy in (try? data.pinOccupancy(domainID: identifier)) ?? [] {
+            for occupancy in (try? data.pinOccupancy(domainID: domainID)) ?? [] {
                 let name =
-                    (try? data.itemName(domainID: identifier, fileID: occupancy.pinRootId))
+                    (try? data.itemName(domainID: domainID, fileID: occupancy.pinRootId))
                     ?? occupancy.pinRootId
                 pinnedRoots.append(PinnedRootMapping.row(for: occupancy, name: name))
             }
 
-            if let summary = try? pending.pendingSummary(domainID: identifier), summary.isTruncated {
+            if let summary = try? pending.pendingSummary(domainID: domainID), summary.isTruncated {
                 truncated = true
             }
         }
@@ -165,7 +168,7 @@ public final class MenuBarModel {
         let pinnedTotal = PinnedRootMapping.total(of: pinnedRoots)
         let storage = domains.first.map { domain in
             StorageViewModel.make(
-                domainID: domain.identifier,
+                domainID: domain.identifier.rawValue,
                 quota: quota,
                 local: localBytes,
                 now: now

@@ -123,8 +123,10 @@ public struct StoreMenuBarDataSource: MenuBarDataSource, @unchecked Sendable {
         return active + failed
     }
 
+    /// Identity is (domain, fileId): Drive's `fileId` is unique per resource, not per account, so
+    /// a `fileId` alone does not address a row.
     public func itemName(domainID: String, fileID: String) throws -> String? {
-        try store.item(fileId: fileID)?.name
+        try store.item(domainId: domainID, fileId: fileID)?.name
     }
 
     public func pinOccupancy(domainID: String) throws -> [PinOccupancy] {

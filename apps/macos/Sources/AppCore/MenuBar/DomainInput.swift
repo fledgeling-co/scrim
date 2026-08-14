@@ -1,36 +1,12 @@
 import Foundation
 
-/// What a File Provider domain looks like to this app, freshly fetched.
-///
-/// SCR-0004 owns domain registration; until it lands, the shape it hands over is declared here so
-/// every acceptance criterion runs under `swift test` with no extension and no signing (clause 26,
-/// A3). `FileProviderDomainManager` is the concrete adapter over
-/// `+[NSFileProviderManager getDomainsWithCompletionHandler:]` — the call that exists. There is no
-/// `NSFileProviderManager.domains` property; an earlier draft of the spec named one.
-public struct DomainSnapshot: Equatable, Sendable, Identifiable {
-    public let identifier: String
-    public let displayName: String
-    /// The domain stays present and browsable while disconnected; the extension simply stops
-    /// receiving updates (`NSFileProviderDomain.h` 173–176).
-    public let isDisconnected: Bool
-    /// The System Settings switch. SCR-0004 clause 24 forbids `reconnect` on a domain the user
-    /// disabled there, and we cannot write it back.
-    public let userEnabled: Bool
-
-    public var id: String { identifier }
-
-    public init(
-        identifier: String,
-        displayName: String,
-        isDisconnected: Bool = false,
-        userEnabled: Bool = true
-    ) {
-        self.identifier = identifier
-        self.displayName = displayName
-        self.isDisconnected = isDisconnected
-        self.userEnabled = userEnabled
-    }
-}
+// What a File Provider domain looks like to this app, freshly fetched, is `DomainSnapshot` —
+// SCR-0004's (`Domains/DomainSnapshot.swift`). Both builds declared one with the same four fields;
+// SCR-0004's carries a validated `DomainIdentifier` where this one carried a raw `String`, so that
+// is the one that survives, and `Identifiable` was added there for the SwiftUI lists this feature
+// builds. The adapter over `+[NSFileProviderManager getDomainsWithCompletionHandler:]` is
+// SCR-0004's `FileProviderDomainManager` for the same reason. There is no
+// `NSFileProviderManager.domains` property; an earlier draft of the spec named one.
 
 /// Everything clause 4 derives one domain's activity from: that domain's account row, its freshly
 /// fetched `NSFileProviderDomain`, its store error rows and its retained progress.

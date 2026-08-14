@@ -26,7 +26,13 @@ final class Recorder<Value>: @unchecked Sendable {
 
 /// Records every call in order, so "zero calls" is asserted positively off a log rather than being
 /// the accidental pass of a broken fake (AC5).
-final class RecordingDomainManager: DomainManaging, @unchecked Sendable {
+///
+/// Named for pause rather than for domains because `AppCore` ships SCR-0004's own
+/// `RecordingDomainManager` over the same protocol, and a second type of that name in the test
+/// module would shadow it for the `Domains` suites. This one records only what clause 9 and
+/// clause 10 exercise; `add` and `removeDomain` are SCR-0004's surface and are never reached from
+/// here.
+final class RecordingPauseManager: DomainManaging, @unchecked Sendable {
     enum Call: Equatable {
         case domains
         case disconnect(domainID: String, reason: String)
@@ -36,6 +42,8 @@ final class RecordingDomainManager: DomainManaging, @unchecked Sendable {
     struct InjectedFailure: Error, Equatable {
         let domainID: String
     }
+
+    struct Unreached: Error {}
 
     private let lock = NSLock()
     private var snapshots: [DomainSnapshot]
@@ -53,18 +61,28 @@ final class RecordingDomainManager: DomainManaging, @unchecked Sendable {
         self.domainsThrows = domainsThrows
     }
 
-    func domains() async throws -> [DomainSnapshot] {
+    func getDomains() async throws -> [DomainSnapshot] {
         record(.domains)
         if domainsThrows { throw InjectedFailure(domainID: "") }
         return snapshots
     }
 
-    func disconnect(domainID: String, reason: String) async throws {
+    /// Clause 9 is disconnect/reconnect only. Registration is SCR-0004's, and a pause path that
+    /// reached it would be a bug this throw makes loud rather than silent.
+    func add(identifier: DomainIdentifier, displayName: String) async throws { throw Unreached() }
+
+    func removeDomain(_ identifier: DomainIdentifier, mode: DomainRemovalMode) async throws -> URL? {
+        throw Unreached()
+    }
+
+    func disconnect(_ identifier: DomainIdentifier, reason: String) async throws {
+        let domainID = identifier.rawValue
         record(.disconnect(domainID: domainID, reason: reason))
         if failingDomains.contains(domainID) { throw InjectedFailure(domainID: domainID) }
     }
 
-    func reconnect(domainID: String) async throws {
+    func reconnect(_ identifier: DomainIdentifier) async throws {
+        let domainID = identifier.rawValue
         record(.reconnect(domainID: domainID))
         if failingDomains.contains(domainID) { throw InjectedFailure(domainID: domainID) }
     }
@@ -190,6 +208,15 @@ struct FailingWaker: ExtensionWaking {
 }
 
 enum MenuBarFixtures {
+    /// The fixtures name domains by a short readable string; `DomainIdentifier` refuses only `/`
+    /// and `:`, so every name used here mints one.
+    static func identifier(_ raw: String) -> DomainIdentifier {
+        guard let identifier = DomainIdentifier(rawValue: raw) else {
+            preconditionFailure("'\(raw)' is not a usable domain identifier")
+        }
+        return identifier
+    }
+
     static func domain(
         _ identifier: String,
         displayName: String? = nil,
@@ -197,13 +224,16 @@ enum MenuBarFixtures {
         userEnabled: Bool = true
     ) -> DomainSnapshot {
         DomainSnapshot(
-            identifier: identifier,
+            identifier: Self.identifier(identifier),
             displayName: displayName ?? identifier,
             isDisconnected: isDisconnected,
             userEnabled: userEnabled
         )
     }
 
+    /// The account whose domain is the one `domain(_:)` builds for the same name — SCR-0004's
+    /// `AccountRecord.domainIdentifier` is what the union now joins on, and these fixtures keep
+    /// account id and domain identifier equal so the pairings the suites assert are unchanged.
     static func account(
         _ identifier: String,
         state: AccountConnectionState = .connected
@@ -211,6 +241,7 @@ enum MenuBarFixtures {
         AccountRecord(
             accountID: identifier,
             email: "\(identifier)@example.com",
+            domainIdentifier: Self.identifier(identifier),
             connectionState: state
         )
     }
