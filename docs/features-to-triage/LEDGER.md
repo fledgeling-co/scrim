@@ -13,7 +13,7 @@
 | SCR-0009 | The states macOS does not draw | Merged |
 | SCR-0010 | The right-click menu | Merged |
 | SCR-0011 | Google Docs, Sheets and Slides | Merged |
-| SCR-0012 | Previews without downloading | Running |
+| SCR-0012 | Previews without downloading | Merged |
 | SCR-0013 | Finding cloud-only files | Merged |
 | SCR-0014 | When Finder looks wrong | Merged |
 | SCR-0015 | Settle how recursive offline actually works | Merged |

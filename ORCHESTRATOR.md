@@ -150,7 +150,7 @@ The remaining flags are SDK constants and the extension's target name, and are n
 | SCR-0009 | The states macOS does not draw | ready-for-work | SCR-0005 | claude-local.md | design/mocks/html/finder-item-states.html | opus | — | Merged | spec: `docs/features-to-triage/SCR-finder-badges-decorations.md` |
 | SCR-0010 | The right-click menu | ready-for-work | SCR-0005 | claude-local.md | design/mocks/html/finder-context-menu.html | opus | — | Merged | spec: `docs/features-to-triage/SCR-finder-custom-actions.md` |
 | SCR-0011 | Google Docs, Sheets and Slides | ready-for-work | SCR-0005 | claude-local.md, openai-gpt56.md | design/mocks/html/finder-workspace-doc.html | opus | — | Merged | spec: `docs/features-to-triage/SCR-workspace-docs.md` |
-| SCR-0012 | Previews without downloading | ready-for-work | SCR-0005 | claude-local.md | — | opus | — | Running | spec: `docs/features-to-triage/SCR-thumbnails.md` |
+| SCR-0012 | Previews without downloading | ready-for-work | SCR-0005 | claude-local.md | — | opus | — | Merged | spec: `docs/features-to-triage/SCR-thumbnails.md` |
 | SCR-0013 | Finding cloud-only files | ready-for-work | SCR-0005 | gemini.md | — | opus | — | Merged | spec: `docs/features-to-triage/SCR-spotlight-search.md` |
 | SCR-0014 | When Finder looks wrong | ready-for-work | SCR-0004 | claude-local.md | design/mocks/html/settings-advanced.html | opus | — | Merged | spec: `docs/features-to-triage/SCR-diagnostics-and-rebuild.md` |
 | SCR-0015 | Settle how recursive offline actually works | ready-for-work | SCR-0006 | claude-local.md, openai-gpt56.md | design/mocks/html/menubar-pinned-roots.html | opus | — | Merged | spec: `docs/features-to-triage/SCR-pin-offline-spike.md` |
