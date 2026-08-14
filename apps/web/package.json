@@ -8,7 +8,7 @@
     "start": "next start --port 3150",
     "lint": "node scripts/check-no-literal-colors.mjs && node scripts/check-no-download-fallback.mjs && eslint .",
     "typecheck": "tsgo --noEmit",
-    "test": "echo 'unit tests: add vitest for pure lib/ logic (BP \u00a715)'",
+    "test": "vitest run",
     "test:e2e": "playwright test"
   },
   "dependencies": {
@@ -28,14 +28,15 @@
     "react-hook-form": "latest"
   },
   "devDependencies": {
+    "@axe-core/playwright": "latest",
+    "@playwright/test": "latest",
     "@types/node": "catalog:",
     "@types/react": "catalog:",
     "@types/react-dom": "catalog:",
+    "@typescript/native-preview": "catalog:",
     "eslint": "catalog:",
     "eslint-config-next": "catalog:",
     "typescript": "catalog:",
-    "@typescript/native-preview": "catalog:",
-    "@playwright/test": "latest",
-    "@axe-core/playwright": "latest"
+    "vitest": "^3.2.4"
   }
 }
