@@ -272,6 +272,33 @@ AC1 must enumerate these keys rather than assert a version number.
 migration — but only until SCR-0005 populates `items`. It is therefore a prerequisite of SCR-0005,
 not a cleanup after it.
 
+## Everything other specs need from this schema, in one place
+
+Downstream specs have repeatedly assumed a column or table this schema does not have, and the
+pattern is consistent: the downstream spec's own acceptance criteria cannot see the gap, because
+"field absent" and "feature has nothing to show" are indistinguishable from inside it. Three shipped
+that way before review caught them. **This is the list to build against; a spec needing anything else
+adds it here rather than assuming it.**
+
+| Addition | Required by | What breaks without it |
+|---|---|---|
+| `PRIMARY KEY (domain_id, file_id)` on `items` and `pins`; domain in `pin_membership` | SCR-0004 AC2, SCR-0005 | two accounts in one shared drive collide — see the section above |
+| `drive_id` on `items` | SCR-0005 clause 3 | the item identifier is not reconstructible |
+| `resourceKey` on `items` | SCR-0011 clauses 18, 22 | link-shared export fails and shortcut resolution 404s, while open-in-browser keeps working |
+| `webViewLink` on `items` | SCR-0010 R9, SCR-0011 clause 22 | Copy Drive Link / Open in Drive need a network call, breaking R20's no-blocking-I/O rule |
+| `thumbnailLink`, `thumbnailVersion`, `hasThumbnail` on `items` | SCR-0012 R3 | **every item reads as "no thumbnail"** and Finder shows no previews at all |
+| `shared`, `ownedByMe` on `items` | SCR-0009 Q1 | the Sharing decoration cannot be computed |
+| A working-set membership table with a **reason** column | SCR-0005 clause 20 | membership cannot be "remove when no reason remains", so SCR-0019 / SCR-0007 / SCR-0017 cannot add theirs without a schema change |
+| `domain_tombstones` | clause 4a | `purgeDomain` races a dying extension writer and the rows come back |
+| `export_formats`, account-scoped | SCR-0011 clause 16 | the `about.get` format set has nowhere to live |
+| A shortcut-resolution cache keyed `(domain_id, shortcutFileId)` | SCR-0011 clause 22 | every shortcut resolution repeats a `files.get` |
+| `transfers`: `item_identifier`, `operation`, `clone_path`, `total_bytes`, `confirmed_offset`, `idempotency_key`; states `queued`/`active`/`failed`/`complete`/`cancelled` | SCR-0007 clause 21a | a `createItem` has no `fileId` until it returns, so the unique index cannot stop a duplicate in-flight create; and R9 cannot resume a kill without the clone path |
+| `domainIdentifier` on the account record | SCR-0004 clause 2 | the domain UUID has nowhere to live and AC1 has nothing to assert against |
+
+Every Drive field above is already in `files.list`'s default field set or costs nothing extra to
+request, so **the only reason any of them was missing is that nobody wrote it down**. The field-mask
+half is consolidated in `docs/plans/plan-SCR-0005.md`; this table is the storage half.
+
 ## The SQLite build is part of the contract
 
 **This machine's system SQLite sits inside the WAL-reset data-race window, and this architecture is
