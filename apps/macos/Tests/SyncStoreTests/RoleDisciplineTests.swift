@@ -178,6 +178,35 @@ final class RoleDisciplineTests: StoreTestCase {
         XCTAssertNotNil(acknowledged.first?.acknowledgedAt)
     }
 
+    /// SCR-0010 R13 — the extension writes the same queue, and the host reads the row back.
+    ///
+    /// Asserted alongside the host's own enqueue rather than alone, because "a pending row
+    /// exists" would pass against a fixture where only the host had written one.
+    func testTheExtensionCanEnqueueACommandTheHostCanRead() throws {
+        let fixture = try makeFixture()
+        defer { fixture.close() }
+
+        _ = try fixture.hostStore.enqueue(
+            Command(domainId: TestData.domain, name: .pinRoot, payload: #"{"by":"host"}"#)
+        )
+        let written = try fixture.extensionStore.enqueue(
+            Command(domainId: TestData.domain, name: .retryTransfer, payload: #"{"by":"extension"}"#)
+        )
+        XCTAssertEqual(written.state, .pending, "an enqueued row starts pending whoever wrote it")
+
+        let pending = try fixture.hostStore.commandPage(
+            domainId: TestData.domain,
+            states: [.pending],
+            after: nil,
+            limit: 10
+        )
+        XCTAssertEqual(pending.map(\.name), [.pinRoot, .retryTransfer])
+        XCTAssertEqual(
+            pending.first(where: { $0.name == .retryTransfer })?.payload,
+            #"{"by":"extension"}"#
+        )
+    }
+
     /// A command enqueued while no extension is running is executed when one next runs — commands
     /// are records of intent, not RPC (R13).
     func testCommandsSurviveWithNoExtensionRunning() throws {
