@@ -168,6 +168,13 @@ Drive's 10 MB export ceiling. Drive shortcuts (`vnd.google-apps.shortcut`) resol
     10,000,000 or 10,485,760 bytes. The ceiling constant is therefore **Open question 8**; until it is
     settled empirically the guard uses the conservative 10,000,000 bytes, and no acceptance criterion may
     depend on behaviour between the two values.
+
+    **Every `files.export` and `files.get` on this path sends `X-Goog-Drive-Resource-Keys`.** Google's
+    resource-keys documentation states that a user holding only link-based access (`type=anyone` or
+    `type=domain`) "might require a resource key", supplied as `fileId/resourceKey`. Without the
+    header a link-shared Doc simply fails to export. This is easy to miss because `webViewLink`
+    embeds the key, so clause 6's open-in-browser path keeps working while export does not — the two
+    fail independently. A missing key is omitted, never synthesised.
 19. **Provisional on Open question 3.** The exported copy is written into the source document's own folder
     in the Scrim domain as `<document name>.<ext>`; a name collision appends ` 2`, ` 3`. In a replicated
     domain that makes it a real Drive upload, and the sheet says so plainly. If Open question 3 resolves to
@@ -189,8 +196,23 @@ Drive's 10 MB export ceiling. Drive shortcuts (`vnd.google-apps.shortcut`) resol
     a `changes.list` delta, when its target does, or when the cached resolution is older than 24 hours —
     not once per enumeration. `files.get` costs 5 units against 325,000 units/min/user (`SYNTHESIS.md`), so
     a per-enumeration resolution on a shortcut-heavy Drive is an N+1 the quota budget cannot absorb.
-23. Where the resolved target is in-domain, the shortcut is presented with `symlinkTargetPath` pointing at
-    the target's path in the domain.
+
+    Shortcut resolution sends the resource key too, as `targetId/targetResourceKey` from
+    `shortcutDetails`. Without it a link-shared target 404s and falls through to clause 24's `.glink`
+    fallback even though the user can open the same file in a browser.
+
+    **`resourceKey` must be persisted on the item row**, which SCR-0001's `items` table does not
+    currently have — the same class of gap as SCR-0004's missing `domainIdentifier`. It is already in
+    `files.list`'s default field set, so capturing it costs nothing extra at enumeration; the schema
+    column and the field-set change belong to SCR-0001 and SCR-0005.
+23. Where the resolved target is in-domain, the shortcut is enumerated with `contentType`
+    `UTTypeSymbolicLink` (`public.symlink`) **and** `symlinkTargetPath` set to the target's path in
+    the domain. Both halves are required: the header scopes the field to that content type — *"If a
+    replicated extension expose an item with the contentType public.symlink (UTTypeSymbolicLink),
+    this field should contain the target of the symlink"* — so setting the path on an item of any
+    other type is ignored and produces no symlink at all. SCR-0005 clause 7 has the same omission
+    where it maps Drive `shortcut` items; this spec owns the representation and that clause should
+    follow it.
 24. Where the target is out of domain, deleted, or the `files.get` returns 403/404, the shortcut is
     presented as a `.glink` stub opening the target's `webViewLink`, and never as a broken symlink. Where
     no `webViewLink` is obtainable (404 on the target), the stub carries the shortcut's own `webViewLink`.
