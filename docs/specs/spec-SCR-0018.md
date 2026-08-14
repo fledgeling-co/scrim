@@ -94,7 +94,8 @@ support load for a system working correctly (`DESIGN.md`, "Writing").
    shrinking materialized set is not on its own a system-initiated eviction: extension-initiated
    `evictItem` runs (SCR-0016), unpins and local deletes all shrink it too, so the classifier shall
    subtract every delta attributable to a recorded local operation and treat only the unattributed
-   residual as system eviction. With no residual, no cause is produced.
+   residual as system eviction. A shrink with no residual is not a failure at all and is never
+   handed to the classifier.
 6. `offline` shall be produced by `NSFileProviderError.serverUnreachable` and by transport-level
    reachability failure.
 7. The raw error value `-1002` in `NSFileProviderErrorDomain` — surfaced under both names

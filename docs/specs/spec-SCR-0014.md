@@ -132,7 +132,7 @@ the diagnostics mechanism.
   untouched. Message strings are therefore additionally scanned before inclusion, and any line
   matching the token shapes R5 names (`ya29.`-prefixed and `1//`-prefixed Google tokens, `Bearer `
   followed by a non-space run, and any base64url run of ≥ 40 characters) is dropped whole rather
-  than partially masked. R5 is the standing prohibition; this clause and AC2 are how it is held.
+  than partially masked. R5 is the standing prohibition; this clause and AC3–AC4 are how it is held.
 - **R9.** The menu bar popover's **Copy diagnostics** copies a plain-text summary — the six checklist
   rows with state and metadata — to the pasteboard, subject to R5–R7. It is lighter than R1, not a
   substitute for it.
@@ -214,33 +214,45 @@ the diagnostics mechanism.
 ## Acceptance criteria
 
 1. Collect a report on a domain with ≥1 synced item writes exactly one `.zip` containing
-   `manifest.json` to the chosen path, and a network sniffer records zero outbound requests from the
-   app or extension for the duration. (R1, R2)
-2. With a known refresh and access token in the Keychain, a recursive byte search over every
+   `manifest.json` to the chosen path, and writes no other file that survives the save panel: a
+   filesystem snapshot of the app's container, the temporary directory and the chosen directory,
+   diffed across the collection, shows the saved `.zip` and nothing else added. (R1)
+2. The collection routine, run with a `URLProtocol` stub registered that records every request the
+   process issues and fails it, completes successfully and records zero requests. This asserts the
+   collection code path itself, because a live domain's extension, `fileproviderd` and token
+   refresh emit traffic of their own that no whole-machine capture can attribute. (R2)
+3. With a known refresh and access token in the Keychain, a recursive byte search over every
    extracted file for either literal returns zero matches. (R5)
-3. With a materialized file named `Q3-forecast.xlsx`, a recursive search for `Q3-forecast` and for
+4. A synthetic log line carrying a token inside its message string — not as a field — is present in
+   the source log store and absent from every extracted file. (R8)
+5. With a materialized file named `Q3-forecast.xlsx`, a recursive search for `Q3-forecast` and for
    the content's first 32 bytes both return zero matches, and ≥1 entry matches
    `name-[0-9a-f]{16}`. (R6, R7)
-4. Two consecutive collections of an unchanged domain produce different `name-<hex>` for the same
+6. Two consecutive collections of an unchanged domain produce different `name-<hex>` for the same
    file. (R7)
-5. As a non-admin account, collection succeeds and the bundle contains
+7. As a non-admin account, collection succeeds and the bundle contains
    `system-logs-unavailable.txt`; as an admin, it contains ≥1 log entry whose subsystem is not
    Scrim's. (R4)
-6. On macOS 14 the Also-send-to-Apple control is absent from the view hierarchy; on 15.4+ it is
-   present and unchecked. Stubbing `requestDiagnosticCollection` to error leaves the saved bundle
-   byte-identical and raises no alert. (R10, R12)
-7. Enabling verbose logging, advancing the store clock past expiry, and relaunching both processes:
-   the toggle reads off and the extension emits no verbose entries. (R13, R14)
-8. With a download in flight, Rebuild returns a refusal naming the condition and item count,
-   `getDomains` still returns the original domain, and no `removeDomain` call is made. (R17)
-9. On an idle domain of 200 materialized files across 20 folders with 3 pinned roots, Rebuild
-   completes; every file is materialized at its original path with an unchanged SHA-256 and the
-   pinned-root set is identical. (R16, R19)
-10. Injecting `NSFeatureUnsupportedError` at `importDomain`: the domain is re-added, the preserved
+8. On macOS 14 the Also-send-to-Apple control is absent from the view hierarchy; on 15.4+ it is
+   present and unchecked. (R10)
+9. On macOS 15.4+, with the Also-send-to-Apple control **checked** and
+   `requestDiagnosticCollection` stubbed to complete with an error, the stub records exactly one
+   call, the saved bundle is byte-identical to the same collection run with the control unchecked,
+   and no alert is raised. (R12)
+10. Enabling verbose logging, advancing the store clock past expiry, and relaunching both processes:
+    the toggle reads off and the extension emits no verbose entries. (R13, R14)
+11. With a download in flight, Rebuild returns a refusal naming the condition and item count,
+    `getDomains` still returns the original domain, and no `removeDomain` call is made. (R17)
+12. On an idle domain of 200 materialized files across 20 folders with 3 pinned roots, Rebuild
+    completes; every file is materialized at its original path with an unchanged SHA-256 and the
+    pinned-root set is identical. (R16, R19)
+13. Injecting `NSFeatureUnsupportedError` at `importDomain`: the domain is re-added, the preserved
     directory retains all 200 files, and the UI shows its path with a working Reveal. (R20)
-11. Killing the app between `removeDomain` and `importDomain`, then relaunching: the recovery prompt
-    appears and names the preserved location. (R21)
-12. A domain whose identifier has no account row is listed as stale on launch; a domain registered
+14. Killing the app between `removeDomain` and `importDomain`, then relaunching: the recovery prompt
+    appears and names the preserved location. Separately, killing the app after the (b) marker is
+    written but before `removeDomain`'s completion handler runs: the prompt still appears, names the
+    account and domain, and offers the no-URL reveal rather than nothing. (R16, R21)
+15. A domain whose identifier has no account row is listed as stale on launch; a domain registered
     by a different provider is not listed. (R23)
 
 ## Out of scope
@@ -269,13 +281,24 @@ the diagnostics mechanism.
 - **A6.** Rebuild operates on one account's domain at a time; there is no "rebuild all".
 - **A7.** The target floor stays macOS 14, so `requestDiagnosticCollection` is availability-gated
   rather than the target being raised for it.
+- **A8.** R23's stale-location list has no mock. `settings-advanced.html` shows two buttons and the
+  verbose toggle and nothing else, so the launch-time list and its Remove action are spec-only and
+  need adding to that mock before implementation — the same status as A3's label divergence. R23 is
+  kept rather than cut because a domain Scrim registered and no longer has an account row for is
+  Scrim's own residue, distinct from the other applications' ghost domains and the uninstall-time
+  cleanup that Out of scope excludes.
 
 ## Open questions
 
 - Should **Rebuild** first attempt the non-destructive `reimportItems(below: .rootContainer)`
   (`NSFileProviderManager.h:441`, macOS 11+) and only escalate to remove-and-re-add if the symptom
-  persists? It repairs lost sync state with no relocation risk, but adds a second stage and a
-  "did it work?" judgement the user has to make.
+  persists? This is now the load-bearing question, not a refinement: `reimportItems` is the path
+  Apple documents for lost sync state, it relocates nothing, and it rebuilds the domain's backing
+  store on a root-item call (`:427-431`) — while remove-and-re-add is documented for the case where
+  the data is *not* being preserved (`:420-421`) and `importDomain` is documented for directories
+  that were never file-provider-managed (`:375-376`). Against it: a second stage, a "did it work?"
+  judgement the user has to make, and the header's warning that a root reimport may stop the
+  extension process without calling the completion handler.
 - Is 24 h the right verbose-logging expiry, or should it be tied to app quit / a fixed number of
   sync cycles?
 - Should `.zip` filenames inside the bundle be hashed too, or is hashing the names *inside* log
@@ -289,14 +312,19 @@ the diagnostics mechanism.
 
 - **Data relocation on rebuild.** `removeDomain(mode:)` hands back a `preservedLocation` outside the
   domain; a crash between removal and import strands the user's downloaded files somewhere they
-  will not think to look. R21 mitigates but does not eliminate this — it is the highest-severity
-  path in the feature and needs the persisted-location write to land before removal is acknowledged.
+  will not think to look. The URL cannot be written ahead of the call that produces it, so the
+  window where a crash leaves relocated data and no recorded URL is irreducible — R16(b)'s marker
+  narrows it to "we know a rebuild was in flight on this domain" rather than closing it, and R21's
+  no-URL branch is what the user gets in that window. It remains the highest-severity path in the
+  feature.
 - **`importDomain` re-import cost.** Every preserved item produces a `createItemBasedOnTemplate` call
   with `MayAlreadyExist`. On a large domain this is a long, opaque operation; if R22's matching logic
   is wrong it creates duplicates *in Drive*, not just locally.
-- **The diagnostics promise is only as good as the redaction allowlist.** R8 makes new fields
-  excluded by default, but a log line that interpolates a token into a message string bypasses field
-  allowlisting entirely. The AC2 byte-search is the real gate and must run on every build.
+- **The diagnostics promise is only as good as the redaction allowlist.** R8's field allowlist makes
+  new fields excluded by default, but field allowlisting cannot see inside a message string, so a
+  log line that interpolates a token into its text is caught only by R8's message scan — a pattern
+  match, which is a weaker instrument than a key check and will miss a token shape nobody listed.
+  AC3 and AC4 are the real gate and must run on every build.
 - **System logs will usually be missing.** `OSLogStore.local()` requires an admin account
   (Store.h:71); on a managed or standard-user Mac the bundle carries Scrim's logs only, which is
   the case where support most needs `fileproviderd`'s side.

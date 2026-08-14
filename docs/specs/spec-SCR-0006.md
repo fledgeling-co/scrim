@@ -95,7 +95,8 @@ data.
   of "the bytes actually downloaded" is observable on this path (clause 8).
 - **Workspace-native files are not blobs.** No `md5Checksum` (binary content only) —
   `claude-local.md` §2.4, §5.4. They are SCR-0011's problem, not this one — which means they are
-  also not evidence for any decision *inside* this feature (see Assumption 3).
+  also not evidence for any decision *inside* this feature — Assumption 3 previously leaned on their
+  missing checksum and no longer does.
 - **`DESIGN.md`** (repo root): "materialization is the only place the interface is allowed to be
   dramatic" (L14); "The lamp is reserved for materialization" (L62); "Three of the four failure
   classes are not faults. Rate limiting, automatic eviction and offline are normal operation" (L91);
@@ -104,8 +105,9 @@ data.
 ## Requirements
 
 0. **Testability seam.** The fetch is implemented as a `ContentFetcher` type in the SPM `AppCore`
-   library (the only macOS harness `docs/TESTING.md` declares), taking its staging directory and its
-   HTTP transport as injected dependencies. `ScrimFileProviderExtension` is a thin adapter that
+   library (the only macOS harness `docs/TESTING.md` declares), taking its staging directory, its
+   HTTP transport and its recovery-notifier (clause 18) as injected dependencies.
+   `ScrimFileProviderExtension` is a thin adapter that
    supplies the real `NSFileProviderManager` directory and the real transport and forwards the
    completion handler. This exists because an app extension cannot be hosted under `swift test` and
    `temporaryDirectoryURL()` requires a registered domain — without the seam, most criteria below
@@ -138,8 +140,8 @@ data.
 8. The `NSFileProviderItem` passed to the completion handler carries an `itemVersion` whose
    `contentVersion` is **the value SCR-0005 clause 5 derives for this item** (`md5Checksum` where
    Drive supplies one, else `headRevisionId`), read from the metadata store record (Assumption 1)
-   captured once at the start of the invocation — the same record clause 5 takes `size` from.
-   SCR-0006 does not restate or re-derive that rule. The `alt=media` response is a byte stream and
+   captured once at the start of the invocation — the same record this spec's clause 5 takes `size`
+   from. SCR-0006 does not restate or re-derive that rule. The `alt=media` response is a byte stream and
    carries no version field, so a version *of the bytes actually downloaded* is not obtainable on
    this path: if the blob changed on the server between the record being written and the bytes
    arriving, the returned `contentVersion` is the record's and SCR-0005's next delta tick corrects
@@ -163,9 +165,9 @@ data.
    | `requestedVersion` non-nil and the record's `contentVersion` differs (clause 8) | `NSCocoaErrorDomain` / `NSXPCConnectionReplyInvalid`, `NSUnderlyingErrorKey` describing both versions — transient, so the system re-requests once the store has caught up (see Open question 5 for the unbounded case) |
    | Anything else, including an `NSURLError` not in the connectivity set | `NSCocoaErrorDomain` / `NSXPCConnectionReplyInvalid` with `NSUnderlyingErrorKey` set |
 
-    The version-mismatch row exists because the taxonomy is closed: left to the last row's
-    catch-all it is indistinguishable from any other transient failure, and a `requestedVersion`
-    Drive can no longer produce would retry forever with nothing in the log naming why.
+   The version-mismatch row exists because the taxonomy is closed: left to the last row's
+   catch-all it is indistinguishable from any other transient failure, and a `requestedVersion`
+   Drive can no longer produce would retry forever with nothing in the log naming why.
 
 10. Classification never infers `noSuchItem` from a transport-level failure: only an explicit Drive
     404 or 410 on the media request produces it. A file that is merely *trashed* is not detected on
@@ -225,16 +227,39 @@ data.
 
 ## Acceptance criteria
 
-1. Opening a cloud-only file from Finder, `cat`, and a sandboxed app each block until the download
-   completes and then return bytes byte-identical to the Drive blob.
-2. A unit test asserts the staging URL's volume identifier (`URLResourceKey.volumeIdentifierKey`)
-   equals that of `temporaryDirectoryURL()`; a grep gate asserts `NSTemporaryDirectory` and
-   `FileManager.default.temporaryDirectory` do not appear in the extension target's sources.
+1. **Device-gated, manual — no harness exists for it.** `docs/TESTING.md` declares Playwright for
+   `apps/web` and XCTest over SPM `AppCore` for `apps/macos`; neither hosts Finder, `cat` against a
+   registered domain, or a sandboxed third-party app. On a registered domain, opening a cloud-only
+   file from Finder, from `cat`, and from a sandboxed app each block until the download completes
+   and then return bytes byte-identical to the Drive blob, recorded in the device-test log with the
+   file id and a `shasum` of both sides. The blocking itself is the kernel's dataless pause
+   (WWDC21 10182), not code this feature writes — but it is still this feature's criterion, because
+   a `fetchContents` that never completes or hands back the wrong bytes fails it. The automatable
+   half is separate: under `swift test`, `ContentFetcher` driven against a fake transport serving a
+   known fixture produces a staged file byte-identical to that fixture.
+2. `ContentFetcher` stages into the directory it is injected with and nowhere else. The test injects
+   a staging directory **on a different volume from `NSTemporaryDirectory()`** (a disk image mounted
+   by the test) and asserts the staged file's parent is exactly that directory and its
+   `URLResourceKey.volumeIdentifierKey` equals that directory's — an assertion that fails if the
+   implementation stages anywhere else, unlike a comparison against `temporaryDirectoryURL()` itself,
+   which is a tautology. A grep gate asserts `NSTemporaryDirectory` and
+   `FileManager.default.temporaryDirectory` do not appear in the extension target's sources. Not
+   covered by any test here: that `temporaryDirectoryURL()` sits on the same volume as the
+   user-visible URL (header L345) is Apple's guarantee, and clause 2 rests on it.
 3. `fetchContents` returns a non-nil `Progress` whose `completedUnitCount` has advanced before the
    completion handler is called, observed by KVO in a test with a throttled fake transport.
-4. Materializing a ≥5 GB fixture keeps the extension's peak resident footprint under a fixed ceiling
-   asserted by the test (measured with `footprint`, not Instruments allocations — `claude-local.md`
-   §6.3), and that ceiling does not change when the fixture doubles in size.
+4. Streaming a ≥5 GB body through `ContentFetcher` — synthesised by the fake transport, so no
+   multi-gigabyte fixture is committed — keeps the test process's peak resident footprint no more
+   than **64 MB above its pre-fetch baseline**, measured from resident pages (`footprint` /
+   `task_info`), not Instruments' allocations view (`claude-local.md` §6.3). Repeating at ≥10 GB
+   holds that delta within **±10%**. Both numbers are declared starting values rather than
+   measurements — §6.3 carries `<CONFLICTING_EVIDENCE>` for any memory ceiling and `<MISSING_DATA>`
+   for throughput — and are to be retuned on first measurement, like the pipeline depth in
+   Assumption 4; what the criterion actually pins is that the footprint is flat in file size, which
+   is the property clause 4 exists to protect. This runs in the on-demand suite, not the default
+   `swift test` gate (`docs/TESTING.md`: e2e/device suites run on demand), and needs ~10 GB free
+   disk. It measures the harness process hosting `ContentFetcher`; footprinting the real extension
+   process is device-only and is not claimed here.
 5. Cancelling the `Progress` cancels the `URLSessionDownloadTask` (`task.state == .canceling` or
    `.completed` with `NSURLErrorCancelled`) and completes with `NSUserCancelledError`; the staged
    partial file is removed.
@@ -244,13 +269,24 @@ data.
    `noSuchItem`.
 8. The completion handler is invoked exactly once under: success, each error row, cancellation, and a
    double-cancel race — asserted with a call counter.
-9. The item returned on success has `contentVersion` equal to the requested version when one was
-   supplied, and `documentSize` equal to the staged file's length.
-10. With a stranded file planted in the temporary directory, constructing the extension removes it.
+9. On success the returned item's `contentVersion` equals the derived value on the metadata store
+   record the invocation captured (clause 8) and `documentSize` equals the staged file's length.
+   Mismatch is assertable only through the clause-0 seam, because the system passes
+   `requestedVersion == nil` on a device (L334): a test invokes `ContentFetcher` with a non-nil
+   `requestedVersion` whose `contentVersion` differs from the record's and asserts the clause-9
+   version-mismatch row's exact domain and code, that no item is returned, and that no staged file
+   is left behind.
+10. Constructing the extension against a staging directory holding three planted files — an
+    unlocked `fetch-…​.partial`, a `fetch-…​.partial` the test holds under an exclusive `flock`, and
+    an `upload-…` file — removes the first and leaves the other two. Modification dates are
+    irrelevant to the outcome and the test plants all three with a current mtime.
 11. Concurrent `fetchContents` calls for distinct identifiers complete independently with correct
     bytes and no filename collision, run at the configured pipeline depth.
 12. An item with MIME `application/vnd.google-apps.document` reaches the `WorkspaceContentProviding`
     seam and does not issue a `files.get?alt=media` request.
+13. A fetch returning `serverUnreachable` or `notAuthenticated` posts exactly one entry — the item
+    identifier and the clause-9 classification — to the injected recovery-notifier seam (clause 18);
+    a fetch returning any other error, or succeeding, posts none.
 
 ## Out of scope
 
@@ -303,6 +339,14 @@ data.
 4. **QuickLook.** Whether a Space-bar preview forces materialization is unresolved
    (`SYNTHESIS.md` "What nobody knows"). If it does, column-view browsing silently drives this code
    path at volume; the finding belongs to SCR-0012 but changes this feature's load profile.
+5. **Terminal state for an unsatisfiable `requestedVersion`.** Clause 9 classifies a version
+   mismatch as transient, which is right for the ordinary race (the store catches up and the next
+   request succeeds) and wrong for a `requestedVersion` Drive can never produce again — that
+   retries forever. Every terminal alternative is worse today: `noSuchItem` deletes the local copy,
+   and `NSFileReadNoPermissionError` / `notAuthenticated` / `serverUnreachable` all misdescribe the
+   cause. Leaving it transient is deliberate and safe while `requestedVersion` is always nil
+   (L334); settle it before any code path starts passing a non-nil version, and revisit if Apple
+   begins populating it.
 
 ## Risks
 
@@ -317,8 +361,10 @@ data.
    diagnosis. Clause 4 and acceptance 4 are the guard.
 4. **Version mismatch loops.** Returning content whose `contentVersion` does not match makes the
    reading application fail with `ESTALE` and retry (`NSFileProviderReplicatedExtension.h` L1301–1307,
-   partial-fetch wording). Because the system currently passes `requestedVersion == nil` (L332), this
-   fault will not surface in testing and will surface if Apple starts populating it.
+   partial-fetch wording). Because the system currently passes `requestedVersion == nil` (**L334**),
+   this fault will not surface in testing and will surface if Apple starts populating it. Clause 9's
+   version-mismatch row and acceptance 9 make the classification explicit and assertable at the
+   clause-0 seam instead of leaving it to the catch-all; Open question 5 records what is unsettled.
 5. **Quota exhaustion under materialization storms.** Downloads cost 200 units each against
    325,000/min/user (`claude-local.md` §5.3); a folder opened in column view can issue many. Depth
    capping (clause 13) bounds it but does not price it.

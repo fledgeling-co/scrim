@@ -122,7 +122,11 @@ that resolves to the N tokens, because N serialised tokens would breach the 500-
    stub-bearing fields alone, explicitly not from `modifiedTime` or Drive `version`) and this
    feature emits whatever that clause specifies rather than defining a second mapping.
    `metadataVersion` derives from `version + name + parents + trashed` plus the capabilities
-   subset (`openai-gpt56.md` §1.5) for every item, Workspace-native included.
+   subset (`openai-gpt56.md` §1.5). For Workspace-native items SCR-0011 clause 11 states a
+   narrower derivation ("Drive `version` plus `modifiedTime`"); the two agree on the outcome
+   that matters here — Drive's `version` increments on rename and move, so a rename changes
+   `metadataVersion` under either — but they are not the same expression, and which one the
+   enumerator emits is SCR-0011's to settle, not this feature's.
 6. Siblings differing only by case are emitted with deterministically disambiguated
    filenames — File Provider compares names case-insensitively even on case-sensitive
    volumes, and Drive permits both (`claude-local.md` §5.5). The scheme is fixed here because
@@ -159,8 +163,11 @@ that resolves to the N tokens, because N serialised tokens would breach the 500-
 
 **Sync anchor and the delta loop**
 
-12. `currentSyncAnchor` returns the persisted page token for that domain serialised to
-    `Data`, or `nil` before any token is obtained.
+12. `currentSyncAnchor` returns `nil` before any token is obtained. Once one exists, what it
+    returns depends on which form clause 14 resolves to: under the single-change-log form it is
+    the persisted page token for that domain serialised to `Data`; under the per-drive form it
+    is the fixed-width shared-store generation key of clause 18, never a concatenation of the
+    N tokens, which would breach the 500-byte cap. Exactly one of the two ships.
 13. First run calls `changes.getStartPageToken` and persists it transactionally before any
     enumeration result is reported.
 14. The delta loop is `changes.list(pageToken, pageSize ≤ 1000, supportsAllDrives: true,
@@ -182,9 +189,11 @@ that resolves to the N tokens, because N serialised tokens would breach the 500-
     token and re-obtains one. Item rows survive and are reconciled by the re-enumeration; the
     system, however, drops its own cache and re-enumerates from nil (SDK, above), so this path
     is expensive and must not fire on a transient fault. Rejection is **only** an HTTP `400`
-    or `404` whose error body names the page token as invalid. `401`, `403`, `408`, `429`,
-    every `5xx`, and every transport-level failure are transient: they retry under clause 23
-    and leave the stored token untouched.
+    or `404` whose error body names the page token as invalid; the discriminator is the body,
+    not the status, because no source in the corpus documents which status Drive returns for a
+    stale `changes.list` page token. `401`, `403`, `408`, `429`, every `5xx`, a `400` or `404`
+    whose body does not name the token, and every transport-level failure are transient: they
+    retry under clause 23 and leave the stored token untouched.
 18. Page tokens are stored in the shared SQLite (SCR-0001), never in process memory alone, one
     row per change log — `(domain)` under clause 14's single-log form, `(domain, drive)` under
     the per-drive form. Whichever holds, the anchor handed to the system must stay ≤ 500 bytes,
@@ -197,10 +206,16 @@ that resolves to the N tokens, because N serialised tokens would breach the 500-
     container, then once for `.workingSet` when an affected item is a member. Unaffected
     containers are never signalled.
 20. The working set contains every materialized item; membership carries a reason so an item is
-    removed only when no reason remains (`openai-gpt56.md` §1.4). This feature emits
-    `materialized`, `pinned`, `pending_upload` and `conflict`; the source's vocabulary also
-    includes `favorite` and `recent`, which are deliberately not populated here because no
-    feature in this release writes them — the column accepts them so SCR-0015 can.
+    removed only when no reason remains (`openai-gpt56.md` §1.4). This feature writes and clears
+    exactly one reason — `materialized` — because it is the only one it can produce: pinning is
+    SCR-0015's, uploads are SCR-0007's and conflicts are SCR-0017's, all out of scope here. The
+    reason column must accept the source's full vocabulary (`materialized`, `pinned`,
+    `favorite`, `recent`, `pending_upload`, `conflict`) so those features can write theirs
+    without a schema change, and the removal rule must be "remove when no reason remains"
+    rather than "remove when not materialized". No feature in this release writes `favorite` or
+    `recent`. *Schema note:* SCR-0001's table list (items, sync_anchors, transfers, pins,
+    conflicts, errors, commands) has no working-set membership table; this clause needs one, and
+    adding it is SCR-0001's change, not this feature's.
 21. `materializedItemsDidChange` enumerates
     `NSFileProviderManager.enumeratorForMaterializedItems()` from its own saved anchor and
     updates working-set membership (`openai-gpt56.md` §1.4; `claude-local.md` §4.1).
@@ -235,32 +250,46 @@ that resolves to the N tokens, because N serialised tokens would breach the 500-
 
 ## Acceptance criteria
 
-- **AC1** *(blocked on A1/OQ4)* Root enumeration of an account with two shared drives yields
-  exactly four children: My Drive, both shared drives, Trash. Not assertable until SCR-0004
-  settles the root layout; until then this is a statement of intent, not a gate.
+- **AC1** Root enumeration of an account with two shared drives yields exactly four children —
+  My Drive, both shared drives, Trash — with four distinct identifiers, and emits no blob file
+  at root. This gates clause 2, which SCR-0004's A1 settles; it is assertable now against a
+  Drive API test double returning two `drives.list` entries.
 - **AC2** A 5,000-child folder issues more than one `files.list`. Each request's `pageSize`
   equals the observer's suggested size when one is offered and 200 when none is, is never
   above 1,000, and the value used is readable from the shared store. Every child appears
   exactly once across the pages.
-- **AC3** Renaming a file remotely leaves its identifier unchanged; moving it changes only
-  `parentItemIdentifier`.
-- **AC4** With the interval at the default 30s and the delta round trip completing normally, a
-  change made in the Drive web UI is observable in the extension's store within **45s** and in
-  Finder within **60s**, measured over 20 trials with no trial exceeding the bound. The
-  wall-clock numbers are the gate; "one poll interval plus a round trip" is not assertable on
-  its own because the round trip has no budget.
+- **AC3** Renaming a file remotely leaves its identifier unchanged. Moving it leaves its
+  identifier, `filename`, `contentVersion` and `documentSize` unchanged and changes
+  `parentItemIdentifier` to the new parent; `metadataVersion` also changes, because clause 5
+  derives it from `parents`. No other item field the enumerator emits differs.
+- **AC4** With the interval at the default 30s and a Drive API test double whose `changes.list`
+  begins returning a change at a controlled instant T, the extension's store reflects that
+  change by T+45s and `signalEnumerator` has been called for the affected container by T+45s,
+  over 20 consecutive runs with no run exceeding the bound. The clock starts at T because that
+  is the only instant a test can control: Drive's own web-UI-to-`changes.list` propagation is
+  outside the extension and is not gated here, and neither is Finder's redraw, which the
+  extension cannot observe. A live-Drive pass — edit in the Drive web UI, observe the change on
+  the mounted domain within 60s — is a release soak check recorded with its measurements, not
+  an automated gate.
 - **AC5** With a token forced invalid by a `400` naming the page token, `enumerateChanges`
   completes with error code `-1002` in the `NSFileProviderErrorDomain`, a fresh token is
   obtained, and the container re-enumerates to the same item set with no duplicate or orphaned
   rows. The assertion is on the code's value and the call site: `.pageExpired` and
   `.syncAnchorExpired` are the same value and cannot be told apart by name.
-- **AC6** *(two-phase; no absolute target exists — OQ5)* Phase one records extension resident
-  memory (`footprint`) across a synthetic 100,000-item enumeration and commits the trace as the
-  baseline. Phase two is the standing gate: resident memory at 100k items is within 15% of the
-  recorded baseline, and within 15% of the same measurement at 10k items, so the curve is flat
-  in item count rather than merely bounded. Until phase one runs, AC6 cannot pass or fail.
-- **AC7** After a delta batch touching two folders, `signalEnumerator` is called for exactly
-  those two identifiers plus `.workingSet`, and no others.
+- **AC6** *(no absolute target exists — OQ5)* In one run over a synthetic corpus, extension
+  resident memory (`footprint`) sampled at peak during a 100,000-item enumeration is within 15%
+  of the same measurement taken during a 10,000-item enumeration, so the curve is flat in item
+  count rather than merely bounded. This is self-contained and passes or fails on its first
+  execution; no pre-existing baseline is needed. The 100k trace is committed as the baseline
+  when it is first recorded, and later runs additionally assert within 15% of it — that second
+  half is a regression guard that starts working after the first run, not a precondition for
+  the first.
+- **AC7** Two cases, both asserted. (a) After a delta batch touching two folders in which at
+  least one affected item is a working-set member, `signalEnumerator` is called for exactly
+  those two container identifiers plus `.workingSet`, and no others. (b) After a delta batch
+  touching two folders in which no affected item is a working-set member, it is called for
+  exactly those two identifiers and `.workingSet` is **not** signalled. (b) is what makes this
+  a test of clause 19's membership rule rather than of unconditional working-set signalling.
 - **AC8** A materialized item's remote content change is delivered through the working-set
   enumerator with no enumerator created for, and no `files.list` issued against, the containing
   folder.
@@ -282,9 +311,12 @@ that resolves to the N tokens, because N serialised tokens would breach the 500-
   with 10 shared drives and a maximum-length Drive page token, asserted directly on the bytes
   handed to `finishEnumeratingChanges(upTo:)` and `finishEnumerating(upTo:)`. Guards the silent
   failure in which an oversized anchor is treated as expired forever.
-- **AC14** Each of `401`, `403`, `429`, `500` and a dropped connection during `changes.list`
-  leaves the stored page token byte-identical and produces no `syncAnchorExpired`; only a `400`
-  naming the token discards it. Guards the anchor-loss cascade named in Risks.
+- **AC14** Each of `401`, `403`, `429`, `500`, a `400` whose body does not name the page token,
+  a `404` whose body does not name the page token, and a dropped connection during
+  `changes.list` leaves the stored page token byte-identical and produces no
+  `syncAnchorExpired`. A `400` naming the token and a `404` naming the token each discard it;
+  those two are the only inputs that do (clause 17). Guards the anchor-loss cascade named in
+  Risks.
 - **AC15** Dropping the network mid-poll suspends the loop, restoring it resumes polling within
   one interval, and the stored token is byte-identical across the outage.
 - **AC16** Changing the interval setting while the extension is running changes the next poll
@@ -292,9 +324,12 @@ that resolves to the N tokens, because N serialised tokens would breach the 500-
 - **AC17** A file with two parents enumerates under the lowest-sorting parent id, and repeated
   enumerations — including after an extension relaunch — place it under the same parent every
   time. Guards the multi-parent oscillation named in Risks.
-- **AC18** Renaming a file remotely changes `metadataVersion` and leaves `contentVersion`
-  byte-identical, and the system does not re-fetch the file's contents. Guards clause 5's
-  divergence from `openai-gpt56.md`'s mapping.
+- **AC18** For a file with binary content, a remote rename changes `metadataVersion` and leaves
+  `contentVersion` byte-identical, asserted on the `NSData` the enumerator emits before and
+  after the delta. Guards clause 5's divergence from `openai-gpt56.md`'s mapping. The
+  consequence — that the system does not re-fetch bytes — is deliberately not asserted here:
+  `fetchContents` is SCR-0006's entry point and this feature moves metadata only, so no test in
+  this scope can observe a fetch that did not happen.
 
 ## Out of scope
 
@@ -305,13 +340,18 @@ concurrency discipline (SCR-0001) — this feature names the rows it needs but d
 WAL-vs-XPC; Spotlight (SCR-0013); menu-bar and Finder presentation of enumeration state
 (SCR-0008, SCR-0009) — this feature writes the rows those surfaces read and does not format
 them. Restore and permanent-delete from trash (A3). Symlink representation of a multi-parent
-file's non-canonical parents (clause 7). No server-side webhook relay: polling is the shipped
-mechanism.
+file's non-canonical parents (clause 7). Working-set membership reasons other than
+`materialized` — `pinned` (SCR-0015), `pending_upload` (SCR-0007) and `conflict` (SCR-0017) are
+written by those features, not this one (clause 20). Workspace-native `contentVersion` and stub
+representation (SCR-0011). No server-side webhook relay: polling is the shipped mechanism.
 
 ## Assumptions
 
 - **A1** Shared drives are folders inside the account domain, not separate domains — implied by
-  the brief's root acceptance. SCR-0004 lists this as open; if it resolves the other way,
+  the brief's root acceptance. SCR-0004 settles this in its own A1 ("containers beneath the
+  account's `.rootContainer`, not as separate domains") and puts "Shared Drives as separate
+  domains" out of scope; it is recorded there as a product decision on a corpus that is not
+  unanimous, so a reversal is possible but is not an open question. If it did reverse,
   clause 2 changes, and clause 18 changes only if OQ3 also resolves toward per-drive logs.
 - **A2** "Shared with me" is not enumerated here. `openai-gpt56.md` §1.4 lists it as a policy
   choice, and the brief names only My Drive, shared drives and trash.
@@ -345,13 +385,20 @@ mechanism.
   `includeItemsFromAllDrives: true`? Clauses 14 and 18 are written as a matched pair per
   outcome and cannot both be built; this question picks one. `openai-gpt56.md` §1.11 says only
   to "retain a page-token scope per user or shared-drive change log", which does not settle it.
-- **OQ4** Is A1's root layout the shipped one? `design/mocks/html/finder-sidebar-location.html`
-  shows folders *and a blob file* at the top level of the domain, which contradicts clause 2's
-  "no blob file is emitted at root" and reads as My Drive being the root rather than a child.
-  AC1 is blocked on this. Settle with SCR-0004 before the root enumerator is built.
+- **OQ4** *(downgraded from a blocker, 2026-08-15.)* This was recorded as "does the mock
+  contradict clause 2's root layout?" on the reading that
+  `design/mocks/html/finder-sidebar-location.html` shows folders and a blob file at the top
+  level of the domain. It does not: the mock's Finder window is titled **"Brand assets"**
+  (`<span class="t">Brand assets</span>`), so the pane is a folder inside the domain, not the
+  domain root — the sidebar entry stays highlighted while you are inside it, which is ordinary
+  Finder behaviour. A window showing the domain root would be titled with the account email
+  (SCR-0004 clause 5). SCR-0004's A1 settles the layout and its Open questions do not list it.
+  What remains is confirmation, not a block: if SCR-0004's A1 is reversed, clause 2 and AC1
+  change with it.
 - **OQ5** What enumeration throughput is achievable at 100k+ items? No published macOS File
-  Provider benchmark exists (`claude-local.md` §6.3, MISSING_DATA), so AC6's baseline is set
-  from a first measurement rather than a target, and AC6 is inert until that run happens.
+  Provider benchmark exists (`claude-local.md` §6.3, MISSING_DATA), so AC6 asserts a flat curve
+  (100k within 15% of 10k) rather than an absolute ceiling. An absolute target remains
+  unanswerable until a first measurement exists.
 
 ## Risks
 
