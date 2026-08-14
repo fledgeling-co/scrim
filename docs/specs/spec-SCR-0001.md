@@ -458,22 +458,42 @@ targets, not platform guarantees.
 6. Lease timeout, `wal_autocheckpoint` threshold, `busy_timeout` and retry backoff are chosen during
    the spike from its measurements rather than pre-set here.
 
-## Open questions
+## Decisions (formerly open questions)
 
-- Does SQLite WAL across an App Group container work reliably between a File Provider extension
-  and its host on macOS? Unresolved in the literature (`claude-local.md` §1.3 INSUFFICIENT_EVIDENCE
-  against `gemini.md` §1); R1 settles it empirically, and R20 is the fallback.
-- Is the ~24.86 KB/sec sustained background write throttle real on our target macOS versions, and
-  does a `fileproviderd`-hosted extension servicing a Finder request ever count as the "background
-  inactive application" the claim is scoped to? The number has no Evidence Table row in `gemini.md`
-  and its inline citation is an unattributed grounding redirect, so it is unverified against Apple
-  and against any named publisher. R1 measures our own sustained write rate; the number itself is
-  never designed to.
-- Does a stored Drive `startPageToken` ever expire? `SYNTHESIS.md` lists this as unknown and flags
-  `perplexity.md`'s "does not expire" as undocumented. The validity flag in R7 exists so the answer
-  can change without a migration.
-- What write volume does a real 100k-item domain actually generate during initial enumeration? This
-  decides whether the WAL bounds in AC5 are comfortable or tight; measurable only once SCR-0005 runs.
+Settled 2026-08-15 by out-of-family review (`docs/reviews/review-SCR-0001.md`). None was waiting on
+a human; three were waiting on a first-party read that nobody had done.
+
+- **Does shared WAL across an App Group work between a File Provider extension and the host?**
+  **Shared WAL is the build target, and R20 (per-process store + XPC) is the fallback, not a coequal
+  architecture.** The mechanism is specified rather than mysterious: WAL needs a local filesystem,
+  same-host processes, and a writable directory for `-shm`; an App Group container is that directory,
+  and Apple documents that group-entitled processes may read and write it and may use POSIX shared
+  memory and locks. The corpus disagreement was misread — `claude-local.md`'s
+  `INSUFFICIENT_EVIDENCE` is about the *File Provider pairing*, not about WAL itself, and `gemini.md`'s
+  "industry standard" overclaims. **R1 remains the go/no-go measurement**, on entitled fixtures and
+  then on the real extension now that SCR-0004 has landed one. Stop treating this as a design fork.
+- **Is the ~24.86 KB/s background write throttle real?** **Do not design to it, and do not put that
+  number or anything derived from it in R3, R15, AC4 or AC5.** It has no Evidence Table row and its
+  citation is an unattributed search redirect; `gemini.md` scopes it to *background inactive
+  applications*, which a File Provider extension serving a Finder request is not — `fileproviderd` is
+  a launchd daemon and the extension is loaded to do work. App Nap I/O throttling is real for idle
+  apps. Applying this figure would make AC4's 200 tx/s and a 100k-item first sync impossible by
+  construction, which is a reason to doubt the number rather than to shrink the product. If a
+  write-rate ceiling exists, R1/AC4 on a real extension is where it appears.
+- **Does a stored Drive `startPageToken` ever expire?** **No — first-party, current.** Both
+  `changes.list` and `getStartPageToken` state "The page token doesn't expire" (retrieved
+  2026-08-15). The `perplexity.md` claim `SYNTHESIS.md` flagged as undocumented is, as of this
+  reading, documented. Keep R7's validity flag for **invalidation**, not for a TTL we invent: do not
+  refresh on age, and do not full-re-enumerate because a token is old. A token can still be
+  *rejected*, which is SCR-0005 clause 17's discriminator.
+- **What write volume does a 100k-item initial enumeration generate?** **Bounded from Drive's page
+  size and R15; it does not need SCR-0005 to answer.** `files.list` caps `pageSize` at 1,000, so
+  ~100 pages; the payload is tens of MB of *database*, not of WAL, provided checkpoints complete.
+  Batched pages are ~100 commits, not 100k. **The hazard is not row count — it is an overlapping
+  reader during first sync**, because continuous writes mean the quiescence checkpoint never fires
+  and only `wal_autocheckpoint` runs; a working-set enumerator, the host popover, or the other
+  domain holding a snapshot is what lets the WAL grow. That is AC5's reader arm, and this question
+  closes into it.
 
 ## Risks
 
