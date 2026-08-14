@@ -119,10 +119,16 @@ paths: a rename or move issues no content bytes.
    `uploadType=media`; ≤ 5 MB with metadata uses `multipart`; content > 5 MB uses
    `uploadType=resumable`. A ≤ 5 MB transfer **may** use `resumable` when the connection has recently
    failed, per the cited "flaky network" guidance; the extra round trip is the documented cost.
-7. Resumable chunk size is a multiple of 256 KB (256 × 1024 bytes) for every chunk except the last.
-   Which multiple is an implementation choice tuned for throughput and quota — 256 KB per request is
-   conforming but pathological at ≈4,000 requests per GB, and Open question 6 has to be answered
-   before a value is fixed.
+7. Resumable chunk size is **8 MiB (32 × 256 KB)** for every chunk except the last, which is the
+   remainder. The multiple must be a multiple of 256 KB (256 × 1024 bytes) — that part is Drive's
+   rule; the value is ours, and it is fixed here rather than deferred because the question that
+   blocked it is closed. That question was quota: an earlier reading had each chunk `PUT` costing 50
+   units, which would have made large uploads look quota-prohibitive. The Decisions section settles
+   it — a chunk `PUT` goes to the session URI and is not priced as a `files.update`, so only the
+   initiate request costs units. With quota out of the way the choice is throughput against
+   retry-on-failure granularity: 256 KB is conforming but pathological at ≈4,000 requests per GB,
+   while 8 MiB is ≈128 and re-sends at most 8 MiB after a dropped connection. It is one constant, and
+   changing it changes no logic.
 8. **Before the first byte of any content transfer is sent — `resumable`, `media` or `multipart`** —
    a queue row is committed to the shared SQLite store (SCR-0001) carrying: the item identifier, the
    operation, the source clone path, the total byte count, the session URI (null for `media` and
@@ -238,14 +244,18 @@ paths: a rename or move issues no content bytes.
     question 2 — it is recorded as a distinct queue-row failure reason, separate from
     `insufficientQuota`, and does not present as a Drive-full state. Until a live cap rejection has
     been captured this is not a build requirement, and the second half of AC12 does not gate.
-21. A queue row carries one of: **`queued`**, `active`, `failed` (with a reason string), `complete`
-    or **`cancelled`**. Three corrections to an earlier draft, each a disagreement with another spec:
-    the first state is `queued`, not `waiting`, because SCR-0008 AC4 already asserts that a row in
-    state `queued` renders as `Waiting` — the *word* is SCR-0008's presentation and the *state* is
-    this table's; there was **no `paused` state**, because SCR-0008 clause 9 puts pause on
-    `disconnect`/`reconnect` and says plainly "no local paused flag gates transfers"; and
-    `cancelled` exists because clause 22 marks a cancelled row terminal and no state in the earlier
-    list meant that — it is not `complete` (nothing completed) and not `failed` (nothing failed).
+21. A queue row carries one of SCR-0001's shipped `TransferState` cases: **`pending`**, `inFlight`,
+    `failed` (with a reason string), `completed` or **`cancelled`**. That enum is merged
+    (`SyncStore/Models.swift`) and this spec names it rather than renaming it — an earlier draft here
+    said `queued`/`active`/`complete`, which is the *presentation* vocabulary, not the state's.
+    SCR-0008's `TransferRowMapping` already states the translation in one place ("SCR-0001 names the
+    queued state `pending`; the spec and the mocks call it `queued`"), which is why SCR-0008 AC4 can
+    assert that the queued state renders as `Waiting` without either side owning the other's word.
+    Two properties of the set are load-bearing and survive the renaming: there is **no `paused`
+    state**, because SCR-0008 clause 9 puts pause on `disconnect`/`reconnect` and says plainly "no
+    local paused flag gates transfers"; and `cancelled` exists because clause 22 marks a cancelled
+    row terminal and no other case means that — it is not `completed` (nothing completed) and not
+    `failed` (nothing failed).
     SCR-0001 R9's reclaim of a dead lease must return a row to `queued`; aligning that word is
     SCR-0001's own change. How any state is drawn is SCR-0008's.
     New local files reach `queued` the moment the row is committed, before any bytes move.
@@ -285,9 +295,6 @@ paths: a rename or move issues no content bytes.
     callback with the same `itemIdentifier`, and that replay claims the existing row and continues
     it. A relaunch scanner that began uploading every non-terminal row would race the system's own
     retry and produce two drivers for one file.
-22. Cancelling the `Progress` returned by any of the three callbacks cancels the underlying
-    `URLSessionTask`, marks the queue row terminal, and leaves no partially-created Drive file
-    beyond an abandoned resumable session, which expires on its own.
 23. Extended attributes and `tagData` arriving in `changedFields` are persisted in the shared SQLite
     store keyed by Drive `fileId`. `claude-local.md` §6.2 offers Drive `appProperties` as the
     alternative "if cross-device fidelity matters"; the local store is chosen because Scrim is a
@@ -363,8 +370,12 @@ misrepresented how much of this spec can be verified in CI.)
   file exists for that item afterwards.
 - **AC4** A unit test that replays a `createItem` with an already-completed idempotency key asserts
   zero HTTP requests are issued and the recorded `fileId` is returned. A second case replays a
-  `createItem` whose key sits on a *non-terminal* row and asserts one `files.list` lookup by
-  `appProperties`, zero content bytes, and the existing `fileId` returned (R12).
+  `createItem` whose key sits on a *non-terminal* row and asserts the **same pre-generated id is
+  re-sent on `files.create`**, that Drive's `409 Conflict` completes with that id, that zero content
+  bytes move, and that **no `files.list` is issued at all** (R12, clause 12). The `appProperties` +
+  `files.list` lookup this criterion used to assert was demoted by clause 12 to a legacy fallback;
+  asserting it here would have enforced the mechanism the clause replaced, and the negative half —
+  no `files.list` — is what distinguishes the two.
 - **AC5 (D)** Renaming a 500 MB file in Finder issues exactly one `files.update` whose captured
   request carries a `name` field, no `uploadType` query parameter, and a body under 1 KB — asserted
   from the captured request, not from "a byte counter over the upload session", which a metadata
@@ -477,11 +488,18 @@ duplicate Drive file.
    this is a dependency on unspecified work. A 401 here means "ask the token provider to refresh,
    then retry once" before mapping to `notAuthenticated`; R19 is written to match rather than
    contradicting it.
-5. Idempotency keys are UUIDs generated by the extension, stored on the queue row **and written to
-   the Drive file's `appProperties` on the create request**. Drive documents no request-idempotency
-   parameter, so replay safety is a local row plus a server-side lookup key. Without the
-   `appProperties` half, a create killed after the request left the machine but before its response
-   was recorded is unrecoverable and duplicates — which is exactly Risk 2.
+5. Idempotency keys are **Drive ids minted up front by `files.generateIds`**, stored on the queue
+   row as `idempotency_key` and sent as the `id` field on `files.create` (clause 12). Drive
+   documents no request-idempotency parameter, so replay safety is a local row plus an id the server
+   will refuse to issue twice: a replayed create re-sends the same id and Drive answers `409
+   Conflict`, which completes with that id and moves no bytes.
+
+   **This supersedes an earlier assumption** that keys were extension-generated UUIDs written to the
+   file's `appProperties` and recovered with a `files.list` lookup. That scheme costs 100 units to
+   *find* a file whose id was lost, where this one costs 5 units to never lose it, and clause 12
+   demoted it to a legacy fallback. Risk 2 — a create killed after the request left the machine but
+   before its response was recorded — is closed by the generated id rather than by the lookup, and no
+   criterion may assert the `files.list` path.
 6. Package files (`.app`, `.rtfd`) arrive already zipped by the system where the extension requests
    it, and are uploaded as single blobs. Grounded in `claude-local.md` §6.2 quoting WWDC21: "The
    system will also zip package files for you if you request and present you with consistent
@@ -530,8 +548,9 @@ human, a later spec, or an experiment we cannot run.
    the hardest to detect afterwards. The original mitigation covered resumable transfers only: a
    `media`-uploaded file under 5 MB, killed between request and response, had no protection at all.
    Mitigation now: the row and the key are written before the first byte **at every size** (R8), and
-   the key is server-side queryable via `appProperties` so a create with no session URI is still
-   recoverable (R12, Assumption 5, AC4, AC14).
+   the key **is the Drive id the file will have**, so a create with no session URI is recovered by
+   re-sending that id and reading Drive's `409` — no lookup required (R12, clause 12, Assumption 5,
+   AC4, AC14).
 3. **The "any 4xx restarts the whole upload" rule is brutal at multi-gigabyte sizes** — a single
    transient 4xx re-sends the entire file, burning against the 750 GB/day cap. Mitigation: classify
    403 rate-limit and 429 out of the 4xx restart rule (R11, flagged as a deviation from the cited
@@ -549,6 +568,11 @@ human, a later spec, or an experiment we cannot run.
 7. **This spec was reviewed in-family.** The out-of-family reviewer was rate-limited (see header), so
    shared-prior errors — both models misreading the same citation the same way — are uncovered. The
    highest-exposure clauses are the ones resting on inference rather than a verbatim quote: R11's 429
-   carve-out, R12's `appProperties` idempotency scheme (no source in the corpus describes using
-   `appProperties` this way), R20's premise that the 750 GB cap is distinguishable at all, and AC13's
-   50 MB figure. Each is a candidate for reversal by the 2026-08-20 out-of-family pass.
+   carve-out, R20's premise that the 750 GB cap is distinguishable at all, and AC13's 50 MB figure.
+   Each is a candidate for reversal by the 2026-08-20 out-of-family pass.
+
+   **One entry left this list rather than being reversed.** R12's idempotency scheme was the
+   `appProperties` + `files.list` one, and it was listed here precisely because no source in the
+   corpus described using `appProperties` that way. It is now `files.generateIds` plus Drive's `409`,
+   which *is* the mechanism Drive documents for this race — so the clause stopped resting on
+   inference instead of being defended.
