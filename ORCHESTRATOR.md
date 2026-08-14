@@ -1,7 +1,7 @@
 # ORCHESTRATOR — Scrim remaining-work plan & ledger
 
-**Status:** Running
-**Updated:** 2026-08-15 00:45 — gateway recovered; applying review findings to 9 specs (wf_a11c1384-026).
+**Status:** Paused — inference gateway exhausted (second time)
+**Updated:** 2026-08-15 02:03 — all three builds killed by gateway exhaustion; work salvaged to branches.
 
 ## How to resume
 You are the fleet orchestrator (ship-fleet skill). Read this file top to bottom, reconcile
@@ -66,9 +66,9 @@ stalling the fleet.
 ## Ledger
 | ID | Title | Category | Depends on | Deep research | Mock | Lane | Worktree/branch | Status | Notes / outcome |
 |---|---|---|---|---|---|---|---|---|---|
-| SCR-0001 | The durable store both processes share | ready-for-work | — | openai-gpt56.md, claude-local.md | — | opus | wf_907b51c1-a4f (worktree) | Running | spec: `docs/features-to-triage/SCR-sync-state-store.md` |
-| SCR-0002 | Google sign-in and shared token storage | ready-for-work | — | claude-local.md, openai-gpt56.md | design/mocks/html/onboarding-connect.html | opus | wf_907b51c1-a4f (worktree) | Running | spec: `docs/features-to-triage/SCR-drive-oauth-keychain.md` |
-| SCR-0003 | Port the marketing page into apps/web | ready-for-work | — | — | design/mocks/html/marketing-hero.html | opus | wf_907b51c1-a4f (worktree) | Running | spec: `docs/features-to-triage/SCR-marketing-site.md` |
+| SCR-0001 | The durable store both processes share | ready-for-work | — | openai-gpt56.md, claude-local.md | — | opus | wf_907b51c1-a4f (worktree) | Parked | spec: `docs/features-to-triage/SCR-sync-state-store.md` |
+| SCR-0002 | Google sign-in and shared token storage | ready-for-work | — | claude-local.md, openai-gpt56.md | design/mocks/html/onboarding-connect.html | opus | wf_907b51c1-a4f (worktree) | Parked | spec: `docs/features-to-triage/SCR-drive-oauth-keychain.md` |
+| SCR-0003 | Port the marketing page into apps/web | ready-for-work | — | — | design/mocks/html/marketing-hero.html | opus | wf_907b51c1-a4f (worktree) | Parked | spec: `docs/features-to-triage/SCR-marketing-site.md` |
 | SCR-0004 | Finder location per Google account | ready-for-work | SCR-0002 | claude-local.md, openai-gpt56.md | design/mocks/html/finder-sidebar-location.html | opus | — | Ready for work | spec: `docs/features-to-triage/SCR-fileprovider-domain-lifecycle.md` |
 | SCR-0005 | Listing Drive and tracking changes | ready-for-work | SCR-0004, SCR-0001 | claude-local.md, openai-gpt56.md | — | opus | — | Ready for work | spec: `docs/features-to-triage/SCR-enumeration-and-sync-anchor.md` |
 | SCR-0006 | Opening a cloud-only file | ready-for-work | SCR-0005 | claude-local.md | design/mocks/html/finder-item-states.html | opus | — | Ready for work | spec: `docs/features-to-triage/SCR-fetch-contents-materialization.md` |
@@ -99,6 +99,25 @@ stalling the fleet.
   baseline, which a File Provider extension needs either way, so nothing is blocked.
 
 ## Event log (append-only, newest first)
+- 2026-08-15 02:03 **SECOND WAVE KILLED BY THE SAME INFRASTRUCTURE FAILURE.** All three builds died:
+  SCR-0002 and SCR-0003 on 503 `no-eligible-account / over_reserve` ("9 of 11 accounts at or
+  over their usage reserve"), SCR-0001 on a 429. Both workflows reported `completed` and
+  returned empty. The stall watcher fired correctly at 45m.
+  **Nothing was lost.** Each worktree's uncommitted work was committed in place before
+  anything else — 2,994 lines across three branches, marked WIP and UNVERIFIED (no gate ran,
+  no tests ran, no agent reported). The branches are:
+    · `worktree-wf_4cedf42e-376-1` — SCR-0001, 17 files, SyncStore + spike helper + tests
+    · `worktree-wf_1e547e2a-014-1` — SCR-0002, 7 files, AppCore/Auth
+    · `worktree-wf_1e547e2a-014-2` — SCR-0003, 2 files, design-tokens
+  All three items are **Parked**, not failed: the code is a starting point for a resumed
+  build, and resuming beats restarting because the branches are ahead of the merge-base.
+  A workflow resume recovers nothing here — journals show 0 results for every run, and
+  replay stops at the first cache miss, so the outstanding items get built directly when
+  capacity returns.
+- 2026-08-15 02:03 **This is now the binding constraint on the whole run, not a transient.** It has
+  killed two consecutive build waves roughly an hour apart. Specs, reviews, plans, mocks and
+  the icon are all done and committed; the remaining work is 18 builds, and none of them can
+  run while the gateway is over reserve. Escalated to the user.
 - 2026-08-15 00:47 SCR-0001 build started (`wf_4cedf42e-376`) in parallel with the spec-fix run. It is
   the only item both fully unblocked and NOT in the fix set — its review completed in-family,
   so its spec is settled while nine others are still being corrected — and it blocks three
