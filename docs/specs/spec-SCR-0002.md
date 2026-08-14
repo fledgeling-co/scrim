@@ -1,6 +1,6 @@
 # spec-SCR-0002 — Google sign-in and shared token storage
 
-**Status:** In Review (built on `worktree-wf_1e547e2a-014-1`; two owner decisions still parked — see Open questions)
+**Status:** Merged. All three open questions settled 2026-08-15 (see Decisions).
 **Brief:** `docs/features-to-triage/consumed/SCR-drive-oauth-keychain.md`
 **Mocks:** `design/mocks/html/onboarding-connect.html` (matched), `auth-repair.html`, `menubar-signed-out.html`
 **Depends on:** none. **Depended on by:** SCR-0004 (domain lifecycle), SCR-0005, SCR-0007.
@@ -280,25 +280,44 @@ none in this flow.
    owns the onboarding sequence; this feature only guarantees one source for request and copy.
 6. The 300 s authorization timeout and 300 s refresh skew are chosen defaults, not sourced values.
 
-## Open questions
+## Decisions (formerly open questions)
 
-1. **Scope set** — narrow per-file, or full `drive`? `openai-gpt56.md` §1.11 establishes only a
-   conditional: "apps using restricted scopes must meet an annual security-assessment requirement",
-   and "Request the narrowest viable scopes and plan verification before commercial launch." It does
-   **not** classify `https://www.googleapis.com/auth/drive` as restricted, and § Knowledge Gaps
-   records the opposite — "Required Google Drive scope set is unspecified. Needed: a feature-to-scope
-   matrix to determine whether the product can use narrow scopes or requires restricted full-drive
-   scopes and annual security assessment." So whether we land in the restricted class is
-   unestablished in our research and must be read off Google's current scope table before the
-   decision is priced. Recommendation: build against full `drive`, since the product cannot enumerate
-   an existing Drive without it, and treat the assessment as a launch-gate cost once its class is
-   confirmed. Owner call; the build is not blocked.
-2. **OAuth client id** — ship our own, or require a user-supplied one until verification lands?
-   Recommendation: ship our own, with R2's `.notConfigured` path making an unset id a named,
-   self-explaining state so an unverified build stays usable by testers. Owner call; not blocking.
-3. Does an unverified/testing-status client shorten refresh-token lifetime enough to make repair a
-   routine beta occurrence? Not established anywhere in `docs/deep-research/`; measure in the first
-   beta rather than designing for it now.
+Settled 2026-08-15. The third was recorded here as "not established anywhere in
+`docs/deep-research/`; measure in the first beta" — it is documented first-party and the answer
+changes a shipped surface.
+
+- **Scope set: full `https://www.googleapis.com/auth/drive`.** Narrow per-file scopes
+  (`drive.file`) grant access only to files the app created or the user picked in a Google picker,
+  which cannot back a Finder mount of an *existing* Drive — the product's entire premise is
+  enumerating what is already there. There is no narrower scope that ships this product, so the
+  question is not really open; what is open is the *price*. **Cost if wrong:** if `drive` is in the
+  restricted class, we owe an annual third-party security assessment, which is a recurring cost that
+  lands on whatever this is priced at. That is a launch gate, not a build gate — read the class off
+  Google's current scope table before pricing, not before building. Recorded in `OVERVIEW.md`'s
+  commercial-research prerequisite.
+- **OAuth client id: ship our own.** R2's `.notConfigured` path already makes an unset id a named,
+  self-explaining state rather than a generic failure, so an unverified build stays usable by testers
+  and a misconfigured one says so. Requiring each user to supply a client id would trade a one-time
+  cost we pay for a permanent cost every user pays.
+- **Does an unverified/testing-status client shorten refresh-token lifetime enough to make repair a
+  routine beta occurrence? Yes — decisively, and it is documented.** Google's OAuth 2.0 page: a
+  project whose external consent screen is in **Testing** gets *"a refresh token expiring in 7
+  days"*, and the exemption is only for scopes limited to name, email and profile — which ours are
+  not. **So every beta tester is signed out weekly by construction.**
+
+  Three consequences, none of which is a code change:
+  1. `auth-repair.html` is a **routine weekly surface during beta**, not an exceptional one. Its copy
+     must not read as alarming or as though something broke — `DESIGN.md`'s rule that three of the
+     four failure classes are normal operation extends to this one for as long as the app is in
+     Testing.
+  2. The repair loop gets exercised constantly, which is good: R21's terminal-vs-transient split and
+     the `needsReauthorization` latch will be under continuous real use rather than tested once.
+  3. It is **not** a reason to widen scopes. The exemption requires dropping `drive`, which is the
+     product.
+
+  Also from the same page and worth recording against R-refresh-token-limits: a refresh token also
+  dies after **six months unused**, on a password change where Gmail scopes are held, and when the
+  account exceeds **100 live refresh tokens per client id** (oldest silently invalidated).
 
 ## Risks
 
