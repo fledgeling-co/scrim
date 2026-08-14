@@ -160,9 +160,18 @@ no surface of its own.
 10. `didEnumerateSearchResults:` is never called with more than `observer.maximumNumberOfResultsPerPage`
     results in a single page enumeration; the extension slices its own batch to that bound before
     delivering it.
-11. The `nextPage` passed to `finishEnumeratingUpToPage:` encodes the Drive `nextPageToken` and
-    serialises to 500 bytes or fewer; a token that would exceed the bound ends the enumeration
-    with `finishEnumeratingUpToPage:nil` rather than being truncated.
+11. The `nextPage` passed to `finishEnumeratingUpToPage:` is ≤ 500 bytes (the header's cap). Encode
+    the Drive `nextPageToken` directly where it fits; **where it would not, reuse SCR-0005 clause 8**
+    — persist the token in the shared store and put an opaque fixed-width key in the page. Ending
+    with `finishEnumeratingUpToPage: nil` is reserved for a **store-write failure**, and that path is
+    what R25's counter records.
+
+    **Do not end a healthy search because a Drive token happens to be long.** An earlier draft ended
+    the enumeration whenever the token would exceed the bound, and R25 then counted that as a
+    successful truncation. Drive's `nextPageToken` has no documented length limit, so that rule makes
+    search silently stop after page one for reasons the user cannot see or influence — and SCR-0005
+    clause 8 already solved exactly this, for exactly this header sentence, using a store the project
+    already has.
 12. When Drive returns no `nextPageToken`, the enumeration finishes with
     `finishEnumeratingUpToPage:nil`.
 13. `enumerateSearchResultsForObserver:startingAtPage:` resumes from a supplied page by decoding
@@ -269,8 +278,10 @@ not automatable in this repo's harness (`docs/TESTING.md` — the macOS lane is 
   `maximumNumberOfResultsPerPage` is 10 with a stub Drive returning 50 rows, and asserts no single
   `didEnumerateSearchResults:` call exceeds 10.
 - **AC5** — A test asserts every emitted `nextPage` is ≤ 500 bytes **over a fixture that forces at
-  least two pages**, so at least one non-`nil` `nextPage` is actually emitted. Without that, an
-  implementation that always finishes with `nil` emits no page at all and passes vacuously.
+  least two pages**, so at least one non-`nil` `nextPage` is actually emitted; without that, an
+  implementation that always finishes with `nil` emits no page at all and passes vacuously. A second
+  fixture whose **raw Drive token exceeds 500 bytes** must still produce a second `files.list` via
+  the opaque store key (R11) rather than ending the search.
 - **AC6** — A test asserts a two-page stub result set resumes on the second page with the recorded
   `nextPageToken` and issues exactly two `files.list` calls.
 - **AC7** — A test asserts that after the R14 terminal flag is set, no observer method is invoked,
