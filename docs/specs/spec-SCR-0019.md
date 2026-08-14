@@ -509,9 +509,9 @@ that must have changed. A criterion that would pass against an empty pin set is 
 **Status:** In Review · branch `scr-0019-keep-offline` · gate green.
 `pnpm install --frozen-lockfile` + `turbo run typecheck build --force` → 5/5 tasks, **0 cached**
 (the cache is defeated deliberately; a replayed `typecheck` proves nothing about this diff).
-`swift build` + `swift test` → **Executed 1030 tests, with 57 tests skipped and 0 failures**,
+`swift build` + `swift test` → **Executed 1031 tests, with 57 tests skipped and 0 failures**,
 against a baseline measured in this worktree before any code was written (`d994a6e`) of
-**992 / 54 / 0**. The 38 new tests are this feature's; the 3 new skips are `PinDeviceLaneTests`.
+**992 / 54 / 0**. The 39 new tests are this feature's; the 3 new skips are `PinDeviceLaneTests`.
 No test present at the baseline is absent here.
 
 ### Before this merges: the migration number is taken
@@ -526,9 +526,9 @@ by landing order, so **renumber this one at merge**. Five sites, all greppable:
 1. `SchemaVersion.head`
 2. the `registerV6(&migrator)` call in `migrator()`
 3. `registerV6`'s declaration and its `setSchemaVersion(db, 6)`
-4. `Migrations.v6PinMembershipStates` — the frozen literal's name
+4. `Migrations.v7PinMembershipStates` — the frozen literal's name
 5. `PinMembershipStateTests` — the `XCTAssertEqual(version, 6, ...)` assertion and the two
-   references to `v6PinMembershipStates`
+   references to `v7PinMembershipStates`
 
 Nothing else in the feature reads the number.
 
@@ -536,7 +536,7 @@ Nothing else in the feature reads the number.
 
 | Layer | Files |
 | --- | --- |
-| Schema (SCR-0001's rules) | `Migrations.registerV6` — `pin_membership.state` / `byte_size` / `state_changed_at`, the CHECK frozen as `v6PinMembershipStates`, plus `pin_membership_on_domain_state` |
+| Schema (SCR-0001's rules) | `Migrations.registerV6` — `pin_membership.state` / `byte_size` / `state_changed_at`, the CHECK frozen as `v7PinMembershipStates`, plus `pin_membership_on_domain_state` |
 | Store surface | `Sources/SyncStore/PinModels.swift` (`PinMembershipState`, `PinTransitionOrigin`, `PinMembershipTransition`, `PinRootProgress`) and `PinStore.swift` (`applyPinRoot`, `clearPinRoot`, `addPinMembers`, `advancePinMembership`, the reads) |
 | Pin engine | `Sources/AppCore/Pins/` — `PinEngine`, `FillRun`, `MaterializationReconciler`, `PinAdoption`, `FillClassifier`, `ContentPolicyResolver`, `PinnableSize`, `PinFillBounds`, `PinSeams`, `FileProviderPinSeams`, `PinPreflightService` |
 | Emit path | `EnumeratedItem.contentPolicy` + the `isPinRoot` input; `DriveEnumerator.decorated` reads `pins` once per page |

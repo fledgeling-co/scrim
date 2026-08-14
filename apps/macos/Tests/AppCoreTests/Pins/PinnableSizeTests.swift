@@ -100,6 +100,25 @@ final class PinnableSizeTests: XCTestCase {
         )
     }
 
+    /// R22 — Drive rate limiting during a pre-flight is normal operation, not a failure.
+    ///
+    /// Throwing here would turn a `403 userRateLimitExceeded` into a refused pin: a fault reported
+    /// for the system working as designed, which `DESIGN.md` forbids. The walk is best-effort by
+    /// construction, so an interrupted one returns what it counted, marked as the floor it is.
+    func testARateLimitedWalkReturnsAFloorRatherThanThrowing() async throws {
+        // The root's page answers; descending into `sub` is refused, as a 403/429 would be.
+        let client = RateLimitedAfterFirstPage()
+        let sizer = PinnableSize(domainId: domainId, store: store, client: client)
+        let result = try await sizer.pinnableSize(root: PinFixtures.Manifest.root)
+        XCTAssertFalse(result.isExact)
+        XCTAssertGreaterThan(result.byteCount, 0, "what was counted before the interruption")
+        XCTAssertLessThan(
+            result.byteCount,
+            PinFixtures.Manifest.byteTotal,
+            "and it is a floor: the subtree it could not reach is missing from it"
+        )
+    }
+
     /// R26's fallback: the store-only figure, always partial. Nothing in the store distinguishes
     /// "this folder is empty" from "nobody has listed this folder", so claiming exactness from
     /// rows alone would report a floor as a total.
@@ -140,6 +159,53 @@ final class PinnableSizeTests: XCTestCase {
         )
         let exact = try await reachable.pinnableSize(root: PinFixtures.Manifest.root)
         XCTAssertTrue(exact.isExact)
+    }
+}
+
+/// Answers the first listing and refuses every one after it, which is what a per-user rate limit
+/// looks like part-way through a walk.
+/// Stands in for a `403 userRateLimitExceeded`. The class of the error does not matter to the
+/// walk — what matters is that it does not become a refused pin.
+private struct RateLimited: Error {}
+
+private final class RateLimitedAfterFirstPage: DriveListing, @unchecked Sendable {
+    private let lock = NSLock()
+    private var served = 0
+
+    func listFiles(_ request: DriveFileListRequest) async throws -> DriveFileListPage {
+        lock.lock()
+        let index = served
+        served += 1
+        lock.unlock()
+        guard index == 0,
+            let page = PinFixtures.Manifest.pages()[PinFixtures.Manifest.root]?.first
+        else {
+            throw RateLimited()
+        }
+        return page
+    }
+
+    func searchFiles(_ request: DriveSearchRequest) async throws -> DriveFileListPage {
+        throw RateLimited()
+    }
+    func listSharedDrives(pageToken: String?, pageSize: Int) async throws -> DriveSharedDrivePage {
+        DriveSharedDrivePage(drives: [])
+    }
+    func startPageToken(scope: ChangeLogScope) async throws -> String { "t" }
+    func listChanges(_ request: DriveChangeListRequest) async throws -> DriveChangePage {
+        DriveChangePage(changes: [])
+    }
+    func file(id: String, resourceKey: String?) async throws -> DriveFile {
+        throw RateLimited()
+    }
+    func exportFormats() async throws -> [String: [String]] { [:] }
+    // SCR-0012 widened `DriveListing` after this branch was cut. The walk never asks for a
+    // thumbnail, so refusing is the honest stub: a double that answered one would hide a
+    // pre-flight that had started making calls it has no business making.
+    func thumbnailMetadata(
+        _ request: DriveThumbnailMetadataRequest
+    ) async throws -> DriveThumbnailMetadata {
+        throw RateLimited()
     }
 }
 

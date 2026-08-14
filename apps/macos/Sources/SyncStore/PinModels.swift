@@ -4,7 +4,7 @@ import GRDB
 /// SCR-0019 R11 — where one member of a pin root has got to.
 ///
 /// A closed set, checked at the schema boundary like `working_set_membership.reason`, and frozen
-/// against `Migrations.v6PinMembershipStates`.
+/// against `Migrations.v7PinMembershipStates`.
 ///
 /// `materialized` is the interesting one: it is the only state that means *the bytes are on this
 /// Mac*, and R13 says a transfer we believe succeeded is a belief. So it is unreachable from the

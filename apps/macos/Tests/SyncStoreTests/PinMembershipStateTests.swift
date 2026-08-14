@@ -8,7 +8,7 @@ import XCTest
 final class PinMembershipStateTests: StoreTestCase {
     /// **The freeze check.**
     ///
-    /// `Migrations.v6PinMembershipStates` is a literal list, not `PinMembershipState.allCases`,
+    /// `Migrations.v7PinMembershipStates` is a literal list, not `PinMembershipState.allCases`,
     /// for the reason v1 proved by doing the opposite: it derived its working-set CHECK from a live
     /// constant, SCR-0009 added `attention`, and a v1 database silently already accepted the new
     /// reason — which made `registerV2`, whose entire job was to widen that CHECK, a provable
@@ -20,7 +20,7 @@ final class PinMembershipStateTests: StoreTestCase {
     /// stops recording state on some machines and not others.
     func testTheFrozenVocabularyStillMatchesTheEnum() {
         XCTAssertEqual(
-            Migrations.v6PinMembershipStates,
+            Migrations.v7PinMembershipStates,
             PinMembershipState.allCases.map(\.rawValue),
             """
             `pin_membership.state`'s CHECK was frozen at v6. A new case needs its own migration; \
@@ -30,7 +30,7 @@ final class PinMembershipStateTests: StoreTestCase {
     }
 
     /// A database at v5 — the head before this feature — carries forward with its rows intact and
-    /// gains the columns. A fresh database proves nothing: `registerV5` and `registerV6` both run,
+    /// gains the columns. A fresh database proves nothing: `registerV6` and `registerV7` both run,
     /// so it would be green even if v6 did nothing at all.
     func testAV5DatabaseGainsTheFillColumnsAndKeepsItsRows() throws {
         let fixtureURL = directory.appendingPathComponent("pins-v5.sqlite")
@@ -60,7 +60,7 @@ final class PinMembershipStateTests: StoreTestCase {
             )
         }
         XCTAssertEqual(version, SchemaVersion.head)
-        XCTAssertEqual(version, 6, "v6 is this feature's migration")
+        XCTAssertEqual(version, 7, "v7 is this feature's migration")
         XCTAssertTrue(columns.contains("state"))
         XCTAssertTrue(columns.contains("byte_size"))
         XCTAssertTrue(columns.contains("state_changed_at"))

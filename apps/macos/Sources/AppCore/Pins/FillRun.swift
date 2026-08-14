@@ -180,6 +180,13 @@ public struct FillRun: @unchecked Sendable {
                 _ = try? advance(member, to: .failed, byteSize: nil)
                 continue
             }
+            // R12 — the transition is committed with the work that caused it, and **after** it.
+            // A kill in the window between the two leaves the row at `pendingDownload`, so the
+            // next pass asks again; `requestDownloadForItem` on an item the system is already
+            // fetching is idempotent, and the row is durable either way, so nothing is lost or
+            // duplicated. Recording first would be worse: a row marked `requested` for a request
+            // that was never made strands the item until a reconciliation happens to notice, which
+            // is a silent stall rather than a repeated call.
             _ = try advance(member, to: .requested, byteSize: row.remoteSize)
             outstanding += 1
             if wantsEnumeration {

@@ -136,14 +136,29 @@ public struct PinnableSize: PinnableSizing, @unchecked Sendable {
                         isExact: false
                     )
                 }
-                let page = try await client.listFiles(
-                    DriveFileListRequest(
-                        parentId: folderId,
-                        pageSize: DriveLimits.defaultPageSize,
-                        pageToken: pageToken,
-                        driveId: driveId
+                let page: DriveFileListPage
+                do {
+                    page = try await client.listFiles(
+                        DriveFileListRequest(
+                            parentId: folderId,
+                            pageSize: DriveLimits.defaultPageSize,
+                            pageToken: pageToken,
+                            driveId: driveId
+                        )
                     )
-                )
+                } catch {
+                    // R22 — Drive rate limiting is normal operation, not a failure. A pre-flight
+                    // that threw here would turn a `403 userRateLimitExceeded` into a refused pin,
+                    // which is a fault reported for the system working as designed. The walk is
+                    // best-effort by construction, so an interrupted one returns what it counted,
+                    // marked as the floor it is.
+                    return PinnableSizeResult(
+                        byteCount: bytes,
+                        itemCount: items,
+                        workspaceDocCount: docs,
+                        isExact: false
+                    )
+                }
                 pages += 1
                 // Drive sets this when it could not search every corpus it was asked to; the
                 // result is then partial by the server's own admission, whatever our bounds did.
