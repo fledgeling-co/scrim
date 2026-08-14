@@ -239,3 +239,35 @@ measured, so they are written down rather than remembered.
 The rule both cases teach: **when a capture looks wrong, measure the computed style before changing
 the CSS.** Changing correct code to satisfy a broken renderer is the more expensive error, because
 the result is then wrong in every real browser.
+
+## Judged looking pass — 2026-08-15 (16 of 40)
+
+The gates check what is computable. This records what was checked by *looking*, and at what
+denominator, because a review that does not state its sample reads exactly like one that covered
+everything.
+
+**Looked at:** `menubar-popover-idle`, `menubar-popover-syncing`, `menubar-errors`,
+`menubar-icon-states`, `menubar-conflicts`, `menubar-signed-out`, `auth-repair`,
+`onboarding-welcome`, `onboarding-scopes`, `onboarding-connect`, `finder-item-states`,
+`finder-context-menu`, `marketing-hero`, `marketing-pricing`, `settings-accounts`,
+`settings-workspace-docs`. Sampling basis: the primary task path, then the surfaces most likely to
+carry a public claim, avoiding the four a live runner owned.
+
+**Fixed:** the status column on the syncing popover (a row with nothing to cancel was letting its
+status take the cancel column's space); the scope explainer, which described a consent screen Google
+will not show; the conflict badge, which painted "both kept" in the fault red; eight mocks each
+inlining the window-control colours; menu items that could wrap.
+
+**Found and recorded, not fixed:** the status-item glyph family still draws the retired weave
+device, so `menubar-icon-states.html` and `StatusItemGlyphs.swift` no longer agree with the app
+icon — see `ORCHESTRATOR.md`'s deferred children. `marketing-hero` and `marketing-pricing` draw the
+fully-configured page and placeholder prices; both are annotated in place.
+
+**Checked and found correct** — worth listing, because three of seven suspicions were wrong and
+each would have been a damaging "fix": the two primary buttons on the errors popover are the same
+colour (a red-tinted card made one look different); "Keep theirs" is blue because `--cool` is a
+defined token meaning "informational, never success"; the pricing card's text passes at 8.14:1 and
+only looks like 1.6:1 because obscura paints its ring as a fill.
+
+**Not looked at:** the other 24, including every `state-*` surface and most of `settings-*`.
+
