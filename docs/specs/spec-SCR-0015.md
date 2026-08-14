@@ -1,6 +1,6 @@
 # SCR-0015 — Settle how recursive offline actually works
 
-**Status:** Triaged · **Surface:** macos · **Pipeline:** native / device-gated · **Priority:** P0
+**Status:** Triaged — ready to plan (Q1–Q6 settled in `docs/reviews/decisions-SCR-0015.md`) · **Surface:** macos · **Pipeline:** native / device-gated · **Priority:** P0
 **Brief:** `docs/features-to-triage/consumed/SCR-pin-offline-spike.md`
 
 ## Summary
@@ -245,24 +245,31 @@ feed them, which is the brief's second open question.
   for R13 or AC4, and its quota spend is reported but not measured against AC6. Arm B uses the same
   definitions so the two arms' wall-clock figures are comparable.
 
-## Open questions
+## Decisions (formerly open questions)
 
-1. Does marking an already-enumerated folder eager materialize its existing descendants at all?
-   This is gate zero, and no source in the corpus answers it.
-2. Does the declarative route expose enough progress granularity for SCR-0008's per-root completion
-   readout, or only a terminal state? R14 measures it; the brief raises it and it may split the
-   decision even if Arm A wins on time and memory.
-3. Does Arm A respect Drive's per-user ceiling, or does system-driven materialization burst into
-   sustained 403/429? Neither arm's behaviour under the 325,000 units/min ceiling is documented.
-4. Does a policy set on the root survive a `changes.list` update that re-reports the descendants —
-   i.e. is `.inherited` sticky across a metadata refresh, or does it need re-asserting?
-5. Does the system's own automatic eviction (`claude-local.md` §2.3: "the system will evict local
-   files automatically and without involving your file provider extension when there is an urgent
-   need for disk space") ever evict an eagerly-pinned item under disk pressure, and does that show
-   up as a duplicate transfer?
-6. Is Arm A's materialization affected by whether a Finder window is open on the tree — i.e. is the
-   working set doing the work rather than the policy? A3 closes the window to control for it, but a
-   variant run would answer it.
+Settled 2026-08-15 in `docs/reviews/decisions-SCR-0015.md`. Nothing below blocks planning. This
+spike still runs its measurements. It does not choose what ships — that is SCR-0019. Where a
+decision and earlier wording disagree, the decision wins.
+
+- **Q1 — already-enumerated eager fill.** No, for planning. The header documents automatic download
+  only on move-in of an `.inherited` item, not on a policy change of an existing subtree. Gate zero
+  (R6) still runs and is recorded (R20). A surprising yes does not promote Arm A (R22) and does not
+  remove SCR-0019's fill.
+- **Q2 — Arm A progress vs SCR-0008.** No per-root signal. `globalProgress` is domain-wide and
+  additive. Per-root completion is SCR-0019's store counters, rendered by SCR-0008 clause 17. R14
+  records; it does not split the winner.
+- **Q3 — Arm A vs the 325,000 units/min ceiling.** Do not block. 403/429 is a recorded metric (R11),
+  not a pass/fail. Both valid arms spend ≥ *B* × 200 download units against the same ceiling. Rate
+  limiting is normal operation, and `DESIGN.md` is explicit that presenting it as an error generates
+  support load for a system working correctly.
+- **Q4 — `.inherited` across a `changes.list` refresh.** Wrong question. `contentPolicy` is a
+  readonly answer, not a setter, and `.inherited` is the default we re-answer on every item we
+  return. No re-assertion pass (R7).
+- **Q5 — disk-pressure eviction of an eager pin.** No. The eager policy prevents eviction on low
+  disk pressure and other triggers — that is what the policy is for. R12's duplicate-transfer
+  definition stays kill-scoped. A surprising eviction is SCR-0019 R14's re-drive.
+- **Q6 — Finder window as a confounder.** No variant run. A3 closes the window, and that control
+  *is* the experiment: opening Finder is user access and cannot be told apart from policy.
 
 ## Risks
 
