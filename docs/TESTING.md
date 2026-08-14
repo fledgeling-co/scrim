@@ -11,6 +11,36 @@ BP §15 posture: bias toward end-to-end coverage over unit tests; type checking 
 | `apps/macos` | XCTest over SPM `AppUI` | `cd apps/macos && swift test` | SwiftUI screens and their copy. Views live in the `AppUI` SPM target, not `AppMain`, so `swift build` compiles them — a view written into `AppMain` is only ever built by Xcode and ships outside the gate |
 | `apps/macos` shared store | XCTest over SPM `SyncStore` | `cd apps/macos && swift test` | schema, migrations, the transfer queue, role discipline, WAL bounds, credential audit, domain purge ([SPM] lane only — see below) |
 | `apps/macos` File Provider extension | `swift build` type-checks it; XCTest asserts its target wiring | `cd apps/macos && swift build`, then `swift test` | The extension's principal class is an SPM target *as well as* an Xcode target (`Sources/FileProviderExtension`) so the gate compiles it — the Xcode target builds the same sources and does not link the SPM product, so nothing is built twice into one binary. Whether the domain actually mounts is device work |
+| `apps/macos` FileProviderUI extension | same arrangement | `cd apps/macos && swift build`, then `swift test` | SCR-0010's third process (`Sources/FileProviderUIExtension`, `ScrimFileProviderUI`). `FileProviderUI` resolves on the bare toolchain, so the class that decides what each Finder sheet does — and how the request terminates — is compiled by the gate. Its *decisions* live in `AppCore`'s `UIActionCoordinator`, which the suite drives directly; the system instantiating an `FPUIActionExtensionViewController` needs a registered domain and is device work |
+
+## Finder custom actions: what the gate can and cannot see (SCR-0010)
+
+The Finder context menu is decided by strings in two `Info.plist`s the compiler never opens, and
+**every way one of those strings can be wrong is silence** — a missing predicate hides the action, a
+malformed one hides the action, a `userInfo` key nobody published makes the comparison nil and hides
+the action, and the wrong plist nesting hides all seven at once. So the arrangement is the
+`packages/design-tokens` drift-check applied to a plist:
+
+- `Sources/AppCore/Actions/ActionCatalog.swift` is the **one** list of actions, and
+  `ActionDeclarationTests` asserts set-equality against both committed plists in *both* directions,
+  plus rule-for-rule and name-for-name equality. It refuses to run on a bundle that yielded zero
+  actions, because a parser looking at the wrong key reports a clean tree.
+- **Rules are built from `ActivationRule`, which cannot express `== NO`.** An unpublished `userInfo`
+  key is nil and `nil == NO` is false, so that spelling hides Keep Offline on every item the pin
+  engine has not reached — which is every item today. Measured on this toolchain, 2026-08-15:
+  absent-key `== NO` evaluates false, `!= YES` evaluates true. `ActivationRuleEvaluationTests`
+  carries a specimen with **no `userInfo` at all** and a control proving the two spellings differ.
+- **AC2 needs an Objective-C shim.** `NSPredicate(format:)` raises `NSInvalidArgumentException` on a
+  malformed format string and Swift cannot catch an `NSException`, so "assert it does not throw"
+  either crashes the test process or passes vacuously. `Sources/PredicateExceptionShim` is the
+  `@try`/`@catch`, and its positive control feeds it a deliberately broken rule.
+- **What no off-device test can see**, in `ActionDeviceLaneTests` as explicit skips with reasons:
+  whether the system agrees with the plist nesting (the only precedent is Nextcloud's shipping
+  FileProviderUIExt plist; Apple's sample shows the key without its context), whether
+  `NSExtensionFileProviderActionName` resolves a key through `InfoPlist.strings`, whether
+  `NSPasteboard.general` is writable from the `fileproviderd` sandbox, whether
+  `extensionContext.open` launches a browser from a view service, AC12's process-list half, AC13's
+  signed-binary half, and Q6's grouping question.
 
 ## The [SPM] / [ENTITLED] split (macOS shared store)
 

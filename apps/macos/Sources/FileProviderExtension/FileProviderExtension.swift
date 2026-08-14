@@ -14,7 +14,9 @@ import SyncStore
 /// Everything still unimplemented returns `NSFeatureUnsupportedError` rather than an empty
 /// success. The difference matters: an empty result would be a claim about the user's data, and a
 /// wrong one; an unsupported error is a claim about us.
-public final class FileProviderExtension: NSObject, NSFileProviderReplicatedExtension {
+public final class FileProviderExtension: NSObject, NSFileProviderReplicatedExtension,
+    NSFileProviderCustomAction
+{
     private let domain: NSFileProviderDomain
     /// Nil until an account can be resolved for this domain. Assembling it needs a durable
     /// account record — SCR-0002's `AccountRecordStore` is in-memory today — so the honest state
@@ -27,6 +29,10 @@ public final class FileProviderExtension: NSObject, NSFileProviderReplicatedExte
     /// Nil for the same reason `services` is. SCR-0007's three write callbacks forward here; with
     /// nothing assembled they report `notAuthenticated` rather than pretending a save worked.
     private let localChanges: LocalChangeCoordinator?
+    /// SCR-0010 — the three fire-and-forget Finder actions. Injected so `swift test` can drive
+    /// `performAction` against recording closures; the four UI-bearing actions are not in this
+    /// struct and are therefore unreachable from this process by construction (AC12).
+    private let actionHandlers: ActionHandlers
 
     /// The system instantiates one of these **per registered domain** — that is what makes
     /// multi-account isolation a property of the platform rather than of our code, and why every
@@ -36,6 +42,7 @@ public final class FileProviderExtension: NSObject, NSFileProviderReplicatedExte
         self.services = nil
         self.contentFetcher = nil
         self.localChanges = nil
+        self.actionHandlers = FileProviderExtension.unavailableHandlers
         super.init()
         Self.sweepStagingDirectory(for: domain)
     }
@@ -47,20 +54,25 @@ public final class FileProviderExtension: NSObject, NSFileProviderReplicatedExte
     /// rather than only against the sweeper: on a device the directory comes from
     /// `NSFileProviderManager.temporaryDirectoryURL()`, which needs a registered domain.
     ///
-    /// `contentFetcher` and `localChanges` arrived from two branches and are independent — the
-    /// read path and the write path. Every parameter defaults, so each branch's existing call
-    /// sites still compile.
+    /// `contentFetcher`, `localChanges` and `actionHandlers` arrived from three branches and are
+    /// independent — the read path, the write path, and the Finder menu. Every parameter defaults,
+    /// so each branch's existing call sites still compile.
     public init(
         domain: NSFileProviderDomain,
         services: EnumerationServices?,
         contentFetcher: ContentFetcher? = nil,
         localChanges: LocalChangeCoordinator? = nil,
+        actionHandlers: ActionHandlers? = nil,
         stagingDirectory: (() throws -> URL)? = nil
     ) {
         self.domain = domain
         self.services = services
         self.contentFetcher = contentFetcher
         self.localChanges = localChanges
+        self.actionHandlers =
+            actionHandlers
+            ?? services.map(FileProviderExtension.handlers(for:))
+            ?? FileProviderExtension.unavailableHandlers
         super.init()
         if let stagingDirectory {
             guard let directory = try? stagingDirectory() else { return }
@@ -224,6 +236,140 @@ public final class FileProviderExtension: NSObject, NSFileProviderReplicatedExte
         completionHandler()
     }
 
+    // MARK: - Finder custom actions (SCR-0010)
+
+    /// R19 — the completion handler runs **exactly once on every path**, including the early
+    /// error returns and a cancelled progress, and the dispatch itself lives in `AppCore` so the
+    /// count is assertable without a registered domain.
+    ///
+    /// R20 — nothing here blocks on network I/O. The handlers enqueue durable work and return;
+    /// long-running work reports through the existing progress and error surfaces rather than by
+    /// holding this handler open.
+    public func performAction(
+        identifier actionIdentifier: NSFileProviderExtensionActionIdentifier,
+        onItemsWithIdentifiers itemIdentifiers: [NSFileProviderItemIdentifier],
+        completionHandler: @escaping (Error?) -> Void
+    ) -> Progress {
+        // `completionHandler` arrives non-`Sendable` from the ObjC header; the latch that owns it
+        // calls it at most once and does not move it across a boundary the header does not
+        // already permit.
+        let sendable = UncheckedSendable(completionHandler)
+        return CustomActionRouter.perform(
+            identifier: actionIdentifier.rawValue,
+            onItemsWithIdentifiers: itemIdentifiers,
+            handlers: actionHandlers,
+            completionHandler: { sendable.value($0) }
+        )
+    }
+
+    /// The composition root for the three fire-and-forget actions.
+    ///
+    /// Two of the three have callees that do not exist — eviction is SCR-0016's and the retry
+    /// *executor* is SCR-0007's — so those report an unimplemented error rather than a silent
+    /// success. Retry itself is complete here: R13's whole point is that it enqueues the same
+    /// host-legal `retryTransfer` row SCR-0007 already reads, so a menu handler never grows a
+    /// second retry implementation.
+    static func handlers(for services: EnumerationServices) -> ActionHandlers {
+        let store = services.store
+        let domainId = services.domainId
+        let pasteboard = GeneralPasteboard()
+
+        return ActionHandlers(
+            freeUpSpace: { _, completion in
+                completion(unavailable("Free Up Space"))
+            },
+            retryFailed: { identifiers, completion in
+                do {
+                    for identifier in identifiers {
+                        guard let parsed = DriveItemIdentifier(rawValue: identifier.rawValue)
+                        else { continue }
+                        try store.enqueue(
+                            Command(
+                                domainId: domainId,
+                                name: .retryTransfer,
+                                payload: retryPayload(fileId: parsed.fileId)
+                            )
+                        )
+                    }
+                    completion(nil)
+                } catch {
+                    completion(error)
+                }
+            },
+            copyDriveLink: { identifiers, completion in
+                switch DriveLinkAction.resolve(identifiers, domainId: domainId, in: store) {
+                case let .success(resolved):
+                    guard pasteboard.write(resolved.url.absoluteString) else {
+                        // R22 — a fire-and-forget action has no user-visible error channel of its
+                        // own: its only output is an `NSError?` the system may or may not present,
+                        // and the header documents neither way. So the failure is recorded where
+                        // the menu bar and the diagnostics surfaces already read from. If the host
+                        // is quit the row waits, which is honest. The pasteboard is left as it
+                        // was — never cleared, because clearing is a mutation and AC16 asserts
+                        // one did not happen.
+                        record(
+                            store: store,
+                            domainId: domainId,
+                            message:
+                                "macOS would not let Scrim copy the Drive link for “\(resolved.itemName)”."
+                        )
+                        completion(pasteboardRefused(resolved.itemName))
+                        return
+                    }
+                    completion(nil)
+                case let .failure(failure):
+                    record(store: store, domainId: domainId, message: failure.description)
+                    completion(failure as NSError)
+                }
+            }
+        )
+    }
+
+    /// Before an account is resolved there is nothing to act on, and every action says so rather
+    /// than reporting a success it did not achieve.
+    private static let unavailableHandlers = ActionHandlers(
+        freeUpSpace: { _, completion in completion(notAuthenticated) },
+        retryFailed: { _, completion in completion(notAuthenticated) },
+        copyDriveLink: { _, completion in completion(notAuthenticated) }
+    )
+
+    private static func retryPayload(fileId: String) -> String {
+        let escaped = fileId.replacingOccurrences(of: "\\", with: "\\\\")
+            .replacingOccurrences(of: "\"", with: "\\\"")
+        return "{\"fileId\":\"\(escaped)\"}"
+    }
+
+    private static func record(store: ExtensionStoring, domainId: String, message: String) {
+        // A failure to record a failure is not worth propagating over the failure itself.
+        _ = try? store.recordError(
+            domainId: domainId,
+            errorClass: .remoteRejected,
+            fileId: nil,
+            message: message
+        )
+    }
+
+    private static func unavailable(_ name: String) -> NSError {
+        NSError(
+            domain: NSCocoaErrorDomain,
+            code: NSFeatureUnsupportedError,
+            userInfo: [
+                NSLocalizedDescriptionKey: "\(name) is not available in this Scrim build yet."
+            ]
+        )
+    }
+
+    private static func pasteboardRefused(_ itemName: String) -> NSError {
+        NSError(
+            domain: NSCocoaErrorDomain,
+            code: NSFeatureUnsupportedError,
+            userInfo: [
+                NSLocalizedDescriptionKey:
+                    "macOS would not let Scrim copy the Drive link for “\(itemName)”."
+            ]
+        )
+    }
+
     /// Named once, so a reader sees a single deliberate decision rather than six coincidences.
     private static let notImplemented = NSError(
         domain: NSCocoaErrorDomain,
@@ -242,4 +388,14 @@ public final class FileProviderExtension: NSObject, NSFileProviderReplicatedExte
                 "Scrim has no signed-in account for this location yet."
         ]
     )
+}
+
+/// Carries a completion handler the ObjC header hands over without a `Sendable` annotation.
+///
+/// The handler is called at most once, by the latch that owns it, and is not stored beyond the
+/// call — this states that rather than making the whole dispatch non-concurrent to satisfy a
+/// nullability annotation the framework simply does not carry.
+struct UncheckedSendable<T>: @unchecked Sendable {
+    let value: T
+    init(_ value: T) { self.value = value }
 }

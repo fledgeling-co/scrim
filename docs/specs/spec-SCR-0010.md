@@ -3,8 +3,7 @@
 **ID:** SCR-0010 · **Surface:** macos · **Pipeline:** native / device-gated · **Priority:** P1
 **Brief:** `docs/features-to-triage/SCR-finder-custom-actions.md`
 **Mocks:** `design/mocks/html/finder-context-menu.html`, `design/mocks/html/finder-preflight-alert.html`
-**Status:** Triaged — ready to plan. All three blockers (Q1, Q7, Q9) settled 2026-08-15 by
-out-of-family review; see Decisions.
+**Status:** In Review — built 2026-08-15 on `scr-0010-actions`. See **Progress** at the foot.
 
 ## Summary
 
@@ -529,3 +528,76 @@ implementation.** Where a decision and the text beneath it disagree, the decisio
   assertable form; split the mock-divergence section from two cases to three; opened Q7, Q8, Q9, Q10;
   relabelled R3, R4 and R21 as design decisions rather than cited framework constraints; corrected
   five citation locators.
+
+## Progress — 2026-08-15
+
+Built on `scr-0010-actions`. `swift build` and `pnpm install --frozen-lockfile && turbo run
+typecheck build --force` both clean; `swift test` reports **472 tests, 24 skipped, 0 failures**
+against a 375/16 baseline — 97 added, 8 of them the device lane below, and nothing removed.
+
+### Measured before anything was written
+
+**A quoted dotted `userInfo` key path resolves, including the three-segment `.inherited` form.**
+That was the one question that would have forced a rename of every key, and it was answered against
+`NSPredicate.evaluate(with:)` on this toolchain rather than reasoned about. The same probe confirmed
+the trap R10 names: on an item whose key was never published,
+`…userInfo."app.scrim.isPinned" == NO` evaluates **false** and `!= YES` evaluates **true**. The
+`== NO` spelling is therefore unrepresentable — `ActivationRule` has no case for it — and
+`ActivationRuleEvaluationTests` carries the bare-`userInfo` specimen plus a control proving the two
+spellings differ.
+
+**The plist nesting is `NSExtension` → `NSExtensionFileProviderActions`**, taken from Nextcloud's
+shipping `FileProviderUIExt/Info.plist`. Apple's own sample shows the key with its enclosing context
+stripped, so this is a shipping precedent rather than a documented one, and it is first on the
+device checklist.
+
+### Delivered
+
+`Sources/AppCore/Actions/` holds the whole decision surface — `ActionIdentifier` (the seven, and
+each one's receiver), `ActionCatalog` (the single list both plists are checked against),
+`ActivationRule`, `ItemUserInfo`, `ActionHandlers` + `CustomActionRouter`, `KeepOfflineSelection`,
+`PinPreflight`, `DriveLinkAction`, `PasteboardWriting`, `ExtensionURLOpening`,
+`ActionRequestTerminating` and `UIActionCoordinator`. `Sources/PredicateExceptionShim` is AC2's
+Objective-C `@try`/`@catch`. `Sources/FileProviderUIExtension/ActionViewController.swift` is the
+third process's shell, wired as an SPM target as well as an Xcode one, so the gate compiles it;
+`Sources/AppUI/Actions/` carries the three views and their copy. `EnumeratedItem` now publishes
+`userInfo`. R5a's `NSExtensionFileProviderAllowsContextualMenuDownloadEntry = 0` is set.
+
+Two prerequisites this feature does not own were applied first, as their own commit:
+`ExtensionStoring.enqueue(_:)` (R13's route onto SCR-0007's queue) and the clarification that the
+FPUI extension is a **host-role** store client (SCR-0019 clause 3) — both recorded in
+spec-SCR-0001's consolidated table. SCR-0005's `webViewLink`/`resourceKey` and SCR-0011's clauses 13
+and 16 were already in their shipped form.
+
+### Criteria
+
+| AC | State | Note |
+|---|---|---|
+| AC1, AC2, AC4 | met | `ActionDeclarationTests`, both directions, with a refuses-to-run-on-zero guard and the shim's positive control |
+| AC3 | met | `ActivationRuleEvaluationTests`, including the never-published-key row |
+| AC5 | met | five cases including the cancelled `NSProgress`. `Progress.cancellationHandler` is dispatched **asynchronously** — `cancel()` returns first — so the test waits rather than asserting inline |
+| AC6, AC9, AC10, AC11, AC14, AC15 | met | `UIActionCoordinatorTests`; every zero-count assertion is paired with a control that reaches a non-zero one |
+| AC7, AC8, AC16 | met off-device | materialization asserted as zero queued transfers plus zero Drive requests, never by reading `isDownloaded`. The pasteboard and `openURL` halves are device-gated |
+| AC12 | partial | the two off-device checks pass; the process-list and linked-framework check is device work |
+| AC13 | met for the committed files | the signed-binary read is device work |
+
+### Parked, with reasons — `Tests/AppCoreTests/Actions/ActionDeviceLaneTests.swift`
+
+Eight criteria are present and explicitly skipped: the menu actually appearing (plist nesting),
+`NSExtensionFileProviderActionName` resolving through `InfoPlist.strings`, `NSPasteboard.general`
+from the `fileproviderd` sandbox, `extensionContext.open` from a view service (tested with the menu
+bar app **quit**, which is R-g's point), AC12's third check, AC13's signed half, Q6's grouping and
+Q10's double-alert question.
+
+### Deliberate divergences from the spec text
+
+- **A3's figures are a floor, not a total, until SCR-0019 ships.** A4 assumes a recursive subtree
+  size the store does not have. `PinnableEstimate.isExact` carries that into the sheet and the copy
+  says "at least"; a floor presented as a total would be a false claim in the one place this
+  product puts a number in front of a decision. No inexact-implies-warn rule was invented — that
+  would make every pin noisy while enumeration ran.
+- **Free Up Space and Export Copy report unimplemented** rather than succeeding silently: SCR-0016
+  and SCR-0011 own the work, and an empty success would be a claim about the user's data.
+- **A presented failure completes rather than cancelling.** `cancelRequest(withError:)` is reserved
+  for a genuine user cancellation (R11's reasoning, extended): we have already shown the error, and
+  returning one as well invites Finder to draw a second alert over our sheet (Q10).

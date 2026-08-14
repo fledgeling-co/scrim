@@ -24,8 +24,9 @@
 	<string>$(MACOSX_DEPLOYMENT_TARGET)</string>
 	<key>NSExtension</key>
 	<dict>
-		<!-- The non-UI File Provider extension point. The UI extension (context menu, custom
-		     actions) is a separate target and a separate feature (SCR-0010). -->
+		<!-- The non-UI File Provider extension point. The UI-bearing actions live in the
+		     separate `ScrimFileProviderUI` bundle (SCR-0010 R5): the declaring target *is* the
+		     receiver, so an action declared here can only ever run in this process. -->
 		<key>NSExtensionPointIdentifier</key>
 		<string>com.apple.fileprovider-nonui</string>
 		<key>NSExtensionPrincipalClass</key>
@@ -34,6 +35,57 @@
 		     inside this App Group container. It must match Signing/Extension.entitlements and
 		     the host's; a mismatch does not crash, it silently hands the two processes
 		     different container URLs and the symptom is a location that looks empty. -->
+		<!-- SCR-0010 R1/R2 — the three fire-and-forget actions this process receives.
+		     `NSExtensionFileProviderActions` is a direct child of `NSExtension`, matching the
+		     only shipping precedent available (Nextcloud's FileProviderUIExt Info.plist); Apple's
+		     own sample shows the key without its enclosing context. Wrong nesting hides all of
+		     them at once and nothing off-device can see it, which is why it is on the device
+		     checklist first.
+
+		     **Every action carries an activation rule.** An action with no predicate never
+		     appears in the menu at all — the failure that reads exactly like a build problem.
+		     Rules are generated from `ActionCatalog`, and `ActionDeclarationTests` fails if this
+		     file and that list disagree in either direction. -->
+		<key>NSExtensionFileProviderActions</key>
+		<array>
+			<dict>
+				<key>NSExtensionFileProviderActionIdentifier</key>
+				<string>app.scrim.action.freeUpSpace</string>
+				<key>NSExtensionFileProviderActionName</key>
+				<string>app.scrim.action.freeUpSpace.name</string>
+				<key>NSExtensionFileProviderActionActivationRule</key>
+				<string>SUBQUERY(fileproviderItems, $fileproviderItem, ($fileproviderItem.userInfo."app.scrim.hasLocalContent" == YES OR $fileproviderItem.resolvedUserInfo."app.scrim.isPinned.inherited" == YES)).@count &gt; 0</string>
+			</dict>
+			<dict>
+				<key>NSExtensionFileProviderActionIdentifier</key>
+				<string>app.scrim.action.copyDriveLink</string>
+				<key>NSExtensionFileProviderActionName</key>
+				<string>app.scrim.action.copyDriveLink.name</string>
+				<key>NSExtensionFileProviderActionActivationRule</key>
+				<string>TRUEPREDICATE</string>
+			</dict>
+			<dict>
+				<key>NSExtensionFileProviderActionIdentifier</key>
+				<string>app.scrim.action.retryFailed</string>
+				<key>NSExtensionFileProviderActionName</key>
+				<string>app.scrim.action.retryFailed.name</string>
+				<key>NSExtensionFileProviderActionActivationRule</key>
+				<string>SUBQUERY(fileproviderItems, $fileproviderItem, $fileproviderItem.userInfo."app.scrim.hasFailedItems" == YES).@count &gt; 0</string>
+			</dict>
+		</array>
+		<!-- R5a — suppress the system's own "Download Now" contextual item.
+
+		     Left at its default it sits in the same menu as our Keep Offline and means something
+		     different: a one-off materialization macOS may evict again at any moment, beside a
+		     commitment that survives a restart. Two controls that look like the same promise and
+		     are not is precisely the false model DESIGN.md forbids.
+
+		     The cost is real and accepted: once this is 0 we own every download affordance in that
+		     menu, so a predicate bug leaves the user with no way to download at all. A user who
+		     wants one file now, without pinning it, opens it — which is what materializes a
+		     dataless file anyway. -->
+		<key>NSExtensionFileProviderAllowsContextualMenuDownloadEntry</key>
+		<false/>
 		<key>NSExtensionFileProviderDocumentGroup</key>
 		<string>group.app.scrim.mac</string>
 		<!-- SCR-0006 clause 13 — how many `fetchContents` the system runs concurrently per

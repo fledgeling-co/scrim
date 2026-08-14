@@ -146,6 +146,43 @@
         // unavailable, and the trashed state is carried by `parentItemIdentifier` becoming
         // `.trashContainer` — which is the mechanism the header documents and the reason a trash
         // reports through `didUpdate` rather than `didDeleteItems`.
+
+        /// SCR-0010 R6 — the state the Finder action predicates read.
+        ///
+        /// **This is what makes the menu appear at all.** An activation rule that names a key
+        /// nobody published compares against nil, and every rule in `ActionCatalog` is written so
+        /// that nil means "not yet" rather than "hide the action" — but a rule testing
+        /// `hasLocalContent == YES` on an item publishing no dictionary really does hide Free Up
+        /// Space, correctly, and would hide it just as silently if this property were missing.
+        ///
+        /// Only the two facts the row itself carries are true today. The other four are owned by
+        /// features that have not shipped — conflicts (SCR-0017), failed transfers (SCR-0007),
+        /// pin roots and the pre-flight hint (SCR-0019), export formats (SCR-0011) — and each is
+        /// published `false`, which is the honest answer: this build has no conflicts to resolve
+        /// and no pin set to be covered by. Wiring them is a change to what is passed in here,
+        /// not to this file.
+        ///
+        /// R-d — booleans only, no strings and no nested payloads: this dictionary rides on every
+        /// enumerated item, and at 100k items there is no documented size ceiling.
+        public var userInfo: [AnyHashable: Any]? {
+            ItemUserInfo.build(actionState)
+        }
+
+        /// Derived from the durable row (R7), so it survives an extension relaunch rather than
+        /// depending on in-memory state.
+        private var actionState: ItemActionState {
+            ItemActionState(
+                // SCR-0019 writes the pin set; until it does, no item is a pin root and Keep
+                // Offline is offered everywhere — which is exactly what `!= YES` already means.
+                isPinRoot: false,
+                isWorkspaceDoc: row.isWorkspaceDoc,
+                // The system is authoritative about materialization and can evict without telling
+                // us, so this cache drifts (SCR-0001 R5). A stale `true` shows Free Up Space on an
+                // item with nothing to reclaim, which is R-c's cost and is why every state change
+                // that flips a key has to republish the item.
+                hasLocalContent: row.isMaterialized || row.localBytes > 0
+            )
+        }
     }
 
     extension Data {

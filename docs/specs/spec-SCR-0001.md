@@ -329,6 +329,14 @@ exceed 500 bytes).
 | `CommandName` cases `freeUpSpace`, `pinRoot`, `unpinRoot`, and the conflict resolutions `keepMine` / `keepTheirs` | SCR-0016, SCR-0019 R2, SCR-0017 | the enum is closed, and the host cannot ask the extension to do any of these — `HostStore` has no sync-state write, so a host-side resolution is not merely inconvenient but impossible |
 | `enqueue(_:)` on **`ExtensionStoring`** (protocol surface only — no schema change) | SCR-0010 R13 | Retry Failed Items is invoked in the *extension's* process, and `ExtensionStoring` exposed only `acknowledgeCommand`, so the handler could not reach the queue SCR-0007 executes. The fallback — a retry implemented inside the menu handler — is a second retry path that drifts from the first. `writeCommandQueue` is already un-role-gated ("the one table both roles touch"), so this widens a protocol, not R4's sync-state rule |
 
+**The FileProviderUI extension is a host-role store client** (SCR-0019 clause 3, applied by
+SCR-0010). R4's split names host-role versus extension-role and was written when the host app was
+the only host-role process; the third bundle SCR-0010 adds is a view service, not the sync engine.
+It reads a selection and enqueues intent, and taking an extension-role handle there would put a
+second sync-state writer in front of a store that deliberately has one. No code change here — the
+clarification is that `HostStore` has more than one legitimate opener.
+| `enqueue(_:)` on **`ExtensionStoring`** (protocol surface only — no schema change) | SCR-0010 R13 | Retry Failed Items is invoked in the *extension's* process, and `ExtensionStoring` exposed only `acknowledgeCommand`, so the handler could not reach the queue SCR-0007 executes. The fallback — a retry implemented inside the menu handler — is a second retry path that drifts from the first. `writeCommandQueue` is already un-role-gated ("the one table both roles touch"), so this widens a protocol, not R4's sync-state rule |
+
 The four rows above arrived from wave-4 planning rather than from review, and three of them are
 **absences rather than mistakes** — a column nobody wrote, an enum case nobody added. That is the
 same failure the table above exists for, one layer later: SCR-0016's LRU reads perfectly sensibly

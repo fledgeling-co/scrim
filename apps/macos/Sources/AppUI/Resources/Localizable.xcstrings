@@ -61,6 +61,114 @@
       "extractionState" : "manual",
       "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Accounts" } } }
     },
+    "action.cancel" : {
+      "extractionState" : "manual",
+      "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Cancel" } } }
+    },
+    "action.dismiss" : {
+      "extractionState" : "manual",
+      "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Done" } } }
+    },
+    "action.exportCopy.preparing" : {
+      "extractionState" : "manual",
+      "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Preparing the export options…" } } }
+    },
+    "action.failure.title" : {
+      "extractionState" : "manual",
+      "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "That did not work" } } }
+    },
+    "action.keepOffline.alreadyCovered" : {
+      "extractionState" : "manual",
+      "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "%d already kept on this Mac." } } }
+    },
+    "action.keepOffline.doc.body" : {
+      "extractionState" : "manual",
+      "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "A Google Doc lives in Drive and has no file on disk. Open it in Google Drive to work on it, or use Export Copy… to convert it to a file you can keep." } } }
+    },
+    "action.keepOffline.doc.skipped" : {
+      "extractionState" : "manual",
+      "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Skipped %@." } } }
+    },
+    "action.keepOffline.doc.title" : {
+      "extractionState" : "manual",
+      "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "There is no file to download" } } }
+    },
+    "action.openInDrive.opened" : {
+      "extractionState" : "manual",
+      "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Opened “%@” in your browser." } } }
+    },
+    "action.preflight.blocked.body" : {
+      "extractionState" : "manual",
+      "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "This is %1$@ and there is %2$@ free. Reclaim some disk or pick a smaller selection." } } }
+    },
+    "action.preflight.blocked.title" : {
+      "extractionState" : "manual",
+      "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Not enough room" } } }
+    },
+    "action.preflight.body" : {
+      "extractionState" : "manual",
+      "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "This downloads %1$d files — %2$@ — and keeps them on this Mac until you say otherwise." } } }
+    },
+    "action.preflight.body.atLeast" : {
+      "extractionState" : "manual",
+      "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "This downloads at least %1$d files — %2$@ so far — and keeps them on this Mac until you say otherwise. Scrim is still counting the rest." } } }
+    },
+    "action.preflight.confirm" : {
+      "extractionState" : "manual",
+      "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Keep offline" } } }
+    },
+    "action.preflight.freeAfter" : {
+      "extractionState" : "manual",
+      "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Free space after %1$@ of %2$@" } } }
+    },
+    "action.preflight.resume" : {
+      "extractionState" : "manual",
+      "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "It downloads in the background and picks up where it left off after sleep or a restart. You can stop it at any time." } } }
+    },
+    "action.preflight.title.named" : {
+      "extractionState" : "manual",
+      "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Keep “%@” offline?" } } }
+    },
+    "action.preflight.title.selection" : {
+      "extractionState" : "manual",
+      "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Keep this selection offline?" } } }
+    },
+    "action.resolveConflict.preparing" : {
+      "extractionState" : "manual",
+      "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Preparing both versions…" } } }
+    },
+    "action.working" : {
+      "extractionState" : "manual",
+      "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Working…" } } }
+    },
+    "app.scrim.action.copyDriveLink.name" : {
+      "extractionState" : "manual",
+      "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Copy Drive Link" } } }
+    },
+    "app.scrim.action.exportCopy.name" : {
+      "extractionState" : "manual",
+      "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Export Copy…" } } }
+    },
+    "app.scrim.action.freeUpSpace.name" : {
+      "extractionState" : "manual",
+      "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Free Up Space" } } }
+    },
+    "app.scrim.action.keepOffline.name" : {
+      "extractionState" : "manual",
+      "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Keep Offline" } } }
+    },
+    "app.scrim.action.openInDrive.name" : {
+      "extractionState" : "manual",
+      "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Open in Google Drive" } } }
+    },
+    "app.scrim.action.resolveConflict.name" : {
+      "extractionState" : "manual",
+      "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Resolve Conflict…" } } }
+    },
+    "app.scrim.action.retryFailed.name" : {
+      "extractionState" : "manual",
+      "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Retry Failed Items" } } }
+    },
     "attention.group.fault" : {
       "extractionState" : "manual",
       "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Something needs you" } } }

@@ -1,0 +1,87 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>CFBundleDevelopmentRegion</key>
+	<string>en</string>
+	<key>CFBundleDisplayName</key>
+	<string>Scrim</string>
+	<key>CFBundleExecutable</key>
+	<string>$(EXECUTABLE_NAME)</string>
+	<key>CFBundleIdentifier</key>
+	<string>$(PRODUCT_BUNDLE_IDENTIFIER)</string>
+	<key>CFBundleInfoDictionaryVersion</key>
+	<string>6.0</string>
+	<key>CFBundleName</key>
+	<string>Scrim</string>
+	<key>CFBundlePackageType</key>
+	<string>XPC!</string>
+	<key>CFBundleShortVersionString</key>
+	<string>$(MARKETING_VERSION)</string>
+	<key>CFBundleVersion</key>
+	<string>$(CURRENT_PROJECT_VERSION)</string>
+	<key>LSMinimumSystemVersion</key>
+	<string>$(MACOSX_DEPLOYMENT_TARGET)</string>
+	<key>NSExtension</key>
+	<dict>
+		<!-- SCR-0010 R5/R30 — the FileProviderUI extension point. Everything that presents UI is
+		     received here, and nothing else is: an action is declared exactly once, in the target
+		     whose process runs it, because the framework has no hand-off from a `performAction`
+		     in the non-UI extension into `prepare(forAction:)`. -->
+		<key>NSExtensionPointIdentifier</key>
+		<string>com.apple.fileprovider-actionsui</string>
+		<key>NSExtensionPrincipalClass</key>
+		<string>$(PRODUCT_MODULE_NAME).ActionViewController</string>
+		<!-- SCR-0001 R2 — the same App Group container the host and the File Provider extension
+		     use. A mismatch does not crash; it hands this process a different container URL and
+		     every sheet reports an empty selection. -->
+		<key>NSExtensionFileProviderDocumentGroup</key>
+		<string>group.app.scrim.mac</string>
+		<!-- The four UI-bearing actions.
+
+		     **Keep Offline is here and nowhere else** (R11): it needs a sheet on the Workspace-doc
+		     path, on the pre-flight warn path and on the "not enough room" block path, and an
+		     identifier declared in two targets would contradict R5's "exactly once".
+
+		     Every action carries an activation rule, generated from `ActionCatalog`. Keep Offline's
+		     is written `!= YES`, never `== NO`: an unpublished `userInfo` key reads as nil and
+		     `nil == NO` is false, so the `== NO` spelling would hide the action on every item the
+		     pin engine has not reached — a correct predicate, a correct action, an empty menu. -->
+		<key>NSExtensionFileProviderActions</key>
+		<array>
+			<dict>
+				<key>NSExtensionFileProviderActionIdentifier</key>
+				<string>app.scrim.action.keepOffline</string>
+				<key>NSExtensionFileProviderActionName</key>
+				<string>app.scrim.action.keepOffline.name</string>
+				<key>NSExtensionFileProviderActionActivationRule</key>
+				<string>SUBQUERY(fileproviderItems, $fileproviderItem, $fileproviderItem.resolvedUserInfo."app.scrim.isPinned.inherited" != YES).@count &gt; 0</string>
+			</dict>
+			<dict>
+				<key>NSExtensionFileProviderActionIdentifier</key>
+				<string>app.scrim.action.openInDrive</string>
+				<key>NSExtensionFileProviderActionName</key>
+				<string>app.scrim.action.openInDrive.name</string>
+				<key>NSExtensionFileProviderActionActivationRule</key>
+				<string>TRUEPREDICATE</string>
+			</dict>
+			<dict>
+				<key>NSExtensionFileProviderActionIdentifier</key>
+				<string>app.scrim.action.exportCopy</string>
+				<key>NSExtensionFileProviderActionName</key>
+				<string>app.scrim.action.exportCopy.name</string>
+				<key>NSExtensionFileProviderActionActivationRule</key>
+				<string>SUBQUERY(fileproviderItems, $fileproviderItem, $fileproviderItem.userInfo."app.scrim.canExport" == YES).@count &gt; 0</string>
+			</dict>
+			<dict>
+				<key>NSExtensionFileProviderActionIdentifier</key>
+				<string>app.scrim.action.resolveConflict</string>
+				<key>NSExtensionFileProviderActionName</key>
+				<string>app.scrim.action.resolveConflict.name</string>
+				<key>NSExtensionFileProviderActionActivationRule</key>
+				<string>SUBQUERY(fileproviderItems, $fileproviderItem, $fileproviderItem.userInfo."app.scrim.hasConflict" == YES).@count &gt; 0</string>
+			</dict>
+		</array>
+	</dict>
+</dict>
+</plist>

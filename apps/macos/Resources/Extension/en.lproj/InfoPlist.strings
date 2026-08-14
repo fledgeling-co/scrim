@@ -1,0 +1,5 @@
+/* SCR-0010 R4 — the menu titles for the three fire-and-forget actions. See the UI extension's
+   copy of this file for why the plist carries a key rather than English. */
+"app.scrim.action.freeUpSpace.name" = "Free Up Space";
+"app.scrim.action.copyDriveLink.name" = "Copy Drive Link";
+"app.scrim.action.retryFailed.name" = "Retry Failed Items";
