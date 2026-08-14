@@ -135,10 +135,15 @@ feed them, which is the brief's second open question.
     corpus; results are reported as median
     and range, not a single figure. An arm recorded as failing gate zero (R6) never reaches the
     measurement phase and produces no completion runs; that is a recorded outcome, not a shortfall.
-14. For each arm the harness records what progress signal is observable to the host app: whether
-    per-item `isDownloading` / `isDownloaded` transitions are visible, whether a retained
-    `globalProgress(for:)` advances, and whether a per-root completion fraction and pre-flight byte
-    total can be computed — the inputs `menubar-pinned-roots.html` and SCR-0008 need.
+14. For each arm the harness records what progress signal is observable to the host app: whether a
+    retained `globalProgress(for:)` advances, and whether a per-root completion fraction and
+    pre-flight byte total can be computed — the inputs `menubar-pinned-roots.html` and SCR-0008 need.
+
+    **Per-item `isDownloading` / `isDownloaded` transitions are not among them and are not recorded.**
+    The header states they are ignored on a replicated extension, "as they can be inferred from the
+    result of calls to `fetchContentsForItemWithIdentifier`", so an arm measured through them would
+    report the same non-signal whatever it did — a measurement that cannot distinguish the arms is
+    worse than none, because it looks like data.
 15. The harness verifies after every run that the pin set is queryable for total byte size in both
     arms without an exhaustive filesystem scan.
 16. No measurement path buffers a file body in memory: content streams to disk, every enumeration

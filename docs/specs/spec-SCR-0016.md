@@ -181,7 +181,9 @@ purgeable-space accounting correct; that lives at the item-construction site (cl
   `openElsewhere`. The modified file's blocker reason is whichever of `notUploaded` / `localChanges` clause 5
   maps the error the system actually raised to (`unsyncedEdits` / `NSFileWriteNoPermissionError`); the assertion
   is that the mapping held, since Q3 is open on which one a modified descendant produces. Also assert the
-  remaining descendants report `isDownloaded == false` and that Finder was not relaunched.
+  remaining descendants are **not materialized** — read from `enumeratorForMaterializedItems`, never from
+  `isDownloaded`, which a replicated extension ignores and which therefore reports the same value whether the
+  eviction worked or not — and that Finder was not relaunched.
 - **AC11** — Integration: pin a folder, then invoke Free Up Space on it; the pin is cleared, the subtree evicts,
   and the result states the folder is no longer kept offline.
 - **AC12** — Two parts, because filling the boot volume does not deterministically evict *this* domain (macOS
@@ -191,8 +193,10 @@ purgeable-space accounting correct; that lives at the item-construction site (cl
   the bytes freed and the four required statements (clause 14); that the same observer, fed a shrink caused by a
   remote delete and one caused by a local delete, produces no explanation; that pinned roots are excluded from
   the freed set; and that the run emits no error-classification record and no decoration change. (b) Manual,
-  recorded once against a real low-disk Mac: pinned roots still report `isDownloaded == true` after a system
-  eviction, and the surface the user sees is the explanation, not an error. (b) is a measured check with a
+  recorded once against a real low-disk Mac: pinned roots are **still materialized** after a system
+  eviction — established from `enumeratorForMaterializedItems`, not from `isDownloaded`, which is ignored on a
+  replicated extension and would report the same value whether the pin held or not — and the surface the user
+  sees is the explanation, not an error. (b) is a measured check with a
   written result, not an automated gate — R5.
 
 ## Out of scope

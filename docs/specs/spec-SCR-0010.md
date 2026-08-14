@@ -118,6 +118,14 @@ treated as mock decoration — see Out of scope.
    carry `NSExtensionFileProviderActions` — so an action the host ultimately performs (R14, R15) is
    still declared in, and received by, the File Provider extension.
 
+5a. **`NSExtensionFileProviderAllowsContextualMenuDownloadEntry` is set to `0`.** Left at its
+   default the system draws its own "Download Now" contextual item, which would sit in the same menu
+   as our Keep Offline and mean something different: a one-off materialization that the system may
+   evict again at any moment, beside a commitment that survives. Two controls that look like the same
+   promise and are not is exactly the false model `DESIGN.md` forbids. The cost of turning it off is
+   real and accepted — a user who wants a single file now, without pinning it, opens it, which is
+   what materializes a dataless file anyway.
+
 **The state the predicates and handlers read**
 
 6. The File Provider extension publishes, on every item it returns, a `userInfo` dictionary carrying
@@ -159,11 +167,18 @@ treated as mock decoration — see Out of scope.
 **Action inventory and predicates**
 
 10. `app.scrim.action.keepOffline` — "Keep Offline". Rule matches items where
-    `app.scrim.isPinned == NO` (Workspace docs included, per R11 — this **overrides** SCR-0011
+    **`app.scrim.isPinned != YES`** (Workspace docs included, per R11 — this **overrides** SCR-0011
     clause 13's earlier "the predicate matches nothing" on a Workspace-only selection, and that spec
     has been amended to follow; mixed selections already agreed, pinning only the blob members).
-    Not offered on an item already
-    covered by a pin — accepted divergence from the mock, case 2 above.
+    Not offered on an item already covered by a pin — accepted divergence from the mock, case 2
+    above.
+
+    **`!= YES`, not `== NO`, and the difference is the whole feature.** A `userInfo` key that is
+    absent reads as nil, and `nil == NO` evaluates false, so the `== NO` form this clause used to
+    carry hides Keep Offline on every item whose key has not been written — which is every item
+    until the pin engine ships, and every item the engine has not reached afterwards. The failure is
+    silent: a correct predicate, a correct action, and an empty menu. `!= YES` treats absent and
+    false alike, which is the intended reading of "not currently pinned".
 11. Invoking Keep Offline on a selection containing a Workspace doc does not attempt a download.
     **`app.scrim.action.keepOffline` is declared only in the FileProviderUI extension** (R5: the
     declaring target *is* the receiver, and an action is declared exactly once), so the same
@@ -231,21 +246,28 @@ treated as mock decoration — see Out of scope.
 20. `performAction` must not block on network I/O for longer than it takes to enqueue durable work.
     Long-running work is handed to the durable queue and reported through the existing progress and
     error surfaces, not by holding the completion handler open.
-21. Actions requiring the general pasteboard or opening a URL (R14, R15) are performed by the host
-    app, because an App Extension sandbox is **assumed** not to permit `NSWorkspace` URL activation
-    — an assumption, not a cited fact; Q5 holds the same doubt open for the pasteboard.
-    **The channel runs extension → host, the opposite direction to the one SCR-0008 defines.**
-    SCR-0008 specifies `NSFileProviderManager.getService(named:for:)` /
-    `NSFileProviderServicing.supportedServiceSources(for:)`: the extension vends, the host calls.
-    That pair gives the extension no way to reach the host. This spec therefore depends on an
-    extension→host mechanism that no spec owns — expected shape is a request record written to the
-    shared App Group container plus a Darwin notification the host observes. Q7 settles the shape
-    and the owner.
-22. The host may not be running: SCR-0008 describes an `LSUIElement` agent that is "never required
-    for sync to run". R14 and R15 must therefore either launch it or fail. The chosen behaviour is
-    to fail with a user-visible error naming the host app — never to succeed silently, and never to
-    leave the pasteboard holding a stale value from an earlier copy. Launching the host from an
-    extension is not assumed to be permitted; if Q7 establishes that it is, this requirement relaxes.
+21. **Neither of the two actions that needed a host round-trip needs one, so no extension→host
+    channel is built here.** The two are split by mechanism, settled in review Q5:
+    - **Copy Drive Link** writes `NSPasteboard.general` directly from `performAction` in the File
+      Provider extension. Sandboxed macOS processes write the general pasteboard without a special
+      entitlement.
+    - **Open in Google Drive** is declared in FileProviderUI and calls
+      `-[NSExtensionContext openURL:completionHandler:]` — "Asks the host to open a URL on the
+      extension's behalf" (`NSExtensionContext.h`). `FPUIActionExtensionContext` inherits it and does
+      **not** mark it unavailable, though it does mark `completeRequestReturningItems` unavailable,
+      so the absence is meaningful rather than an oversight.
+
+    An earlier draft had both actions performed by the host over an extension→host mechanism that no
+    spec owned, on the assumption that an App Extension sandbox permits neither. Do not reintroduce
+    it: SCR-0008 owns Darwin notifications plus App Group request rows **if** a device check shows
+    either arm above is wrong, and SCR-0008's `NSFileProviderServicing` pair stays host→extension. A
+    fourth IPC path invented here would duplicate SCR-0008 and leave two owners.
+22. Because neither action crosses to the host, the host not running is not a failure mode for them
+    and nothing launches it. A failure in either arm is reported where it happened: a denied
+    pasteboard write or a refused `openURL` shows a user-visible error and leaves the pasteboard
+    unmodified. That is the test to write — never a "host unreachable" test, which would be
+    exercising a path this spec no longer has. If a device check does fail, the actions are blocked
+    until SCR-0008 adds the request row, which is a sequencing cost rather than lost work.
 23. UI-bearing actions present through `FPUIActionExtensionViewController.prepare(forAction:
     itemIdentifiers:)` and terminate with exactly one of `completeRequest()` or
     `cancelRequest(withError:)`. Cancelling must leave no partial work queued and no pin-set write
@@ -326,15 +348,21 @@ treated as mock decoration — see Out of scope.
   branch or an FPUI view-controller case — and every handler has a matching declaration. Test fails
   on either orphan.
 - **AC5** — `performAction` calls its completion handler exactly once on success, on a Drive error,
-  on an unknown identifier, and on an empty identifier set. Asserted with a counting spy.
+  on an unknown identifier, and on an empty identifier set. Asserted with a counting spy. **A fifth
+  case: the returned `NSProgress` is cancelled mid-action**, and the handler is still called exactly
+  once, with `NSUserCancelledError`. The header obliges that completion; without the case, an action
+  that returns a progress nobody completes passes the other four while hanging Finder.
 - **AC6** — Keep Offline invoked on a Workspace doc produces zero `fetchContents` calls and zero
   download scheduling, and terminates in `completeRequest()` after the explanation is acknowledged
   (R11) — not in `cancelRequest(withError:)`. Asserted with a spy on the FPUI request lifecycle.
-- **AC7** — Copy Drive Link on a cloud-only item leaves `isDownloaded == false` afterwards and puts
+- **AC7** — Copy Drive Link on a cloud-only item **triggers no materialization** — asserted as zero
+  `fetchContents` calls and zero download requests against a fake provider, **not** by reading
+  `isDownloaded`, which a replicated extension ignores ("downloaded and downloading are ignored, as
+  they can be inferred from the result of calls to `fetchContentsForItemWithIdentifier`") and which
+  would therefore report the same value whatever the action did. It puts
   on the pasteboard the exact string the durable store holds in that item's `webViewLink` field
   (R9), read from the store inside the assertion rather than compared against a literal.
-  Device-gated for the pasteboard half; the no-materialization half is asserted against a fake
-  provider off-device.
+  Device-gated for the pasteboard half; the no-materialization half is asserted off-device.
 - **AC8** — Open in Google Drive on a cloud-only item produces zero `fetchContents` calls and zero
   Drive API calls, reading the URL from the store (R9). Fake provider, off-device.
 - **AC9** — Pinning a folder whose subtree exceeds the warn threshold presents a pre-flight carrying
@@ -343,10 +371,6 @@ treated as mock decoration — see Out of scope.
   plist pre-flight does not exist for a custom action, so every invocation goes through the
   FileProviderUI controller. Assert on the view model that controller is handed — byte count, item
   count, free-space-after — and on the branch it takes (proceed / warn / block).
-  controller is handed, off-device;
-  (b) **plist route** — the system draws the alert and no test can read its rendered text, so the
-  assertion is on the substitution values passed to the alert configuration, plus one device-gated
-  screenshot recorded as evidence rather than as a passing gate.
 - **AC10** — Pinning a folder that exceeds the block threshold schedules no downloads and leaves the
   pin set unchanged.
 - **AC11** — Cancelling the pre-flight alert leaves the pin set and the download queue unchanged.
@@ -367,9 +391,11 @@ treated as mock decoration — see Out of scope.
   presents the pre-flight even though no single item carries `needsPinPreflight` (R26); the same
   selection crossing the block threshold schedules nothing. Off-device against a fake provider with
   a synthetic 3,000-item selection.
-- **AC16** — Copy Drive Link and Open in Google Drive with the host unreachable produce a
-  user-visible error and leave the pasteboard unmodified (R22). Asserted with the host channel
-  stubbed to fail.
+- **AC16** — Copy Drive Link with the pasteboard write refused, and Open in Google Drive with
+  `openURL` refused, each produce a user-visible error and leave the pasteboard unmodified (R22).
+  Asserted with those two calls stubbed to fail. **Not** a "host unreachable" test: clause 21
+  removed the host round-trip, so a test stubbing a host channel would be exercising a path this
+  spec no longer has and would pass while both real arms were broken.
 
 ## Out of scope
 
