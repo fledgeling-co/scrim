@@ -112,6 +112,37 @@ rather than as a bug report.
   baseline, which a File Provider extension needs either way, so nothing is blocked.
 
 ## Event log (append-only, newest first)
+- 2026-08-15 03:32 **The out-of-family review pass is complete: 18 specs reviewed, every finding
+  applied.** What it changed, beyond the individual fixes:
+
+  - **Three defects would have destroyed or lost user data.** Editing a Google Doc would have deleted
+    it from Drive (`excludedFromSync` downloads the item and every descendant, then calls
+    `deleteItem`). A Shared Drive delete would have reported success while the file survived, because
+    every Drive write omitted `supportsAllDrives` and a 404 was read as "already gone". And search
+    would have upserted Drive's five-field default list over a fully enumerated row, nulling its
+    checksums and derived `contentVersion`.
+  - **One marketed feature had no implementing owner.** Seven specs read the pin set; none wrote it.
+    Seven references across four specs pointed at SCR-0015 as though it were the implementer, and it
+    is a spike whose clause 22 says its code is not promoted. Now SCR-0019.
+  - **Roughly a dozen acceptance criteria could not do their job** — unfalsifiable (an empty pin set
+    compared to itself; `nextPage ≤ 500 bytes` on an implementation that never pages), unsatisfiable
+    (`fetchContents` "returns no `Progress`", against a non-nullable signature), or enforcing the
+    defect (AC10 requiring `serverUnreachable` for rate limiting, which `DESIGN.md` forbids).
+  - **The research corpus contradicted the shipping headers repeatedly, and specs followed the
+    corpus**: `globalProgress` idling at 0 rather than 1/`finished`; `isDownloaded` as evidence in
+    three separate specs, when it is ignored on a replicated extension; the Sharing decoration as an
+    image when the header says it is a string from the `Label` key; `size` absent on Workspace files
+    when Google says it is present.
+  - **Eleven schema additions were scattered across seven specs**, each stated where it was needed
+    rather than where it is owned. Consolidated into SCR-0001, with the field-mask half in
+    `plan-SCR-0005`.
+
+  **Two corrections overturned edits made in this same session**, which is the part worth keeping:
+  `notAuthenticated` for a Workspace stub write (a second review disagreed with the first and the
+  header settled it), and per-container `signalEnumerator` in SCR-0009 (I propagated SCR-0005's error
+  into a clause that had been accidentally right). Applying review findings mechanically would have
+  shipped both.
+
 - 2026-08-15 03:20 **One header sentence invalidated a pattern, and I had just propagated it.**
   `NSFileProviderManager.h`: *"When using `NSFileProviderReplicatedExtension`, only call this method
   with `NSFileProviderWorkingSetContainerItemIdentifier`. Other container identifiers are ignored.
