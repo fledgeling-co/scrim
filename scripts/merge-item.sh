@@ -83,7 +83,22 @@ git worktree remove --force "$WT" 2>/dev/null
 git branch -d "$BRANCH" 2>/dev/null || git branch -D "$BRANCH"
 python3 scripts/ledger.py "$ID=Merged" || die "MERGED but the ledger write failed — fix the ledger before the next item"
 
-# 7. commit that ledger write immediately. Leaving it uncommitted blocks the NEXT
+# 7. verify MAIN after the merge, not just the worktree before it.
+#    The pre-merge gate runs inside the worktree's own node_modules, so it cannot see a
+#    stale install on main. That is not hypothetical: SCR-0003 added @scrim/design-tokens
+#    as a web dependency, its worktree gate passed, and main's build then failed on a
+#    missing workspace link because main's node_modules predated the dependency.
+echo "── post-merge verification on main"
+pnpm install --frozen-lockfile >/tmp/mi-main-inst.log 2>&1 \
+  || { tail -20 /tmp/mi-main-inst.log; echo "WARNING ($ID): merged, but pnpm install on main failed — main may not build" >&2; }
+if ! pnpm build >/tmp/mi-main-build.log 2>&1; then
+  tail -25 /tmp/mi-main-build.log
+  echo "WARNING ($ID): merged, but main does not build. Fix main before the next merge." >&2
+else
+  echo "   main builds"
+fi
+
+# 8. commit the ledger write immediately. Leaving it uncommitted blocks the NEXT
 #    merge on this script's own step-1 clean check, and an uncommitted ledger is
 #    the state a `git reset --hard` has already silently discarded once.
 git add docs/features-to-triage/LEDGER.md ORCHESTRATOR.md 2>/dev/null
