@@ -19,13 +19,18 @@ cd /Users/lukerhodes/Dev/scrim/apps/web && vercel link
 ## 3. Release path (TestFlight / App Store / notarized DMG)
 
 Debug/simulator builds need nothing. For release:
-- Create an App Store Connect API key (Users & Access → Integrations) and fill `apps/<platform>/fastlane/.env` (ASC_KEY_ID / ASC_ISSUER_ID / ASC_KEY_PATH / DEVELOPMENT_TEAM — copy from fastlane/.env.example).
-- TestFlight: `cd apps/ios && bundle install && bundle exec fastlane beta` (same lane exists for apps/macos MAS builds).
+- Create an App Store Connect API key (Users & Access → Integrations) and fill `apps/macos/fastlane/.env` (ASC_KEY_ID / ASC_ISSUER_ID / ASC_KEY_PATH / DEVELOPMENT_TEAM — copy from fastlane/.env.example).
+- MAS builds: `cd apps/macos && bundle install && bundle exec fastlane beta`. (The scaffold's `apps/ios` line is gone — there is no iOS app here and never was; `apps/` is `macos` and `web`.)
 - Direct mac distribution: `apps/macos/scripts/sign.sh` → `notarize.sh` (one-time: `xcrun notarytool store-credentials notary`) → `build-dmg.sh`.
 
 ## Testing
 
+- **macOS (the one that matters):** `cd apps/macos && swift test`. 1,270 tests; the 66 skips are
+  device-gated and each names its reason. `pnpm gate` does **not** reach this.
+- **Mocks and docs:** `./scripts/visual-gate.sh` — 40 mocks x 2 themes, plus the static tone,
+  citation, inventory and link checks.
 - Web e2e (Playwright): one-time `pnpm --filter web exec playwright install chromium`, then `pnpm --filter web test:e2e`. Build suites with the acceptance-e2e skill.
+- `docs/TESTING.md` is the harness map: what each lane covers and what it deliberately cannot.
 
 ## Secrets (1Password)
 
@@ -45,5 +50,7 @@ gh repo create fledgeling-co/scrim --private --source "/Users/lukerhodes/Dev/scr
 ## Finally
 
 - `cd /Users/lukerhodes/Dev/scrim && pnpm dev` then open http://scrim.local
-- Bootstrap DESIGN.md (the visual source of truth) with the design-md-from-website or design-craft skill before the first UI feature.
-- Add this project to ~/Dev/ARMADA.md with the armada-sync skill.
+- ~~Bootstrap DESIGN.md before the first UI feature~~ — **done**; `DESIGN.md` is written and 40
+  mocks are built (`design/mocks/html/INDEX.md`).
+- ~~Add this project to ~/Dev/ARMADA.md~~ — **done**; the entry is there and is refreshed with
+  `armada-sync` after status-changing work.
