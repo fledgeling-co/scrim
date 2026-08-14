@@ -179,6 +179,33 @@ SwiftPM copies an `.xcstrings` into the resource bundle verbatim and does **not*
 parses the JSON instead, which keeps one artefact for the app and the gate and makes a missing key
 visible rather than shipping a key as UI text.
 
+## The upload path (SCR-0007)
+
+`Tests/AppCoreTests/Upload/` covers `createItem`, `modifyItem`, `deleteItem` and the resumable
+path. Two things about its shape are worth knowing before adding to it:
+
+- **Most criteria are assertions about the requests that were made**, not about what came back. A
+  rename must carry no `uploadType`; a replayed create must issue no `files.list`; a Move to Trash
+  must issue no `deleteItem`. `RecordingDriveWriter` answers the first kind and
+  `RecordingUploadTransport` plus `DriveWriter` answer the second, at the level of the composed
+  `HTTPRequest` — `DriveWriteRequestTests` is where `supportsAllDrives` is proven on every verb,
+  which nothing else would catch until a user with a Shared Drive hit it.
+- **A byte total cannot tell a resume from a restart.** A full restart after a 40% drop totals 1.4×
+  the file, so the offset's *provenance* is what is asserted: it advances only from a server
+  `Range`, and a `308` with no `Range` header means zero bytes received. The ≤1.05× total and the
+  `md5Checksum` match are device work.
+
+`UploadSourceScanTests` and `apps/macos/scripts/check-no-file-watchers.sh` are the same rule twice:
+no FSEvents/kqueue watcher in the extension target or the upload engine (R26). The script runs from
+`scripts/build.sh`, so a build that never runs the suite still fails, and both refuse to pass when
+they read fewer files than the tree holds. The scan is scoped to file watchers rather than to the
+bare word `DispatchSource`, which would ban the GCD timer the upload backoff uses.
+
+`UploadDeviceLaneTests` parks eight criteria with the reason named: AC1, AC2(b)/(c), AC3, AC5/AC6's
+counting half, AC11(a)/(b), AC13's `footprint` measurement, AC12's conditional cap half — which by
+decision does not gate — and R11's flagged 429 carve-out, which is inference rather than a quoted
+rule and inverts if a live 429 contradicts it.
+
 ## Rules of the harness
 
 - The pre-push gate runs `lint + typecheck + build`; unit suites run via `pnpm test`; e2e/device suites run on demand and before release — a default `test` must never require Docker (BP §15).

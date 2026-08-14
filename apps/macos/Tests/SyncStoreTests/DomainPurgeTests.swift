@@ -60,12 +60,27 @@ final class DomainPurgeTests: StoreTestCase {
                 upserts: [TestData.item(fileId: "\(domainId)-f0", domainId: domainId)]
             )
         )
+        // SCR-0007 R23's table. A domain-scoped table with no row seeded here makes the purge
+        // assertion vacuous for it.
+        try store.setItemAttributes(
+            domainId: domainId,
+            fileId: "\(domainId)-f0",
+            attributes: [ItemAttribute.tagDataKey: Data([0x01])]
+        )
         try store.upsertPageCursor(
             PageCursorRecord(
                 domainId: domainId,
                 cursorKey: "cursor-\(domainId)",
                 driveCursor: "drive-\(domainId)"
             )
+        )
+        // SCR-0007's table. It arrived after this fixture was written, and the assertion below
+        // caught the omission on the merge rather than after the fact — which is the whole point
+        // of asserting every domain-scoped table carries a row before purging.
+        try store.setItemAttributes(
+            domainId: domainId,
+            fileId: "\(domainId)-f0",
+            attributes: [ItemAttribute.tagDataKey: Data([0x01])]
         )
     }
 

@@ -52,6 +52,16 @@ memory.
 - **Change notification is a hint, never truth.** A coalesced Darwin notification says "refresh now";
   it is lossy by design and delivered on the main runloop, so every consumer must be correct under a
   polling fallback. No correctness decision may rest on a notification alone.
+- **The transfer queue is bookkeeping, not a work list** (SCR-0007). `claimNextTransfer` is a
+  pull-based drainer, which is the right shape for a download and the wrong one for a local write:
+  the system is already the retry engine for `createItem` / `modifyItem`, and it replays the
+  callback with the same item identifier after a crash. So an upload row is *attached to* by the
+  replayed callback — `claimTransfer(domainId:itemIdentifier:owner:)` — and a relaunch scanner that
+  started every non-terminal row would be a second driver for a file the system is already driving.
+- **A confirmed offset and a progress figure are different columns for a reason.** `bytes_transferred`
+  may count bytes we believe we wrote; `confirmed_offset` moves only from a server-reported `Range`.
+  Folding them together is how a resume comes to start after bytes Drive never received, which Drive
+  then answers `200` over with no local signal.
 - **Whether shared WAL across the sandbox boundary is safe is still open** —
   `docs/spikes/SCR-0001-wal-spike.md` carries the state and what would close it. The access-layer API
   is handle-first so the fallback (per-process store + XPC control plane) would change only the

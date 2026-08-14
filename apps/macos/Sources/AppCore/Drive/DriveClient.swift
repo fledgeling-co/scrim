@@ -16,16 +16,25 @@ public struct DriveClient: DriveListing {
     private let http: HTTPPerforming
     private let accessToken: AccessTokenProvider
     private let baseURL: URL
+    private let uploadBaseURL: URL
 
     public static let defaultBaseURL = URL(string: "https://www.googleapis.com/drive/v3/")!
+    /// Uploads go to a different host path. Drive's resumable, multipart and media endpoints all
+    /// live under `/upload/drive/v3/`, and posting bytes to the ordinary endpoint silently creates
+    /// a file with the JSON as its contents.
+    public static let defaultUploadBaseURL = URL(
+        string: "https://www.googleapis.com/upload/drive/v3/"
+    )!
 
     public init(
         http: HTTPPerforming,
         baseURL: URL = DriveClient.defaultBaseURL,
+        uploadBaseURL: URL = DriveClient.defaultUploadBaseURL,
         accessToken: @escaping AccessTokenProvider
     ) {
         self.http = http
         self.baseURL = baseURL
+        self.uploadBaseURL = uploadBaseURL
         self.accessToken = accessToken
     }
 
@@ -102,42 +111,107 @@ public struct DriveClient: DriveListing {
 
     // MARK: - The one request path
 
-    private func get(
-        _ path: String,
-        query: [String: String],
-        resourceKeys: [String: String]
-    ) async throws -> Data {
-        var components = URLComponents(
-            url: baseURL.appendingPathComponent(path),
-            resolvingAgainstBaseURL: false
-        )
-        var items = query.map { URLQueryItem(name: $0.key, value: $0.value) }
-        // Applied here and nowhere else. Both are required for a shared drive to be visible at
-        // all, and neither is a per-call decision.
-        items.append(URLQueryItem(name: "supportsAllDrives", value: "true"))
-        items.append(URLQueryItem(name: "includeItemsFromAllDrives", value: "true"))
-        components?.queryItems = items.sorted { $0.name < $1.name }
-        guard let url = components?.url else {
-            throw DriveFailure.transient(status: nil, detail: "could not compose \(path) URL")
-        }
+    /// Where a request is addressed. `absolute` exists for a resumable session URI, which Drive
+    /// mints and which carries its own query.
+    public enum DriveRequestBase: Sendable, Equatable {
+        case api
+        case upload
+        case absolute(URL)
+    }
 
+    /// Read or write. Both send `supportsAllDrives`; only a read sends
+    /// `includeItemsFromAllDrives`, which is a list-only parameter.
+    public enum DriveRequestScope: Sendable, Equatable {
+        case read
+        case write
+    }
+
+    /// **The one place the always-on parameters and the bearer token are applied.**
+    ///
+    /// SCR-0007's review found `supportsAllDrives` missing at four separate call sites, and
+    /// SCR-0007 clause 11a is explicit about what its absence costs: a rename, move, save, trash or
+    /// empty-trash on a Shared Drive item returns `404 notFound`, clause 18 reads a 404 as "already
+    /// gone", and Finder believes a file was deleted that is still on Drive. A value applied here
+    /// cannot be forgotten at seven new write call sites, which is why the write verbs compose
+    /// through this rather than standing up a second client.
+    public func authorizedRequest(
+        method: String,
+        path: String = "",
+        query: [String: String] = [:],
+        scope: DriveRequestScope = .write,
+        base: DriveRequestBase = .api,
+        headers: [String: String] = [:],
+        body: Data? = nil,
+        resourceKeys: [String: String] = [:]
+    ) async throws -> HTTPRequest {
+        let url = try composeURL(path: path, query: query, scope: scope, base: base)
         let token = try await accessToken()
-        var headers = ["Authorization": "Bearer \(token)"]
+        var allHeaders = headers
+        allHeaders["Authorization"] = "Bearer \(token)"
         if !resourceKeys.isEmpty {
             // Drive's documented header form: `fileId1/key1,fileId2/key2`. Without it a
             // link-shared file 404s even with a valid token.
-            headers["X-Goog-Drive-Resource-Keys"] =
+            allHeaders["X-Goog-Drive-Resource-Keys"] =
                 resourceKeys
                 .sorted { $0.key < $1.key }
                 .map { "\($0.key)/\($0.value)" }
                 .joined(separator: ",")
         }
+        return HTTPRequest(url: url, method: method, headers: allHeaders, body: body)
+    }
+
+    func composeURL(
+        path: String,
+        query: [String: String],
+        scope: DriveRequestScope,
+        base: DriveRequestBase
+    ) throws -> URL {
+        let root: URL
+        switch base {
+        case .api: root = path.isEmpty ? baseURL : baseURL.appendingPathComponent(path)
+        case .upload: root = path.isEmpty ? uploadBaseURL : uploadBaseURL.appendingPathComponent(path)
+        case let .absolute(url):
+            // A session URI is Drive's own, complete with its query. Adding parameters to it is
+            // not ours to do.
+            guard query.isEmpty else {
+                throw DriveFailure.transient(
+                    status: nil,
+                    detail: "a resumable session URI takes no extra query parameters"
+                )
+            }
+            return url
+        }
+        var components = URLComponents(url: root, resolvingAgainstBaseURL: false)
+        var items = query.map { URLQueryItem(name: $0.key, value: $0.value) }
+        // Applied here and nowhere else. Required for a shared drive to be visible or writable at
+        // all, and never a per-call decision.
+        items.append(URLQueryItem(name: "supportsAllDrives", value: "true"))
+        if scope == .read {
+            items.append(URLQueryItem(name: "includeItemsFromAllDrives", value: "true"))
+        }
+        components?.queryItems = items.sorted { $0.name < $1.name }
+        guard let url = components?.url else {
+            throw DriveFailure.transient(status: nil, detail: "could not compose \(path) URL")
+        }
+        return url
+    }
+
+    private func get(
+        _ path: String,
+        query: [String: String],
+        resourceKeys: [String: String]
+    ) async throws -> Data {
+        let request = try await authorizedRequest(
+            method: "GET",
+            path: path,
+            query: query,
+            scope: .read,
+            resourceKeys: resourceKeys
+        )
 
         let response: HTTPResponse
         do {
-            response = try await http.perform(
-                HTTPRequest(url: url, method: "GET", headers: headers, body: nil)
-            )
+            response = try await http.perform(request)
         } catch let failure as DriveFailure {
             throw failure
         } catch {

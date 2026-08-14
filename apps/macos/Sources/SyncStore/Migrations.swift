@@ -3,7 +3,7 @@ import GRDB
 
 public enum SchemaVersion {
     /// The version the head schema produces. Recorded in `PRAGMA user_version` by each migration.
-    public static let head: Int = 2
+    public static let head: Int = 3
 
     /// Versions that have shipped in a released build. A fixture database must exist for each
     /// (AC2). Empty at SCR-0001's completion — nothing has shipped — which is why the
@@ -29,6 +29,7 @@ public enum Migrations {
         migrator.eraseDatabaseOnSchemaChange = false
         registerV1(&migrator)
         registerV2(&migrator)
+        registerV3(&migrator)
         return migrator
     }
 
@@ -56,11 +57,37 @@ public enum Migrations {
             try createSyncStatus(db)
             try createChangeJournal(db)
             try createPageCursors(db)
-            // Last: its triggers are created over `StoreLayout.tombstoneGuardedTables`, so every
-            // guarded table has to exist by the time it runs.
+            // Last: its triggers are created over this migration's own frozen list, so every
+            // table it guards has to exist by the time it runs.
             try createDomainTombstones(db)
             try setSchemaVersion(db, 1)
         }
+    }
+
+    private static func createWorkingSetMembershipTable(
+        _ db: Database,
+        vocabulary: [String],
+        named name: String = "working_set_membership"
+    ) throws {
+        let list = vocabulary.map { "'\($0)'" }.joined(separator: ", ")
+        try db.create(table: name) { t in
+            t.column("domain_id", .text).notNull()
+            t.column("file_id", .text).notNull()
+            t.column("reason", .text).notNull().check(sql: "reason IN (\(list))")
+            t.column("added_at", .text).notNull()
+            t.primaryKey(["domain_id", "file_id", "reason"])
+        }
+    }
+
+    private static func createWorkingSetMembershipIndex(_ db: Database) throws {
+        // Membership questions are always "is this item in the set" and "what is in the set for
+        // this domain", both of which the primary key already orders; this index serves the
+        // reason-scoped sweep a feature does when it clears its own reason wholesale.
+        try db.create(
+            index: "working_set_on_domain_reason",
+            on: "working_set_membership",
+            columns: ["domain_id", "reason", "file_id"]
+        )
     }
 
     /// v2 — SCR-0009 widens the working-set reason vocabulary with `attention`.
@@ -90,9 +117,107 @@ public enum Migrations {
             try db.drop(table: "working_set_membership")
             try db.rename(table: "working_set_membership_v2", to: "working_set_membership")
             try createWorkingSetMembershipIndex(db)
-            try createTombstoneTriggers(db, on: "working_set_membership")
+            try createTombstoneTriggers(db, tables: ["working_set_membership"])
             try setSchemaVersion(db, 2)
         }
+    }
+
+    /// V2 — the `transfers` reshape SCR-0007 clause 21a needs, as a forward-only migration.
+    ///
+    /// It is a separate migration rather than an edit to `registerV1` because a schema is only
+    /// forward-only if the earlier version stays reachable: the AC2 fixture mechanism materialises
+    /// a database *at* v1 and carries it forward, and that stops being a test of anything the
+    /// moment v1 is quietly rewritten to mean what v2 means.
+    ///
+    /// Every column is nullable or defaulted, so an existing row survives it. `item_identifier` is
+    /// the one the spec calls required; it lands `NOT NULL DEFAULT ''` because a migration cannot
+    /// invent an identifier for a row already on disk. The requirement is enforced where it can
+    /// be — `TransferJournal` refuses to commit an upload row without one, and
+    /// `claimTransfer(domainId:itemIdentifier:owner:)` never matches the empty string, so a
+    /// legacy row cannot be claimed by a replayed callback.
+    private static func registerV3(_ migrator: inout DatabaseMigrator) {
+        migrator.registerMigration(SchemaVersion.migrationIdentifier(3)) { db in
+            let operations = TransferOperation.allCases
+                .map { "'\($0.rawValue)'" }
+                .joined(separator: ", ")
+            try db.alter(table: "transfers") { t in
+                t.add(column: "item_identifier", .text).notNull().defaults(to: "")
+                t.add(column: "operation", .text)
+                t.add(column: "clone_path", .text)
+                t.add(column: "confirmed_offset", .integer).notNull().defaults(to: 0)
+                t.add(column: "idempotency_key", .text)
+                t.add(column: "completed_at", .text)
+                // The raw rejection, unclassified. SCR-0018 owns the classification; keeping the
+                // status and reason means a failure class nobody has captured yet can be
+                // classified from a real response rather than from a guess (SCR-0007 R20).
+                t.add(column: "failure_status", .integer)
+                t.add(column: "failure_reason", .text)
+                t.add(column: "failure_body", .text)
+            }
+            // A closed vocabulary, checked at the boundary like `working_set_membership.reason`.
+            // NULL is legal and means "a download row": a download has a direction and no
+            // operation, and a `download` case here would be a second spelling of `direction`.
+            try db.execute(
+                sql: """
+                    CREATE TRIGGER transfers_reject_unknown_operation_insert
+                    BEFORE INSERT ON transfers
+                    WHEN NEW.operation IS NOT NULL AND NEW.operation NOT IN (\(operations))
+                    BEGIN
+                        SELECT RAISE(ABORT, 'unknown transfer operation');
+                    END
+                    """
+            )
+            try db.execute(
+                sql: """
+                    CREATE TRIGGER transfers_reject_unknown_operation_update
+                    BEFORE UPDATE ON transfers
+                    WHEN NEW.operation IS NOT NULL AND NEW.operation NOT IN (\(operations))
+                    BEGIN
+                        SELECT RAISE(ABORT, 'unknown transfer operation');
+                    END
+                    """
+            )
+            // The replay claim's read path: "the non-terminal row for this item identifier in this
+            // domain". Not `claimNextTransfer`'s scan, which is ordered by id and is the wrong
+            // shape here — the system's replayed callback is the driver, so a row is attached to
+            // by identity rather than picked off a queue (SCR-0007 clause 22a).
+            try db.create(
+                index: "transfers_on_domain_item_state",
+                on: "transfers",
+                columns: ["domain_id", "item_identifier", "state"]
+            )
+            // The midnight prune reads `completed` rows oldest-first within a domain.
+            try db.create(
+                index: "transfers_on_domain_completed_at",
+                on: "transfers",
+                columns: ["domain_id", "state", "completed_at"]
+            )
+            try createItemAttributes(db)
+            try setSchemaVersion(db, 3)
+        }
+    }
+
+    /// SCR-0007 R23 — extended attributes and Finder tags, keyed by Drive `fileId`.
+    ///
+    /// A table rather than columns on `items`, because the set is open: an item carries however
+    /// many xattrs the applications that touched it wrote, and a column per key is not a schema.
+    /// The local store is chosen over Drive `appProperties` — the cross-device alternative the
+    /// research names — because Scrim is a single-device client at first release and
+    /// `appProperties` would cost a Drive write on every tag change. Revisit if a second device
+    /// ever shares an account.
+    ///
+    /// It is guarded by the domain tombstone like every other sync-state table: an in-flight
+    /// `modifyItem` can still commit after `purgeDomain` has run.
+    private static func createItemAttributes(_ db: Database) throws {
+        try db.create(table: "item_attributes") { t in
+            t.column("domain_id", .text).notNull()
+            t.column("file_id", .text).notNull()
+            t.column("attribute_key", .text).notNull()
+            t.column("attribute_value", .blob).notNull()
+            t.column("updated_at", .text).notNull()
+            t.primaryKey(["domain_id", "file_id", "attribute_key"])
+        }
+        try createTombstoneTriggers(db, tables: ["item_attributes"])
     }
 
     // MARK: - V1 tables
@@ -341,29 +466,36 @@ public enum Migrations {
             t.primaryKey("domain_id", .text).notNull()
             t.column("purged_at", .text).notNull()
         }
-        for table in StoreLayout.tombstoneGuardedTables {
-            try createTombstoneTriggers(db, on: table)
-        }
+        try createTombstoneTriggers(db, tables: v1TombstoneGuardedTables)
     }
 
-    /// The two triggers one guarded table carries. Factored out because a table rebuilt by a
-    /// later migration loses its triggers with the old table — SQLite drops them silently — and a
-    /// guarded table that quietly stopped rejecting writes to a purged domain is the SCR-0001
-    /// clause 4a race coming back with nothing to catch it.
-    private static func createTombstoneTriggers(_ db: Database, on table: String) throws {
-        for event in ["INSERT", "UPDATE"] {
-            try db.execute(
-                sql: """
-                    CREATE TRIGGER \(table)_reject_tombstoned_\(event.lowercased())
-                    BEFORE \(event) ON \(table)
-                    WHEN EXISTS (
-                        SELECT 1 FROM domain_tombstones WHERE domain_id = NEW.domain_id
-                    )
-                    BEGIN
-                        SELECT RAISE(ABORT, '\(StoreLayout.tombstoneRejectionMessage)');
-                    END
-                    """
-            )
+    /// The guarded set **as it stood at v1**, frozen.
+    ///
+    /// A migration written against a moving constant stops being a migration: adding a table to
+    /// `StoreLayout.tombstoneGuardedTables` would make v1 try to create a trigger on a table v1
+    /// does not have, and a database that migrated cleanly last week would fail to open. Each
+    /// migration guards the tables it creates.
+    private static let v1TombstoneGuardedTables = [
+        "items", "sync_anchors", "transfers", "pins", "pin_membership", "conflicts", "errors",
+        "working_set_membership", "change_journal", "page_cursors", "sync_status",
+    ]
+
+    static func createTombstoneTriggers(_ db: Database, tables: [String]) throws {
+        for table in tables {
+            for event in ["INSERT", "UPDATE"] {
+                try db.execute(
+                    sql: """
+                        CREATE TRIGGER \(table)_reject_tombstoned_\(event.lowercased())
+                        BEFORE \(event) ON \(table)
+                        WHEN EXISTS (
+                            SELECT 1 FROM domain_tombstones WHERE domain_id = NEW.domain_id
+                        )
+                        BEGIN
+                            SELECT RAISE(ABORT, '\(StoreLayout.tombstoneRejectionMessage)');
+                        END
+                        """
+                )
+            }
         }
     }
 
@@ -381,38 +513,16 @@ public enum Migrations {
     /// text so an unknown reason from a newer build is preserved rather than truncated to a
     /// neighbour, and constrained by a CHECK so a typo is rejected at the boundary.
     private static func createWorkingSetMembership(_ db: Database) throws {
-        try createWorkingSetMembershipTable(db, vocabulary: v1WorkingSetReasons)
-        try createWorkingSetMembershipIndex(db)
-    }
-
-    /// The reason vocabulary **as v1 shipped it**, frozen as literals.
-    ///
-    /// It was originally derived from `WorkingSetReason.allCases`, which made the v1 schema a
-    /// function of the current source: adding a case changed what the migration named `v1`
-    /// produced, so two databases both recording `user_version = 1` could carry different CHECK
-    /// constraints and only one of them would accept the new reason. A migration identifier has to
-    /// mean one schema, so v1's list is a snapshot and every later case arrives in a later
-    /// migration.
-    static let v1WorkingSetReasons = [
-        "materialized", "pinned", "pending_upload", "conflict", "favorite", "recent",
-    ]
-
-    private static func createWorkingSetMembershipTable(
-        _ db: Database,
-        vocabulary: [String],
-        named name: String = "working_set_membership"
-    ) throws {
-        let list = vocabulary.map { "'\($0)'" }.joined(separator: ", ")
-        try db.create(table: name) { t in
+        let vocabulary = WorkingSetReason.allCases
+            .map { "'\($0.rawValue)'" }
+            .joined(separator: ", ")
+        try db.create(table: "working_set_membership") { t in
             t.column("domain_id", .text).notNull()
             t.column("file_id", .text).notNull()
-            t.column("reason", .text).notNull().check(sql: "reason IN (\(list))")
+            t.column("reason", .text).notNull().check(sql: "reason IN (\(vocabulary))")
             t.column("added_at", .text).notNull()
             t.primaryKey(["domain_id", "file_id", "reason"])
         }
-    }
-
-    private static func createWorkingSetMembershipIndex(_ db: Database) throws {
         // Membership questions are always "is this item in the set" and "what is in the set for
         // this domain", both of which the primary key already orders; this index serves the
         // reason-scoped sweep a feature does when it clears its own reason wholesale.

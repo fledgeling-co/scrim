@@ -24,6 +24,9 @@ public final class FileProviderExtension: NSObject, NSFileProviderReplicatedExte
     /// drive it. Nil for the same reason `services` is: without a resolvable account there is no
     /// transport to fetch through.
     private let contentFetcher: ContentFetcher?
+    /// Nil for the same reason `services` is. SCR-0007's three write callbacks forward here; with
+    /// nothing assembled they report `notAuthenticated` rather than pretending a save worked.
+    private let localChanges: LocalChangeCoordinator?
 
     /// The system instantiates one of these **per registered domain** — that is what makes
     /// multi-account isolation a property of the platform rather than of our code, and why every
@@ -32,6 +35,7 @@ public final class FileProviderExtension: NSObject, NSFileProviderReplicatedExte
         self.domain = domain
         self.services = nil
         self.contentFetcher = nil
+        self.localChanges = nil
         super.init()
         Self.sweepStagingDirectory(for: domain)
     }
@@ -41,18 +45,22 @@ public final class FileProviderExtension: NSObject, NSFileProviderReplicatedExte
     ///
     /// `stagingDirectory` exists so SCR-0006's acceptance 10 can be asserted *through this class*
     /// rather than only against the sweeper: on a device the directory comes from
-    /// `NSFileProviderManager.temporaryDirectoryURL()`, which needs a registered domain, and a
-    /// criterion that could only be reached by calling the helper directly would not be a claim
-    /// about construction at all.
+    /// `NSFileProviderManager.temporaryDirectoryURL()`, which needs a registered domain.
+    ///
+    /// `contentFetcher` and `localChanges` arrived from two branches and are independent — the
+    /// read path and the write path. Every parameter defaults, so each branch's existing call
+    /// sites still compile.
     public init(
         domain: NSFileProviderDomain,
         services: EnumerationServices?,
         contentFetcher: ContentFetcher? = nil,
+        localChanges: LocalChangeCoordinator? = nil,
         stagingDirectory: (() throws -> URL)? = nil
     ) {
         self.domain = domain
         self.services = services
         self.contentFetcher = contentFetcher
+        self.localChanges = localChanges
         super.init()
         if let stagingDirectory {
             guard let directory = try? stagingDirectory() else { return }
@@ -129,8 +137,17 @@ public final class FileProviderExtension: NSObject, NSFileProviderReplicatedExte
             NSFileProviderItem?, NSFileProviderItemFields, Bool, Error?
         ) -> Void
     ) -> Progress {
-        completionHandler(nil, [], false, Self.notImplemented)
-        return Progress()
+        guard let localChanges else {
+            completionHandler(nil, [], false, Self.notAuthenticated)
+            return Progress()
+        }
+        return localChanges.createItem(
+            basedOn: itemTemplate,
+            fields: fields,
+            contents: url,
+            options: options,
+            completionHandler: completionHandler
+        )
     }
 
     public func modifyItem(
@@ -144,8 +161,18 @@ public final class FileProviderExtension: NSObject, NSFileProviderReplicatedExte
             NSFileProviderItem?, NSFileProviderItemFields, Bool, Error?
         ) -> Void
     ) -> Progress {
-        completionHandler(nil, [], false, Self.notImplemented)
-        return Progress()
+        guard let localChanges else {
+            completionHandler(nil, [], false, Self.notAuthenticated)
+            return Progress()
+        }
+        return localChanges.modifyItem(
+            item,
+            baseVersion: version,
+            changedFields: changedFields,
+            contents: newContents,
+            options: options,
+            completionHandler: completionHandler
+        )
     }
 
     public func deleteItem(
@@ -155,8 +182,16 @@ public final class FileProviderExtension: NSObject, NSFileProviderReplicatedExte
         request: NSFileProviderRequest,
         completionHandler: @escaping (Error?) -> Void
     ) -> Progress {
-        completionHandler(Self.notImplemented)
-        return Progress()
+        guard let localChanges else {
+            completionHandler(Self.notAuthenticated)
+            return Progress()
+        }
+        return localChanges.deleteItem(
+            identifier: identifier,
+            baseVersion: version,
+            options: options,
+            completionHandler: completionHandler
+        )
     }
 
     /// SCR-0005 clause 1 — the four enumerator kinds, resolved by `EnumeratorFactory`.

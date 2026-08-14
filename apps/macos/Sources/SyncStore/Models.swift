@@ -234,6 +234,25 @@ public enum TransferDirection: String, Codable, CaseIterable, Sendable {
     case download
 }
 
+/// What a queue row is doing to the remote, for an upload row (SCR-0007 clause 21a).
+///
+/// Null on a download row: a download has a direction and no operation, and inventing a
+/// `download` case here would make the column look like a second spelling of `direction`.
+public enum TransferOperation: String, Codable, CaseIterable, Sendable {
+    case create
+    case modifyContent
+    case modifyMetadata
+    case trash
+    case untrash
+    case delete
+
+    /// The operations that move file bytes. The rest are one small `PATCH` or one `DELETE`, which
+    /// is why a rename never opens an upload session (SCR-0007 R4).
+    public var movesContent: Bool {
+        self == .create || self == .modifyContent
+    }
+}
+
 public enum TransferState: String, Codable, CaseIterable, Sendable {
     case pending
     case inFlight
@@ -255,10 +274,41 @@ public struct Transfer: Codable, FetchableRecord, MutablePersistableRecord, Equa
     public var id: Int64?
     public var domainId: String
     public var fileId: String
+    /// The File Provider item identifier this row belongs to, and **the replay key** for an
+    /// upload (SCR-0007 clause 21a).
+    ///
+    /// A `createItem` has no Drive `fileId` of its own until the create returns, so the partial
+    /// unique index on `(file_id, direction, requested_version)` cannot by itself stop a duplicate
+    /// in-flight create; the template identifier is "guaranteed to stay the same for a given item
+    /// in case the creation is replayed after a crash" (`NSFileProviderReplicatedExtension.h`),
+    /// which is what makes it usable as one.
+    ///
+    /// Empty on a row that has no File Provider identity — the synthetic `Transfer` SCR-0008's
+    /// menu bar builds to look up a failure reason, and any download row predating this column.
+    /// Upload rows are committed through `TransferJournal`, which refuses an empty one, and the
+    /// claim-by-identifier read never matches the empty string.
+    public var itemIdentifier: String
     public var direction: TransferDirection
+    /// Null on a download row; set on every upload row.
+    public var operation: TransferOperation?
     public var requestedVersion: String
     public var bytesTransferred: Int64
     public var totalBytes: Int64?
+    /// The bytes Drive has **confirmed** it holds, and the only offset a resume may start from.
+    ///
+    /// Kept distinct from `bytesTransferred` on purpose: that one is a progress figure and may
+    /// count bytes we believe we wrote, while this one advances only from a server-reported
+    /// `Range` header. A resume that trusted the optimistic figure would silently skip bytes the
+    /// server never received, and Drive would answer `200` over a corrupt file.
+    public var confirmedOffset: Int64
+    /// Our own copy of the bytes to send. The system unlinks the URL it passes in `contents` once
+    /// the completion handler is called, so a transfer that outlives the callback has to have
+    /// cloned first — without this column a killed upload cannot resume.
+    public var clonePath: String?
+    /// The Drive id minted up front by `files.generateIds` and sent as `id` on `files.create`
+    /// (SCR-0007 clause 12). A replayed create re-sends it and Drive answers `409 Conflict`, so
+    /// there is never a second file to go looking for.
+    public var idempotencyKey: String?
     /// Drive resumable-upload session URI.
     public var sessionUri: String?
     /// A Drive resumable-upload session URI expires after about a week (`SYNTHESIS.md`,
@@ -270,15 +320,29 @@ public struct Transfer: Codable, FetchableRecord, MutablePersistableRecord, Equa
     public var leaseOwner: String?
     public var leaseHeartbeatAt: Date?
     public var createdAt: Date
+    /// When this row reached `completed`. What the midnight prune sorts on; null everywhere else.
+    public var completedAt: Date?
+    /// The raw Drive rejection, kept unclassified. SCR-0018 owns turning a status and a `reason`
+    /// into a user-facing class; this row records what arrived so a failure class nobody has seen
+    /// yet — the 750 GB/day cap, which no published Drive error describes — can be classified from
+    /// a real capture rather than from a guess (SCR-0007 R20).
+    public var failureStatus: Int?
+    public var failureReason: String?
+    public var failureBody: String?
 
     public init(
         id: Int64? = nil,
         domainId: String,
         fileId: String,
+        itemIdentifier: String = "",
         direction: TransferDirection,
+        operation: TransferOperation? = nil,
         requestedVersion: String,
         bytesTransferred: Int64 = 0,
         totalBytes: Int64? = nil,
+        confirmedOffset: Int64 = 0,
+        clonePath: String? = nil,
+        idempotencyKey: String? = nil,
         sessionUri: String? = nil,
         sessionUriExpiresAt: Date? = nil,
         attemptCount: Int = 0,
@@ -286,15 +350,24 @@ public struct Transfer: Codable, FetchableRecord, MutablePersistableRecord, Equa
         state: TransferState = .pending,
         leaseOwner: String? = nil,
         leaseHeartbeatAt: Date? = nil,
-        createdAt: Date = Date()
+        createdAt: Date = Date(),
+        completedAt: Date? = nil,
+        failureStatus: Int? = nil,
+        failureReason: String? = nil,
+        failureBody: String? = nil
     ) {
         self.id = id
         self.domainId = domainId
         self.fileId = fileId
+        self.itemIdentifier = itemIdentifier
         self.direction = direction
+        self.operation = operation
         self.requestedVersion = requestedVersion
         self.bytesTransferred = bytesTransferred
         self.totalBytes = totalBytes
+        self.confirmedOffset = confirmedOffset
+        self.clonePath = clonePath
+        self.idempotencyKey = idempotencyKey
         self.sessionUri = sessionUri
         self.sessionUriExpiresAt = sessionUriExpiresAt
         self.attemptCount = attemptCount
@@ -303,6 +376,10 @@ public struct Transfer: Codable, FetchableRecord, MutablePersistableRecord, Equa
         self.leaseOwner = leaseOwner
         self.leaseHeartbeatAt = leaseHeartbeatAt
         self.createdAt = createdAt
+        self.completedAt = completedAt
+        self.failureStatus = failureStatus
+        self.failureReason = failureReason
+        self.failureBody = failureBody
     }
 
     public mutating func didInsert(_ inserted: InsertionSuccess) {
@@ -560,4 +637,42 @@ public struct PinOccupancy: Codable, FetchableRecord, Equatable, Sendable {
     /// Summed `local_bytes` over resident (materialized) members only. This reads a cache macOS
     /// owns; it is a best-effort figure, not an authoritative disk measurement.
     public var residentBytes: Int64
+}
+
+/// SCR-0007 R23 — one extended attribute or Finder tag blob, keyed by Drive `fileId`.
+///
+/// Local rather than Drive `appProperties`: the cross-device alternative costs a Drive write on
+/// every tag change, and Scrim is a single-device client at first release. **No xattr is ever
+/// synthesised into Drive's own file-metadata fields** — a tag is a local fact about a file, not a
+/// claim about what is on the server.
+public struct ItemAttribute: Codable, FetchableRecord, PersistableRecord, Equatable, Sendable {
+    public static let databaseTableName = "item_attributes"
+
+    public static let databaseColumnEncodingStrategy = DatabaseColumnEncodingStrategy.convertToSnakeCase
+    public static let databaseColumnDecodingStrategy = DatabaseColumnDecodingStrategy.convertFromSnakeCase
+
+    /// Finder tags arrive as one opaque blob rather than as an xattr, so they get a reserved key
+    /// that no xattr name can collide with — an xattr key is stored under `xattr:`.
+    public static let tagDataKey = "scrim:tagData"
+    public static let extendedAttributePrefix = "xattr:"
+
+    public var domainId: String
+    public var fileId: String
+    public var attributeKey: String
+    public var attributeValue: Data
+    public var updatedAt: Date
+
+    public init(
+        domainId: String,
+        fileId: String,
+        attributeKey: String,
+        attributeValue: Data,
+        updatedAt: Date = Date()
+    ) {
+        self.domainId = domainId
+        self.fileId = fileId
+        self.attributeKey = attributeKey
+        self.attributeValue = attributeValue
+        self.updatedAt = updatedAt
+    }
 }

@@ -37,7 +37,11 @@ final class SourceScanTests: XCTestCase {
     }
 
     /// A six- or eight-digit hex value, underscores ignored, plus `#RRGGBB` in a string. Bit masks
-    /// like `0xFF` are arithmetic, not colour, and are not matched.
+    /// like `0xFF` are arithmetic, not colour, and are not matched — and neither is anything
+    /// **longer** than eight digits, for the same reason. A colour is `RRGGBB` or `AARRGGBB`; a
+    /// 16-digit literal is a 64-bit value. SCR-0007's FNV-1a constants (`0xcbf2_9ce4_8422_2325`
+    /// and `0x0000_0100_0000_01b3`) tripped the lower bound alone, and exempting the file would
+    /// have exempted a file rather than fixing a rule that was only half stated.
     static func colourLiterals(in source: String) -> [String] {
         var found: [String] = []
 
@@ -47,7 +51,7 @@ final class SourceScanTests: XCTestCase {
             guard let matched = Range(match.range, in: source) else { continue }
             let text = String(source[matched])
             let digits = text.dropFirst(2).filter { $0 != "_" }
-            if digits.count >= 6 { found.append(text) }
+            if digits.count >= 6 && digits.count <= 8 { found.append(text) }
         }
 
         let cssPattern = try! NSRegularExpression(pattern: "#[0-9A-Fa-f]{6}\\b")
