@@ -336,7 +336,9 @@ final class DecorationDeliveryTests: XCTestCase {
     func testTheConflictSeamFeedsTheResolverWhenItAnswersYes() throws {
         try seedItem("conflicted")
         struct AlwaysConflicted: ConflictAttentionReading {
-            func hasOpenConflictOnOriginal(domainId: String, fileId: String) -> Bool { true }
+            func openConflictOriginals(domainId: String, fileIds: [String]) -> Set<String> {
+                Set(fileIds)
+            }
         }
 
         let wired = StoreDecorationSource(store: store, conflicts: AlwaysConflicted())
@@ -357,6 +359,52 @@ final class DecorationDeliveryTests: XCTestCase {
             [],
             "ConflictAttentionUnavailable is the shipped answer until SCR-0017 adds the column"
         )
+    }
+
+    /// The batch reads chunk their `IN (…)` list below SQLite's bound-variable ceiling, and a
+    /// wrong boundary loses rows silently — the items past it would resolve to no decoration,
+    /// which is indistinguishable from having nothing to show. A page larger than one chunk is
+    /// realistic: `StoreTuning.defaultPageSize` is 1,000 and the chunk is 900.
+    func testDecorationsResolveAcrossAChunkBoundary() throws {
+        let fileIds = (0..<1_100).map { "f-\(String(format: "%04d", $0))" }
+        try store.upsertItems(
+            fileIds.map {
+                Item(
+                    fileId: $0,
+                    domainId: domainId,
+                    parentId: "root",
+                    name: "\($0).bin",
+                    mimeType: DriveMimeType.binary,
+                    contentVersion: "aa",
+                    metadataVersion: "bb"
+                )
+            }
+        )
+        try store.addPin(
+            Pin(fileId: "root-pin", domainId: domainId, accountId: "account"),
+            members: fileIds
+        )
+        // The last item is well past the first chunk, which is where a boundary bug hides.
+        _ = try store.recordError(
+            domainId: domainId,
+            errorClass: .diskFull,
+            fileId: try XCTUnwrap(fileIds.last),
+            message: "no space"
+        )
+
+        let rows = try store.itemPage(domainId: domainId, parentId: "root", after: nil, limit: 1_000)
+        let inputs = try StoreDecorationSource(store: store)
+            .inputs(domainId: domainId, rows: rows + [XCTUnwrap(try store.item(
+                domainId: domainId,
+                fileId: try XCTUnwrap(fileIds.last)
+            ))])
+
+        XCTAssertGreaterThan(inputs.count, StoreTuning.maximumBoundIdentifiers)
+        XCTAssertTrue(
+            inputs.values.allSatisfy(\.isPinned),
+            "every item is a pin member; one chunk's worth resolving as unpinned is the bug"
+        )
+        XCTAssertEqual(inputs[try XCTUnwrap(fileIds.last)]?.attention, .diskExhausted)
     }
 
     /// Domain scoping. Drive's fileId is unique per resource, not per account, so two signed-in

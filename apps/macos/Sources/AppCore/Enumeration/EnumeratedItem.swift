@@ -24,14 +24,27 @@
         /// describes the bytes it is handing over rather than the bytes the catalogue expected.
         private let documentSizeOverride: Int64?
 
+        /// SCR-0009 clause 1 — the resolved decoration identifiers, as strings.
+        ///
+        /// Resolved by `DecorationResolver` before the item is built and stored, never computed
+        /// here: resolution reads the pin set and the item's error rows, and an item that went to
+        /// the store on every access would put two SQLite reads behind a property the system calls
+        /// while drawing a Finder window. The conformance itself is in `Decorations/`.
+        let decorationIdentifiers: [String]
+
+        // Both parameters default, so every existing call site of either feature still compiles.
+        // They arrived from two branches that merged here and are independent: the override is
+        // about the bytes this item reports, the identifiers about what Finder draws on it.
         public init(
             row: Item,
             domainIdentifier: String,
-            documentSizeOverride: Int64? = nil
+            documentSizeOverride: Int64? = nil,
+            decorations: [String] = []
         ) {
             self.row = row
             self.domainIdentifier = domainIdentifier
             self.documentSizeOverride = documentSizeOverride
+            self.decorationIdentifiers = decorations
             super.init()
         }
 

@@ -59,12 +59,11 @@ public struct AttentionWorkingSet: @unchecked Sendable {
     @discardableResult
     public func reconcile(fileIds: some Sequence<String>) async throws -> Outcome {
         var outcome = Outcome()
+        let ids = Array(fileIds)
+        let causes = try source.attentionCauses(domainId: domainId, fileIds: ids)
 
-        for fileId in fileIds {
-            let needsAttention = try !source.attentionCauses(
-                domainId: domainId,
-                fileId: fileId
-            ).isEmpty
+        for fileId in ids {
+            let needsAttention = !(causes[fileId] ?? []).isEmpty
             let isMember = try store.workingSetReasons(domainId: domainId, fileId: fileId)
                 .contains(.attention)
 

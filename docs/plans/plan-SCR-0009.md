@@ -208,3 +208,30 @@ goes wrong. And **needs-attention is three causes, not four**: revoked authoriza
 and would badge every item in the domain at once, which is the failure R3 names arriving by a different
 door. SCR-0018 still owes the edit striking "which consumes clause 15's set" from its Out of scope —
 the menu-bar set and this set are different sets and always were.
+
+## Manual checklist (device, signed Debug build, testing-mode entitlement)
+
+Present and skipped in `Tests/AppCoreTests/Decorations/DecorationDeviceLaneTests.swift`, each
+naming its reason in the skip message. **Unrun as of the merge.**
+
+- **AC7 — the Q2 measurement and the ship gate.** Pin a folder; the kept-offline badge appears
+  within 30 s with no Finder relaunch, remount or domain re-add. Inject a quota error on one child;
+  it becomes needs-attention within 30 s while its siblings stay kept-offline. Clear it; it reverts.
+  **On failure, check working-set membership before touching the resolver** — the documented remedy
+  (a local component in SCR-0005's `metadataVersion` derivation) does not help an item that is not
+  in the working set. Screenshots into this section.
+- **AC8** — unpin the folder; the badge clears from every descendant that had no independent pin,
+  within 30 s, no relaunch. The fixture tree needs at least one independently-pinned descendant,
+  which must keep its badge.
+- **AC9** — the greyscale contact sheet: both `Badge` artworks over a file icon and a folder icon
+  at 16, 32 and 512 pt, light and dark, plus one greyscale sheet. Blocker per cell. Read the three
+  titles against `DESIGN.md`'s writing rules in the same pass (clause 15, which AC9 never mentions).
+- **Q3 / A1's fallback** — AC7's pinned-folder check is also the measurement that settles whether
+  `Badge` draws on a directory. If it does not, the fix is an additional `FolderBadge` declaration
+  with the same artwork and the same resolver output; that is additive to clause 2 and moves the
+  shipped count to 4.
+- **`UTTypeIconFile`** — unattested in header and corpus alike. AC7 showing a badge is what confirms
+  the key binds artwork at all; no badge with no error is the failure mode, and it is
+  indistinguishable from a wrong UTI.
+- **`Sharing` rendering** — the header says a string from `Label`, Apple's published page says a
+  badge image. The header shipped; confirm which one macOS actually draws.

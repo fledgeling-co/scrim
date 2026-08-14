@@ -8,6 +8,14 @@ import GRDB
 /// `docs/spikes/SCR-0001-wal-spike.md`. They are product-set, not platform guarantees —
 /// `openai-gpt56.md` §1.13 returns INSUFFICIENT_EVIDENCE for any published File Provider limit.
 public enum StoreTuning {
+    /// How many identifiers one `IN (…)` list may bind.
+    ///
+    /// SQLite's `SQLITE_MAX_VARIABLE_NUMBER` is 999 on some builds and 32,766 on others, and which
+    /// one this process got is not knowable from here — so a list built from a caller's page
+    /// chunks below the lower figure rather than betting on the build. Exceeding it is a
+    /// prepare-time error, which would lose a whole enumeration page rather than merely slow it.
+    public static let maximumBoundIdentifiers = 900
+
     /// `PRAGMA busy_timeout`. Non-zero so an overlapping writer waits rather than failing.
     public static let busyTimeoutSeconds: TimeInterval = 5.0
     /// The same value in the units SQLite's PRAGMA takes.

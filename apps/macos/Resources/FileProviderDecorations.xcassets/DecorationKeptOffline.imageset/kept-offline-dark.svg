@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 18 18">
+  <!-- The dark-appearance variant. --lamp flips to #E08A3C: the light lamp on a dark Finder
+       background loses the contrast DESIGN.md's floor requires, and the palette carries a
+       separate dark value for exactly that reason. -->
+  <rect x="2" y="2" width="14" height="14" rx="3.5" fill="#E08A3C"/>
+</svg>

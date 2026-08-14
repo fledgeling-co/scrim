@@ -150,6 +150,29 @@ mode of a scan is that it reads nothing and reports a clean tree:
 - `MenuBarDeviceLaneTests` — the app declares no termination hook at all, which is clause 2's
   assertable half.
 
+## Checks that read the bundle rather than the code (SCR-0009)
+
+The Finder decorations are half Swift and half `Info.plist`, and the plist half is the one whose
+failure mode is silent — a badge UTI that does not conform to `com.apple.icon-decoration.badge`, or
+that is declared in the host app rather than the extension, produces **no badge and no error**, at
+runtime, on a device. `DecorationDeclarationTests` therefore asserts against the committed files
+rather than against Swift constants, and its two load-bearing assertions are the ones a
+bundle-agnostic parse would miss: that `project.yml` binds `Signing/Info-Extension.plist` as
+`ScrimFileProvider`'s `INFOPLIST_FILE`, and that `Signing/Info-App.plist` declares neither UTI.
+
+`DecorationArtworkTests` reads the asset catalog for the same reason in the other direction: the
+no-colour-literal source scan above reads `.swift`, so an `.xcassets` is the one place in the repo
+allowed to carry a brand colour and, without this suite, the one place nothing checks. It holds the
+`DESIGN.md` shape rule as far as a machine can — the two badges are different primitives, not one
+primitive in two colours — and leaves the legibility judgement to AC9's greyscale contact sheet,
+which is a human gate.
+
+`ItemDecorationsTests` covers the wiring rather than the decision. An emit path that forgot to
+resolve returns an item with no decorations and no error, which from outside is indistinguishable
+from an item with nothing to show, so all three emit paths (folder enumeration, the working set,
+`enumerateChanges`) are driven through the real observer protocols.
+
+
 **The String Catalog is read at runtime, deliberately.** Measured on Swift 6.3.3 (2026-08-15):
 SwiftPM copies an `.xcstrings` into the resource bundle verbatim and does **not** compile it, so
 `String(localized:bundle: .module)` resolves every key to itself under `swift test`. `StringCatalog`
