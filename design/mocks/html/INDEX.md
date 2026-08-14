@@ -121,3 +121,39 @@ menu items, alerts — not to redraw Finder.
 | 40 | `marketing-pricing.html` | Single desktop app, not a SaaS ladder | built |
 
 **Total: 40 surfaces.** The `mocks` gate floor is 20; that is a floor, not the target.
+
+## Judged visual pass — first actual look, 2026-08-15
+
+Everything before this was a *measured* pass: contrast computed on every token in both themes,
+overflow probed, layout asserted. Nothing had been **looked at**. Three surfaces were captured over
+HTTP and read: `finder-sidebar-location`, `menubar-popover-syncing`, `settings-accounts-remove`.
+
+**Defect found — the Finder row-state glyphs are one shape.** Every row in
+`finder-sidebar-location.html` uses `<span class="pie">`, differentiated only by
+`border-style:dashed` versus `background:var(--lamp)`. Cloud-only, partially-transferred and
+on-this-Mac are therefore the same circle with different fill. SCR-0009 AC9 requires that "at 16pt
+each badge is identifiable from silhouette alone in the greyscale sheet", which this cannot pass —
+and it is the **second** surface with the defect, after the one an out-of-family review found in
+`finder-item-states.html` (Shared and Needs-attention drawn as the same filled circle differing only
+by `--cool` / `--bad`). Treat it as systemic across the mock set rather than as two incidents: the
+fix is distinct silhouettes, not distinct colours.
+
+**Minor — `menubar-popover-syncing` reports progress two ways.** Both active rows carry a progress
+bar, but one reads `48%` and the other `1.2 GB · 3m`. Same state, two vocabularies, and the second
+row's reader cannot tell how far along it is. Pick one, or say why direction changes it.
+
+**Confirmed still outstanding** (all three already recorded against SCR-0004, none yet fixed in the
+mock): `settings-accounts-remove.html` still shows the "Frees 2.7 GB. Everything remains in Google
+Drive." copy that clause 14 requires rewritten because `.preserveDirtyUserData` does not free it all;
+still shows a 2.7 GB total that clause 12 says is not computable until SCR-0016; and still shows a
+"3 files" count that clause 18 says is not computable until SCR-0007.
+
+**Not a defect — an engine gap.** The same capture appeared to show two options with no selection
+control, which would be a serious affordance failure. The source has two real
+`<input type="radio">` elements, one `checked`: **Obscura does not render native form controls at
+all.** Recorded so the next reviewer does not re-find it as a mock bug. Suspect the engine before the
+page.
+
+**Still not done:** the judged pass at 1440 and 390 in both themes across all 40 surfaces. Obscura
+renders at a fixed 1280×720 with no viewport flag, so the breakpoint work needs a different engine.
+This pass looked at 3 of 40 at one width — a declared sample, not a finished review.
