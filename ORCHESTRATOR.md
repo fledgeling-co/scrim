@@ -1,7 +1,7 @@
 # ORCHESTRATOR — Scrim remaining-work plan & ledger
 
-**Status:** Paused — delivery gateway exhausted
-**Updated:** 2026-08-15 00:41 — wave 1 LOST to gateway exhaustion; 9 specs reviewed out-of-family instead.
+**Status:** Running
+**Updated:** 2026-08-15 00:45 — gateway recovered; applying review findings to 9 specs (wf_a11c1384-026).
 
 ## How to resume
 You are the fleet orchestrator (ship-fleet skill). Read this file top to bottom, reconcile
@@ -90,6 +90,15 @@ stalling the fleet.
   baseline, which a File Provider extension needs either way, so nothing is blocked.
 
 ## Event log (append-only, newest first)
+- 2026-08-15 00:45 gateway RECOVERED — a one-agent probe returned in 2.5s. Wave 1 can be rebuilt, but
+  not yet: the nine out-of-family reviews recorded ~35 defects and building from a defective
+  spec propagates it. `wf_a11c1384-026` fans the fixes out, one agent per spec, each given
+  its own review file. Each finding must be FIXED, REJECTED with a reason, or ESCALATED —
+  a cross-spec contradiction has exactly one correct home, so agents may not edit a sibling
+  spec to "resolve" a disagreement. Rejection is explicitly allowed: out-of-family does not
+  mean correct, and some findings may be stale because a dying in-family reviewer had already
+  edited the file (SCR-0017 demonstrably was).
+  Wave 1 rebuild follows once the specs settle.
 - 2026-08-15 00:41 **WAVE 1 PRODUCED NOTHING. Both workflows reported `completed` and neither was.**
   · wave 1 (`wf_907b51c1-a4f`): 4 agents, 1 done, 3 dead — all HTTP 503
     `no-eligible-account / over_reserve`, "9 of 11 accounts at or over their usage reserve".
