@@ -328,11 +328,19 @@ value, never against its default literal (A4), so a retune does not falsify a te
   existing cache entry for that account is **still present** and still served, and the feature issues
   **zero** thumbnail HTTP requests until credentials return. (R25)
 - **AC14 [D]** — On a real domain, browsing a cloud-only folder in icon view shows previews while
-  every item still reports dataless — asserted by the `SF_DATALESS` flag via
-  `getattrlist`/`stat -f %Xf` (or `NSFileProviderItem.isDownloaded == false` through
-  `enumeratorForMaterializedItems()`), **not** by `brctl`, which manages iCloud CloudDocs and
-  reports nothing about a third-party File Provider domain — and the account's byte counters show
-  no content download. (R1, R2)
+  every item still reports dataless — asserted **two independent ways**: the `SF_DATALESS` flag via
+  `getattrlist` / `stat -f %Xf`, **and** the identifier being absent from
+  `enumeratorForMaterializedItems()`. They fail differently — the flag is the kernel's view of the
+  file, the enumerator is the system's view of the domain — which is why both are required rather
+  than either.
+
+  **Not `NSFileProviderItem.isDownloaded`**, which an earlier form offered as an alternative: the
+  header says downloaded and downloading "are ignored" on a replicated extension, and SCR-0004
+  clause 1 requires one, so that branch asserted a property the system does not consume. This is the
+  third criterion in the project to lean on it, after SCR-0009 clause 5 and SCR-0013 AC1.
+
+  **Not `brctl`** either, which manages iCloud CloudDocs and reports nothing about a third-party File
+  Provider domain. And the account's byte counters show no content download. (R1, R2)
 
 ## Out of scope
 
