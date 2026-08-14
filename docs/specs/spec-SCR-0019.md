@@ -28,12 +28,11 @@ item returns `NSFileProviderContentPolicy.downloadEagerlyAndKeepDownloaded`, des
 `.inherited`, and that policy — not any call — is what makes the subtree non-evictable. **Fill** is
 ours: the header states outright that no call downloads a directory recursively, so a pin is a
 durable, resumable, cancellable commitment held in SCR-0001's store, driven item by item, with
-progress counted from what the system reports materialized rather than predicted from a total nobody
-knows yet. **The pin set itself** is the queryable record every other surface reads: membership with
-a reason, per-root counters, and the pinnable-size figure SCR-0010's pre-flight renders — which is a
-different quantity from SCR-0001 R17's pinned *occupancy* and is computed here.
+progress counted from what the system reports materialized. **The pin set** is the queryable record
+every other surface reads: membership with a reason, per-root counters, and the pinnable-size figure
+SCR-0010's pre-flight renders — a different quantity from SCR-0001 R17's pinned *occupancy*.
 
-Keep Offline is never the mirror image of Free Up Space, and no requirement here may be written as
+Keep Offline is never the mirror image of Free Up Space, and no requirement here is written as
 though it were.
 
 ## Context & evidence
@@ -78,29 +77,27 @@ write at all.
 **A replicated extension publishes a changed item by signalling the working set, and only the
 working set.** `NSFileProviderManager.h`: *"When using NSFileProviderReplicatedExtension, only call
 this method with NSFileProviderWorkingSetContainerItemIdentifier. Other container identifiers are
-ignored. The system will automatically propagate working set changes to the UI, without explicitly
-signaling the containers currently being viewed in the UI."* Two consequences. First, the working-set
-membership reason `pinned` (SCR-0005 clause 20) is not bookkeeping — it is the mechanism, because an
-item outside the working set has no channel through which a policy change reaches the system, and a
-dataless pin root need not be in the working set for any other reason. Membership is written
-*before* the signal. Second, **this contradicts SCR-0005 clause 19 and its AC**, which signal once
-per affected parent container and then the working set; Scrim's extension is an
-`NSFileProviderReplicatedExtension` (SCR-0006 clause 1), so those per-parent signals are ignored.
-Escalated in R5.
+ignored."* Two consequences. First, the working-set membership reason `pinned` (SCR-0005 clause 20)
+is not bookkeeping — it is the mechanism, because an item outside the working set has no channel
+through which a policy change reaches the system, and a dataless pin root need not be in the working
+set for any other reason. Membership is written *before* the signal. Second, this **contradicted
+SCR-0005 clause 19 and its acceptance criterion**, which signalled once per affected parent container
+and then the working set; Scrim's extension is an `NSFileProviderReplicatedExtension` (SCR-0006
+clause 1), so those per-parent signals are ignored. Escalated in R6.
 
 **Progress cannot come from the system.** `globalProgress(for:)` is domain-wide and additive —
 *"If new operations of the matching kind arrive while the global progress is already ongoing, they
 will just be summed to the existing global progress"* — with no per-container scope, and SCR-0008
 already records from the same header that it idles at `1` and `finished` rather than zero. There is
-therefore no system-supplied per-root completion, which is why SCR-0008 clause 17 counts items done
-over items known and renders `—` for a root whose subtree is not yet enumerated. This spec produces
-those counters.
+no system-supplied per-root completion, which is why SCR-0008 clause 17 counts items done over items
+known and renders `—` for a root whose subtree is not yet enumerated. This spec produces those
+counters.
 
 **Pinned occupancy is not pinnable size.** SCR-0001 R17 answers "what is pinned and what does it
-occupy" with resident local bytes. The pre-flight in `finder-preflight-alert.html` asks the opposite
-question — *"This downloads 2,410 files — 41.8 GB"* — about bytes that are not resident yet. For a
-freshly pinned root R17 returns 0 while the pre-flight must return 41.8 GB. Conflating them is what
-made SCR-0010's AC9 unfalsifiable; R23–R26 own the second quantity.
+occupy" with resident local bytes. `finder-preflight-alert.html` asks the opposite question —
+*"This downloads 2,410 files — 41.8 GB"* — about bytes that are not resident yet. For a freshly
+pinned root R17 returns 0 while the pre-flight must return 41.8 GB. Conflating them is what made
+SCR-0010's AC9 unfalsifiable; R23–R26 own the second quantity.
 
 **Why four acceptance criteria moved here.** `docs/reviews/review-SCR-0010.md` finding 8: AC10's
 "leaves the pin set unchanged", AC11's "leaves the pin set and the download queue unchanged", AC15
@@ -123,14 +120,13 @@ starting again."*
 `settings-offline.html` carries a control reading **"When a pinned file changes in Drive — Download
 the new version straight away / Wait until I open it"**. The second option is not expressible. The
 eager policy is a single behaviour: it prevents eviction *and* keeps downloading remote updates
-eagerly, in one sentence of the header. `.downloadLazily` allows eviction and, per the same header,
-still *"Download[s] remote content updates eagerly if this file is not dataless"*.
+eagerly, in one sentence of the header. `.downloadLazily` allows eviction and still *"Download[s]
+remote content updates eagerly if this file is not dataless"*.
 `.downloadLazilyAndEvictOnRemoteUpdate` does defer the download — by evicting the local copy on
-remote update, which is precisely the offline guarantee the feature sells. There is no policy that
-keeps a file both non-evictable and stale until opened, and no API to hold the system off an item it
-has been told to keep. D6 ships the eager behaviour unconditionally and asks that the mock row be
-redrawn; the Settings surface's own spec owns the redraw, as SCR-0016 Q1 already establishes for the
-cache-limit hint on the same screen.
+remote update, which is precisely the offline guarantee the feature sells. No policy keeps a file
+both non-evictable and stale until opened. D6 ships the eager behaviour unconditionally and asks
+that the mock row be redrawn; the Settings surface's own spec owns the redraw, as SCR-0016 Q1
+already establishes for the cache-limit hint on the same screen.
 
 ## Requirements
 
@@ -164,7 +160,7 @@ cache-limit hint on the same screen.
    `signalEnumerator(for: .workingSetContainerItemIdentifier)`. Signalling any other container
    identifier is prohibited: the header states a replicated extension's other identifiers are
    ignored, and a spec that signals them looks correct while doing nothing. **This is a correction
-   to SCR-0005 clause 19 and to its acceptance criterion, escalated to that spec; this feature does
+   to SCR-0005 clause 19 and to its acceptance criterion, escalated to that spec and **fixed there on 2026-08-15** — clause 19 and AC7 now signal the working set only; this feature does
    not silently diverge from a spec it depends on.**
 7. The membership write shall precede the signal in that transaction order, because an item that is
    not in the working set has no channel by which the changed policy reaches the system.
@@ -288,12 +284,12 @@ cache-limit hint on the same screen.
 
 **Surfaces, copy and docs**
 
-32. This feature renders nothing. It supplies the pin set, per-root counters, `pinnableSize` and the
-    run state that SCR-0008 (menu bar, pinned roots), SCR-0009 (kept-offline decoration), SCR-0010
-    (action and pre-flight) and the Settings surface read.
-33. All copy this feature supplies to those surfaces follows `DESIGN.md`: about the user's Drive and
-    this Mac, never our engine; a paused, rate-limited or reserve-blocked run described as a state
-    and not a fault; and no string that implies Keep Offline and Free Up Space are opposites.
+32. This feature renders nothing. It supplies the pin set, per-root counters, `pinnableSize` and run
+    state to SCR-0008 (menu bar), SCR-0009 (decoration), SCR-0010 (action and pre-flight) and the
+    Settings surface.
+33. The states it supplies follow `DESIGN.md`: a paused, rate-limited or reserve-blocked run is a
+    state and not a fault, and no state name it hands a surface may imply that Keep Offline and Free
+    Up Space are opposites.
 34. Nothing in this feature enforces a per-account limit on how many roots may be pinned.
     `MARKETING-FEATURES.md` states plainly that its tier column is "a working hypothesis for internal
     planning" with no evidence behind it; a licence gate built to an unevidenced hypothesis is
@@ -433,45 +429,42 @@ that must have changed. A criterion that would pass against an empty pin set is 
 ## Decisions
 
 - **D1 — Ship the policy for retention *and* our own durable fill, rather than either alone.**
-  *Reasoning:* the header makes the two halves independent. Only the content policy prevents
-  eviction, so it ships whatever the spike concludes; and the header documents automatic scheduling
-  only for items *moved into* an eager folder, never for an already-enumerated subtree whose root's
-  policy changed. *Cost if wrong:* if SCR-0015's gate zero comes back positive and the system fills
-  aggressively, the fill queue is redundant work — but it is idempotent, since clause 13 takes
-  materialization from the system's own set and an item already materialized is never requested. If
-  we had bet the other way and gate zero is negative, the marketed row ships doing nothing, which is
-  the exact failure this item exists to prevent. The costs are not symmetric, so the bet is not
-  either.
+  *Reasoning:* only the content policy prevents eviction, so it ships whatever the spike concludes;
+  and the header documents automatic scheduling only for items *moved into* an eager folder, never
+  for an already-enumerated subtree whose root's policy changed. *Cost if wrong:* if gate zero comes
+  back positive and the system fills aggressively, the fill queue is redundant work — but it is
+  idempotent, since clause 13 takes materialization from the system's own set and an item already
+  materialized is never requested. Betting the other way and being wrong ships the marketed row
+  doing nothing. The costs are not symmetric, so the bet is not either.
 - **D2 — The pin set is authoritative and lives in SQLite, never in an xattr.** *Reasoning:* Apple's
   own pinning keeps state in `com.apple.fileprovider.pinned` and, per Oakley via `claude-local.md`
   §2.2, cannot be totalled without an exhaustive scan; `menubar-pinned-roots.html` promises real
   numbers. *Cost if wrong:* none identified — SCR-0001's tables already exist for it.
 - **D3 — Discovery goes through `requestDownloadForItem` on folders, not a parallel Drive walk.**
   *Reasoning:* it is the header's documented way to make the system enumerate a directory one level
-  down, and the system must know an identifier before it can be asked to download it. A second Drive
-  walk would also duplicate quota accounting and backoff that SCR-0005 owns. *Cost if wrong:* if the
-  call proves unreliable as a discovery trigger, discovery falls back to SCR-0005's enumeration
-  directly and only the trigger changes; the queue, states and resume are unaffected.
+  down, and the system must know an identifier before it can be asked to download it. A second walk
+  would also duplicate the quota accounting and backoff SCR-0005 owns. *Cost if wrong:* if the call
+  proves unreliable as a trigger, discovery falls back to SCR-0005's enumeration directly and only
+  the trigger changes; queue, states and resume are unaffected.
 - **D4 — Membership rows carry fill state; no separate queue table.** *Reasoning:* one
   representation cannot disagree with itself, and resume becomes a single query over non-terminal
   rows. *Cost if wrong:* a very wide `pin_membership` row at 100,000 items; if that measures badly
   the state columns split into a sidecar keyed identically, with no change to the engine's contract.
 - **D5 — The pre-flight may return a floor, and says so.** *Reasoning:* an exact total requires
-  enumerating the subtree, which is the very thing that cannot be done inside a modal; `DESIGN.md`
-  forbids a guessed figure and permits an honest partial one. *Cost if wrong:* a user pins something
-  larger than the alert implied. Clause 21's reserve floor is what stops that becoming a full disk,
-  and the root's own progress corrects the figure as discovery proceeds.
+  enumerating the subtree, the one thing that cannot happen inside a modal; `DESIGN.md` forbids a
+  guessed figure and permits an honest partial one. *Cost if wrong:* a user pins something larger
+  than the alert implied. Clause 21's reserve floor stops that becoming a full disk, and the root's
+  own progress corrects the figure as discovery proceeds.
 - **D6 — "Wait until I open it" for a pinned file is not shipped, and the mock row is wrong.**
   *Reasoning:* no content policy keeps an item non-evictable while deferring its updates; the
   closest, `.downloadLazilyAndEvictOnRemoteUpdate`, evicts the local copy and destroys the offline
-  guarantee. *Cost if wrong:* if a user genuinely wants stale-but-present pinned files, the only
-  route is to stop using the eager policy for them and accept that macOS may evict them, which is no
-  longer Keep Offline. Better to remove the control than to ship one that cannot mean what it says.
+  guarantee. *Cost if wrong:* a user who wants stale-but-present pinned files can only have them by
+  dropping the eager policy and accepting that macOS may evict them — which is no longer Keep
+  Offline. Better to remove the control than ship one that cannot mean what it says.
 - **D7 — No limit on pinned roots.** *Reasoning:* `MARKETING-FEATURES.md` states its own tier column
   is an unevidenced working hypothesis, and pricing is explicitly undecided there. *Cost if wrong:*
-  if the free tier does ship at one folder, a gate has to be added later against a pin set that has
-  been unlimited — which is a smaller and more reversible mistake than shipping a limit users have
-  organised around.
+  if the free tier does ship at one folder, a gate is added later against a pin set that has been
+  unlimited — smaller and more reversible than shipping a limit users have organised around.
 - **D8 — Unpin never deletes local bytes.** *Reasoning:* the two actions are not opposites
   (`DESIGN.md`), and a menu action that silently freed disk would make them one. *Cost if wrong:*
   a user who unpins and expects space back has to run Free Up Space; the copy names that.
@@ -483,7 +476,7 @@ that must have changed. A criterion that would pass against an empty pin set is 
   per-user ceiling and could produce more 403/429 than either alone. Clause 22 keeps that as normal
   operation rather than failure, and A4's bounds are the throttle; SCR-0015's measurement is what
   sets them honestly.
-- **R-b — SCR-0005 clause 19's per-parent signalling is ignored by the system.** Until that
+- **R-b — SCR-0005 clause 19's per-parent signalling was ignored by the system. RESOLVED 2026-08-15:** clause 19 and AC7 now signal `NSFileProviderWorkingSetContainerItemIdentifier` only, and SCR-0009 clause 13 was corrected the same way. Kept here as the record of where the finding came from. Until that
   correction lands, a pin's policy change may not reach the system at all on a domain where the
   working-set signal was never the one being relied on. R6 is written to be right regardless, but
   this feature cannot make SCR-0005 right on its own, and a reviewer should check that escalation
