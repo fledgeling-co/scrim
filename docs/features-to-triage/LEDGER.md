@@ -20,4 +20,4 @@
 | SCR-0016 | Reclaiming disk, honestly | Ready for work |
 | SCR-0017 | Never overwrite | Running |
 | SCR-0018 | The four things that actually go wrong | Merged |
-| SCR-0019 | Keep Offline, for real: the shipping pin set | Ready for work |
+| SCR-0019 | Keep Offline, for real: the shipping pin set | Running |
