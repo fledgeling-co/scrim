@@ -42,6 +42,46 @@ public protocol DomainManaging: Sendable {
     /// R22 — non-temporary, "used in preparation of a log-out".
     func disconnect(_ identifier: DomainIdentifier, reason: String) async throws
     func reconnect(_ identifier: DomainIdentifier) async throws
+
+    // MARK: - SCR-0014's additions
+    //
+    // Rebuild (SCR-0014 R16) needs four calls this feature never made. They are added to this
+    // protocol rather than to a second seam because there is one framework object behind them
+    // and two seams over one object is how the "which one registers domains" rule gets broken.
+
+    /// SCR-0014 — the **documented, non-destructive** repair for an extension that "has lost
+    /// track of its synchronisation state" (`NSFileProviderManager.h:441`, macOS 11+). It
+    /// relocates nothing.
+    ///
+    /// Always called below the root container, which is also the call the header warns about:
+    /// a reimport on the root item "will cause the system to rebuild its backing store for the
+    /// domain" and may stop the extension process without calling the completion handler. That
+    /// warning is the cost of the non-destructive path, and it is a far smaller cost than
+    /// relocating a user's downloaded files.
+    func reimportItemsBelowRoot(_ identifier: DomainIdentifier) async throws
+
+    /// SCR-0014 R16(d) — `waitForStabilization` (`:532`). Between a repair and reading whether it
+    /// worked, and between a disconnection and a removal.
+    func waitForStabilization(_ identifier: DomainIdentifier) async throws
+
+    /// SCR-0014 R16(c) — `DisconnectionOptionsTemporary`, documented for "during e.g. an update".
+    ///
+    /// A separate member rather than a parameter on `disconnect`, so the log-out path cannot
+    /// become temporary by someone passing the wrong option: the two disconnections mean
+    /// different things to the system and are reached from different features.
+    func disconnectTemporarily(_ identifier: DomainIdentifier, reason: String) async throws
+
+    /// SCR-0014 R16(h) — `importDomain(_:fromDirectoryAtURL:)` (`:373-402`).
+    ///
+    /// Its documented use is migration of data "previously managed without a file provider", not
+    /// re-adoption of a directory a domain just released. SCR-0014's spec says so plainly and
+    /// this comment repeats it, because the difference is the whole reason `reimportItemsBelowRoot`
+    /// is tried first.
+    func importDomain(
+        identifier: DomainIdentifier,
+        displayName: String,
+        fromDirectoryAt url: URL
+    ) async throws
 }
 
 /// One ordered log of everything that reached the framework seam, shared between the recording
@@ -54,6 +94,11 @@ public final class DomainCallLog: @unchecked Sendable {
         case disconnect(DomainIdentifier)
         case reconnect(DomainIdentifier)
         case registerDomainChangeObserver
+        // SCR-0014.
+        case reimportItemsBelowRoot(DomainIdentifier)
+        case waitForStabilization(DomainIdentifier)
+        case disconnectTemporarily(DomainIdentifier)
+        case importDomain(DomainIdentifier, fromDirectoryAt: URL)
     }
 
     private let lock = NSLock()
@@ -88,7 +133,9 @@ public final class DomainCallLog: @unchecked Sendable {
             switch call {
             case .getDomains, .registerDomainChangeObserver: return false
             case let .add(id, _), let .removeDomain(id, _), let .disconnect(id),
-                let .reconnect(id):
+                let .reconnect(id), let .reimportItemsBelowRoot(id),
+                let .waitForStabilization(id), let .disconnectTemporarily(id),
+                let .importDomain(id, _):
                 return id == identifier
             }
         }
@@ -111,6 +158,11 @@ public final class RecordingDomainManager: DomainManaging, @unchecked Sendable {
         case removeDomain(DomainIdentifier)
         case disconnect(DomainIdentifier)
         case reconnect(DomainIdentifier)
+        // SCR-0014.
+        case reimportItemsBelowRoot(DomainIdentifier)
+        case waitForStabilization(DomainIdentifier)
+        case disconnectTemporarily(DomainIdentifier)
+        case importDomain(DomainIdentifier)
     }
 
     public init(domains: [DomainSnapshot] = [], log: DomainCallLog = DomainCallLog()) {
@@ -212,6 +264,51 @@ public final class RecordingDomainManager: DomainManaging, @unchecked Sendable {
             displayName: existing.displayName,
             isDisconnected: false,
             userEnabled: existing.userEnabled
+        )
+    }
+
+    // MARK: - SCR-0014
+
+    public func reimportItemsBelowRoot(_ identifier: DomainIdentifier) async throws {
+        log.record(.reimportItemsBelowRoot(identifier))
+        if let error = failureIfSet(.reimportItemsBelowRoot(identifier)) { throw error }
+    }
+
+    public func waitForStabilization(_ identifier: DomainIdentifier) async throws {
+        log.record(.waitForStabilization(identifier))
+        if let error = failureIfSet(.waitForStabilization(identifier)) { throw error }
+    }
+
+    public func disconnectTemporarily(_ identifier: DomainIdentifier, reason: String) async throws {
+        log.record(.disconnectTemporarily(identifier))
+        if let error = failureIfSet(.disconnectTemporarily(identifier)) { throw error }
+        lock.lock()
+        defer { lock.unlock() }
+        guard let existing = domains[identifier] else { return }
+        domains[identifier] = DomainSnapshot(
+            identifier: existing.identifier,
+            displayName: existing.displayName,
+            isDisconnected: true,
+            userEnabled: existing.userEnabled
+        )
+    }
+
+    /// Models the documented outcome: a successful import leaves a registered domain behind, so a
+    /// test can assert that Finder has its location back rather than only that the call was made.
+    public func importDomain(
+        identifier: DomainIdentifier,
+        displayName: String,
+        fromDirectoryAt url: URL
+    ) async throws {
+        log.record(.importDomain(identifier, fromDirectoryAt: url))
+        if let error = failureIfSet(.importDomain(identifier)) { throw error }
+        lock.lock()
+        defer { lock.unlock() }
+        domains[identifier] = DomainSnapshot(
+            identifier: identifier,
+            displayName: displayName,
+            isDisconnected: false,
+            userEnabled: true
         )
     }
 }

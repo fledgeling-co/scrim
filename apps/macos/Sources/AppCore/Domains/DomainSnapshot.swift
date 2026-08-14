@@ -20,16 +20,28 @@ public struct DomainSnapshot: Sendable, Equatable, Identifiable {
     /// The user's System Settings switch. `readonly` in the header — we can read it and we can
     /// never write it, which is the whole of why R24 answers it with copy (clause 24).
     public let userEnabled: Bool
+    /// SCR-0014 R3 — reported in a diagnostics bundle and nowhere else. A hidden domain is
+    /// registered and absent from the sidebar, which from a user's chair is indistinguishable
+    /// from a domain that failed to register; the bundle is where that distinction lives.
+    public let hidden: Bool
+    /// SCR-0014 R3 — likewise. Every domain this product registers is replicated (SCR-0004 R4
+    /// uses the replicated initialiser), so a `false` here means the system is describing
+    /// something we did not create.
+    public let replicated: Bool
 
     public init(
         identifier: DomainIdentifier,
         displayName: String,
         isDisconnected: Bool = false,
-        userEnabled: Bool = true
+        userEnabled: Bool = true,
+        hidden: Bool = false,
+        replicated: Bool = true
     ) {
         self.identifier = identifier
         self.displayName = displayName
         self.isDisconnected = isDisconnected
         self.userEnabled = userEnabled
+        self.hidden = hidden
+        self.replicated = replicated
     }
 }
