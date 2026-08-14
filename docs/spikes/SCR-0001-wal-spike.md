@@ -25,6 +25,27 @@ Building those bundles needs a Developer Team ID. This repository never commits 
 extension target does not exist yet (SCR-0004). So the entitled fixture bundles named in spec
 Assumption 4 have **not** been built, and no entitled run has happened.
 
+### Both of those blockers have since lifted (checked 2026-08-15)
+
+Recorded here because a blocker that quietly stops being true is the kind of thing nobody re-checks,
+and this document is the artifact AC11 reviews.
+
+- **The extension target exists.** SCR-0004 merged and builds a real embedded `ScrimFileProvider.appex`.
+- **A signing identity is available on the reference machine.** `security find-identity -v -p
+  codesigning` returns a valid *Developer ID Application* and *Apple Distribution* pair, so the team
+  identifier the bundles need is derivable from the keychain rather than absent. It is still not
+  committed and still comes from the environment; nothing about the repository's secret discipline
+  changes.
+
+**The verdict is still OPEN, and deliberately so.** What remains is not a missing credential but
+unbuilt work: three signed, sandboxed fixture bundles sharing a real App Group container, and a
+harness pointed at that container with `--dir`. `run-wal-spike.sh --entitled` still refuses, which is
+correct — the refusal is about the bundles, not the team id.
+
+This was not started when it was found. SCR-0001 has already merged with the spike open and
+documented, closing it moves no ledger row, and five implementation runners held the machine at the
+time. It is a real piece of outstanding work with a known shape, not a blocked one.
+
 `run-wal-spike.sh --entitled` refuses rather than running the unsandboxed helper under an entitled
 label. AC4's tests exist in `Tests/SyncStoreTests/ConcurrencyTests.swift` and are explicitly skipped
 with the same reason. Nothing in the suite reports an entitled result it did not measure.
