@@ -7,14 +7,14 @@
 | SCR-0003 | Port the marketing page into apps/web | Merged |
 | SCR-0004 | Finder location per Google account | Merged |
 | SCR-0005 | Listing Drive and tracking changes | Merged |
-| SCR-0006 | Opening a cloud-only file | Ready for work |
-| SCR-0007 | Saving, creating, moving and deleting | Ready for work |
+| SCR-0006 | Opening a cloud-only file | Running |
+| SCR-0007 | Saving, creating, moving and deleting | Running |
 | SCR-0008 | The menu bar control plane | Merged |
-| SCR-0009 | The states macOS does not draw | Ready for work |
-| SCR-0010 | The right-click menu | Ready for work |
+| SCR-0009 | The states macOS does not draw | Running |
+| SCR-0010 | The right-click menu | Running |
 | SCR-0011 | Google Docs, Sheets and Slides | Ready for work |
 | SCR-0012 | Previews without downloading | Ready for work |
-| SCR-0013 | Finding cloud-only files | Ready for work |
+| SCR-0013 | Finding cloud-only files | Running |
 | SCR-0014 | When Finder looks wrong | Running |
 | SCR-0015 | Settle how recursive offline actually works | Ready for work |
 | SCR-0016 | Reclaiming disk, honestly | Ready for work |

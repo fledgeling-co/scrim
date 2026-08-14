@@ -1,7 +1,12 @@
 # ORCHESTRATOR — Scrim remaining-work plan & ledger
 
-**Status:** Wave 3 building (SCR-0005, SCR-0014, SCR-0018) — 5 of 19 merged
-**Updated:** 2026-08-15 03:58 — waves 1 and 2 merged, 298 tests green on main, wave 3 dispatched.
+**Status:** Wave 4 building — 6 of 19 merged, 7 running, 6 ready
+**Updated:** 2026-08-15 05:00 — SCR-0005 merged (375 tests green on main). Wave 4 dispatched as
+**five** items, not the seven the wave plan below names: SCR-0011 and SCR-0012 consume three seams
+SCR-0006 declares, so they move to wave 5. SCR-0014 and SCR-0018 are re-runs — their wave-3 agents
+died on API errors (a 502 gateway timeout and a mid-response server error) having written 1,223
+lines and nothing respectively; the partial is preserved on branch `scr-0014`, unverified, and must
+not be merged on the strength of that commit.
 
 ## How to resume
 You are the fleet orchestrator (ship-fleet skill). Read this file top to bottom, reconcile
@@ -45,15 +50,16 @@ the ledger below against reality (`docs/features-to-triage/LEDGER.md`, `docs/spe
 **Wave 1** (no unmerged internal deps): SCR-0001 The durable store both processes share, SCR-0002 Google sign-in and shared token storage, SCR-0003 Port the marketing page into apps/web
 **Wave 2** (after wave 1): SCR-0004 Finder location per Google account, SCR-0008 The menu bar control plane
 **Wave 3** (after wave 2): SCR-0005 Listing Drive and tracking changes, SCR-0014 When Finder looks wrong, SCR-0018 The four things that actually go wrong
-**Wave 4** (after wave 3): SCR-0006 Opening a cloud-only file, SCR-0007 Saving, creating, moving and deleting, SCR-0009 The states macOS does not draw, SCR-0010 The right-click menu, SCR-0011 Google Docs, Sheets and Slides, SCR-0012 Previews without downloading, SCR-0013 Finding cloud-only files
-**Wave 5** (after wave 4): SCR-0015 Settle how recursive offline actually works, SCR-0016 Reclaiming disk, honestly, SCR-0017 Never overwrite, **SCR-0019 Keep Offline, for real** (after SCR-0015's spike picks an arm; SCR-0016 depends on it)
+**Wave 4** (dispatched 2026-08-15, five items): SCR-0006 Opening a cloud-only file, SCR-0007 Saving, creating, moving and deleting, SCR-0009 The states macOS does not draw, SCR-0010 The right-click menu, SCR-0013 Finding cloud-only files
+**Wave 5** (after wave 4): SCR-0011 Google Docs, Sheets and Slides, SCR-0012 Previews without downloading — both held out of wave 4 because they consume `ContentFetcher` / `StagingLocation` / `WorkspaceContentProviding`, which SCR-0006 declares and had not merged — plus SCR-0015 Settle how recursive offline actually works and SCR-0016 Reclaiming disk, honestly
+**Wave 6** (after wave 5): SCR-0017 Never overwrite, then **SCR-0019 Keep Offline, for real**. Kept apart from SCR-0016 and from each other on `CommandName`: three items widen one closed enum in one merged file, and scheduling two together buys a guaranteed textual conflict for no schedule
 
 Slots refill as they free — do not barrier on a whole wave when the DAG allows overlap.
 
 **The critical path is `SCR-0002 → SCR-0004 → SCR-0005 → SCR-0006 → SCR-0015/0016`** — five
-sequential builds, and no amount of concurrency shortens it. **SCR-0005 (enumeration) blocks
-seven items**, the whole of wave 4; SCR-0001 blocks three. Verified by recomputing longest-path
-depth over the Depends-on column: no cycles, five waves.
+sequential builds, and no amount of concurrency shortens it. **SCR-0005 (enumeration) blocked
+eleven items, not the seven this file first claimed**, and merged 2026-08-15; SCR-0001 blocks three.
+Verified by recomputing longest-path depth over the Depends-on column: no cycles.
 
 Practical consequence for scheduling: when a slot frees, prefer the critical-path item over a
 cheaper one off it. Finishing SCR-0003 (marketing, blocks nothing) early buys no schedule at
@@ -96,14 +102,14 @@ The remaining flags are SDK constants and the extension's target name, and are n
 | SCR-0003 | Port the marketing page into apps/web | ready-for-work | — | — | design/mocks/html/marketing-hero.html | opus | wf_907b51c1-a4f (worktree) | Merged | spec: `docs/features-to-triage/SCR-marketing-site.md` |
 | SCR-0004 | Finder location per Google account | ready-for-work | SCR-0002 | claude-local.md, openai-gpt56.md | design/mocks/html/finder-sidebar-location.html | opus | — | Merged | spec: `docs/features-to-triage/SCR-fileprovider-domain-lifecycle.md` |
 | SCR-0005 | Listing Drive and tracking changes | ready-for-work | SCR-0004, SCR-0001 | claude-local.md, openai-gpt56.md | — | opus | — | Merged | spec: `docs/features-to-triage/SCR-enumeration-and-sync-anchor.md` |
-| SCR-0006 | Opening a cloud-only file | ready-for-work | SCR-0005 | claude-local.md | design/mocks/html/finder-item-states.html | opus | — | Ready for work | spec: `docs/features-to-triage/SCR-fetch-contents-materialization.md` |
-| SCR-0007 | Saving, creating, moving and deleting | ready-for-work | SCR-0005, SCR-0001 | claude-local.md, openai-gpt56.md | — | opus | — | Ready for work | spec: `docs/features-to-triage/SCR-local-change-upload.md` |
+| SCR-0006 | Opening a cloud-only file | ready-for-work | SCR-0005 | claude-local.md | design/mocks/html/finder-item-states.html | opus | — | Running | spec: `docs/features-to-triage/SCR-fetch-contents-materialization.md` |
+| SCR-0007 | Saving, creating, moving and deleting | ready-for-work | SCR-0005, SCR-0001 | claude-local.md, openai-gpt56.md | — | opus | — | Running | spec: `docs/features-to-triage/SCR-local-change-upload.md` |
 | SCR-0008 | The menu bar control plane | ready-for-work | SCR-0001 | claude-local.md | design/mocks/html/menubar-popover-syncing.html | opus | — | Merged | spec: `docs/features-to-triage/SCR-menubar-status-app.md` |
-| SCR-0009 | The states macOS does not draw | ready-for-work | SCR-0005 | claude-local.md | design/mocks/html/finder-item-states.html | opus | — | Ready for work | spec: `docs/features-to-triage/SCR-finder-badges-decorations.md` |
-| SCR-0010 | The right-click menu | ready-for-work | SCR-0005 | claude-local.md | design/mocks/html/finder-context-menu.html | opus | — | Ready for work | spec: `docs/features-to-triage/SCR-finder-custom-actions.md` |
+| SCR-0009 | The states macOS does not draw | ready-for-work | SCR-0005 | claude-local.md | design/mocks/html/finder-item-states.html | opus | — | Running | spec: `docs/features-to-triage/SCR-finder-badges-decorations.md` |
+| SCR-0010 | The right-click menu | ready-for-work | SCR-0005 | claude-local.md | design/mocks/html/finder-context-menu.html | opus | — | Running | spec: `docs/features-to-triage/SCR-finder-custom-actions.md` |
 | SCR-0011 | Google Docs, Sheets and Slides | ready-for-work | SCR-0005 | claude-local.md, openai-gpt56.md | design/mocks/html/finder-workspace-doc.html | opus | — | Ready for work | spec: `docs/features-to-triage/SCR-workspace-docs.md` |
 | SCR-0012 | Previews without downloading | ready-for-work | SCR-0005 | claude-local.md | — | opus | — | Ready for work | spec: `docs/features-to-triage/SCR-thumbnails.md` |
-| SCR-0013 | Finding cloud-only files | ready-for-work | SCR-0005 | gemini.md | — | opus | — | Ready for work | spec: `docs/features-to-triage/SCR-spotlight-search.md` |
+| SCR-0013 | Finding cloud-only files | ready-for-work | SCR-0005 | gemini.md | — | opus | — | Running | spec: `docs/features-to-triage/SCR-spotlight-search.md` |
 | SCR-0014 | When Finder looks wrong | ready-for-work | SCR-0004 | claude-local.md | design/mocks/html/settings-advanced.html | opus | — | Running | spec: `docs/features-to-triage/SCR-diagnostics-and-rebuild.md` |
 | SCR-0015 | Settle how recursive offline actually works | ready-for-work | SCR-0006 | claude-local.md, openai-gpt56.md | design/mocks/html/menubar-pinned-roots.html | opus | — | Ready for work | spec: `docs/features-to-triage/SCR-pin-offline-spike.md` |
 | SCR-0016 | Reclaiming disk, honestly | ready-for-work | SCR-0006 | claude-local.md | design/mocks/html/state-partial-eviction.html | opus | — | Ready for work | spec: `docs/features-to-triage/SCR-eviction-free-up-space.md` |
