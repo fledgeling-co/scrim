@@ -186,9 +186,34 @@ no surface of its own.
     "after `invalidate` returns" — the latter is not decidable under concurrency.
 15. The search path never calls `fetchContents`, never sets a content policy, and never requests
     a download; no item's materialization state changes as a result of a search.
-16. A returned `itemIdentifier` resolves through the extension's existing `item(for:request:)`
-    path. Where a search result names an item the local store has not enumerated, the extension
-    persists the metadata returned by `files.list` before delivering the result.
+16. A returned `itemIdentifier` is **the SCR-0005 clause 3 identifier** —
+    `gdrive:<domainUUID>:<driveId-or-myDrive>:<googleFileId>`, with `driveId` taken from the File
+    resource where present (it is "only populated for items in shared drives") and the `myDrive`
+    sentinel otherwise. It resolves through `item(for:request:)`.
+
+    Search `files.list` uses a `fields` mask of at least
+    `nextPageToken, incompleteSearch, files(id,name,mimeType,size,createdTime,modifiedTime,viewedByMeTime,parents,driveId,version,md5Checksum,headRevisionId,trashed)`.
+
+    If the identifier is **absent** from the store, the extension inserts one `items` row — same
+    `(domain_id, file_id)` key and the same version derivation as SCR-0005 clause 5 (and SCR-0011
+    clauses 10–11 for Workspace-native items) — and then delivers the result. If the identifier is
+    **present**, search delivers against the stored row and **writes nothing**. Search never
+    overwrites an enumerated row and never calls `signalEnumerator`.
+
+    **Four things were wrong with the earlier wording and one of them corrupts data silently.**
+    (a) It never said the identifier was SCR-0005's form; a raw Drive `id` is not usable, because
+    `item(for:)` and SCR-0006's `fetchContents` key the store by that form. (b) It specified no
+    `fields` mask, and Drive's default for `files.list` returns only `kind, id, name, mimeType,
+    resourceKey` — so the row it persisted lacked the parents, sizes, times and version tokens that
+    SCR-0001 R5 and SCR-0006 clause 8 read, producing a row `item(for:)` can resolve and
+    `fetchContents` cannot open. (c) It said "persists the metadata" unconditionally, so a search hit
+    on an **already-enumerated** item would upsert that default list over a row holding real
+    checksums, parents and a derived `contentVersion` — nulling them, after which SCR-0006 returns a
+    `contentVersion` that is not the one SCR-0005 clause 5 would emit. (d) It named none of the
+    schema contract it was writing into, while this spec's own out-of-scope line disclaims changes to
+    enumeration and SCR-0005's disclaims Spotlight — so the exception belonged to neither spec. An
+    extension-role write to `items` is legal (SCR-0001 R4); it just has to be a specified insert
+    rather than a silent fork of the enumeration writer.
 17. Search requests are counted against a per-domain token bucket sized in `files.list` quota
     units (assumption A4). When the bucket is empty the enumerator finishes the current page with
     no results rather than queueing.
@@ -305,8 +330,12 @@ not automatable in this repo's harness (`docs/TESTING.md` — the macOS lane is 
   this spec followed said otherwise. Use a shortcut or a folder as the no-size fixture. The test must
   also run against the R5 field mask rather than the default field set, or it only exercises the
   default-list hole.
-- **AC12** — A test asserts a search result identifier for an item absent from the local store is
-  persisted, and that `item(for:)` subsequently resolves it.
+- **AC12** — Two halves. (a) A search result identifier for an item **absent** from the local store
+  is persisted as one row with the SCR-0005 clause 3 identifier form, and `item(for:)` subsequently
+  resolves it. (b) A search hit on an item **already present** leaves that row **byte-identical** —
+  the assertion that catches R16's old unconditional upsert, which would have nulled an enumerated
+  row's checksums and derived `contentVersion` and left SCR-0006 fetching against a version SCR-0005
+  would never have emitted.
 - **AC13** — Two halves, because the runtime half cannot be run on this machine (host is macOS
   26.6): (a) `xcodebuild` with `MACOSX_DEPLOYMENT_TARGET=14.0` succeeds and the build is a gate,
   not a claim; (b) the availability decision is factored into a pure `SearchAvailability` value in
