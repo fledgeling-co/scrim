@@ -9,6 +9,31 @@ BP §15 posture: bias toward end-to-end coverage over unit tests; type checking 
 | `apps/web` | Playwright (`e2e/`) | `pnpm --filter web test:e2e` | golden-path flows; build suites with the acceptance-e2e skill |
 | `apps/macos` | XCTest over SPM `AppCore` | `cd apps/macos && swift test` | UI-free app logic (keep AppMain a thin shell) |
 | `apps/macos` | XCTest over SPM `AppUI` | `cd apps/macos && swift test` | SwiftUI screens and their copy. Views live in the `AppUI` SPM target, not `AppMain`, so `swift build` compiles them — a view written into `AppMain` is only ever built by Xcode and ships outside the gate |
+| `apps/macos` shared store | XCTest over SPM `SyncStore` | `cd apps/macos && swift test` | schema, migrations, the transfer queue, role discipline, WAL bounds, credential audit ([SPM] lane only — see below) |
+
+## The [SPM] / [ENTITLED] split (macOS shared store)
+
+`SyncStore`'s acceptance criteria come in two lanes and the difference is load-bearing:
+
+- **[SPM]** runs under `swift test` against a temp directory. It proves schema, queue, paging, role
+  and API behaviour.
+- **[ENTITLED]** needs signed, sandboxed bundles carrying `com.apple.security.application-groups`
+  and a real App Group container, because the mechanic under test — WAL across sandboxed processes
+  needing write access to the *directory* — is sandbox-mediated. **An [ENTITLED] criterion asserted
+  from an SPM helper is a failed criterion, not a passed one.**
+
+The entitled tests are committed and explicitly skipped, each naming why
+(`Tests/SyncStoreTests/ConcurrencyTests.swift`). `scripts/run-wal-spike.sh` drives the three-process
+topology and refuses `--entitled` rather than running the unsandboxed helper under an entitled label;
+`docs/spikes/SCR-0001-wal-spike.md` records what has and has not been measured. When reviewing a
+claim that the concurrency criteria pass, check *how* they ran.
+
+Two checks live outside `swift test` because XCTest cannot express them:
+
+- `scripts/check-host-role-negative-compile.sh` — type-checks a committed fixture that attempts a
+  host-role sync-state write and **requires the compiler to reject it**. It also fails if the compile
+  fails for the wrong reason. Driven from `RoleDisciplineTests`, so the gate covers it.
+- `scripts/run-wal-spike.sh` — on-demand multi-process load, not part of the gate.
 
 ## macOS opt-in lanes
 

@@ -7,7 +7,7 @@ Mount Google Drive natively into macOS Finder — dataless files, real progress,
 | Surface | Path | Stack | Governed by | Ships to |
 |---|---|---|---|---|
 | Web app | `apps/web` | Next.js App Router, React, TS strict | `docs/CODING_PRACTICES.md` + `docs/NEW_PROJECT_BEST_PRACTICES.md` | Vercel (syd1) |
-| macOS app | `apps/macos` | Swift/SwiftUI via XcodeGen (SPM `AppCore` holds logic) | Apple platform conventions + CP cross-cutting rules | Developer ID DMG / TestFlight (fastlane) |
+| macOS app | `apps/macos` | Swift/SwiftUI via XcodeGen (SPM `AppCore` holds logic, SPM `SyncStore` holds the shared durable store) | Apple platform conventions + CP cross-cutting rules | Developer ID DMG / TestFlight (fastlane) |
 | Design tokens | `packages/design-tokens` | Generated `tokens.css` from one source, drift-gated | BP §22 | consumed by every UI surface |
 
 ## Boundary rules (the ones that don't move)
@@ -17,3 +17,34 @@ Mount Google Drive natively into macOS Finder — dataless files, real progress,
 - **Trust boundaries are Zod-validated, never cast** — including AI/model output (CP §1, BP §6).
 - **Secrets live in 1Password** (`.env.local` op:// references; see CLAUDE.md § Secrets), never in source or chat.
 - **Cross-surface logic lives once**: shared business logic belongs in `crates/core` (when present) or a shared package — never duplicated per platform.
+
+## The macOS shared store (SCR-0001)
+
+The host app and the File Provider extension are **independent processes with independent
+lifetimes**, and the extension runs as one instance *per domain* — so a two-account install is one
+host plus two extension processes, not two processes. Neither may hold essential state only in
+memory.
+
+- **`apps/macos/Sources/SyncStore`** is the SPM target holding that state: one SQLite database (GRDB,
+  WAL) in the App Group container `$(TeamIdentifierPrefix)app.scrim.shared`, carrying item metadata,
+  Drive page tokens, the transfer queue, the pin set, conflict records, error rows and the host's
+  command queue. One file for every domain, with a `domain_id` column where a row is domain-scoped.
+- **Ownership is by role, not process.** `ExtensionStore` is the sole writer of sync state.
+  `HostStore` writes only the command queue and reaches everything else through reads — enforced in
+  the type system (there is no sync-state write member to call) with a runtime check behind it.
+  Adding a sync-state write member to the host surface is a build failure, by design.
+- **No credential material lands here.** OAuth tokens live only in the Keychain (SCR-0002). The
+  schema carries no name from the credential denylist, and a byte-scan test proves the store holds
+  only what was written to it.
+- **The database, its `-wal`, its `-shm` and the migration lock all live in one directory**, because
+  WAL across sandboxed processes needs write access to the directory, not just the file. Every target
+  that opens the store must carry `com.apple.security.application-groups`;
+  `AppGroupLocator` refuses to hand back a path when the process does not, because macOS otherwise
+  returns a *private* container path that looks shared.
+- **Change notification is a hint, never truth.** A coalesced Darwin notification says "refresh now";
+  it is lossy by design and delivered on the main runloop, so every consumer must be correct under a
+  polling fallback. No correctness decision may rest on a notification alone.
+- **Whether shared WAL across the sandbox boundary is safe is still open** —
+  `docs/spikes/SCR-0001-wal-spike.md` carries the state and what would close it. The access-layer API
+  is handle-first so the fallback (per-process store + XPC control plane) would change only the
+  implementation.
