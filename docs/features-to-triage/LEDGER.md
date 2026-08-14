@@ -7,7 +7,7 @@
 | SCR-0003 | Port the marketing page into apps/web | Merged |
 | SCR-0004 | Finder location per Google account | Merged |
 | SCR-0005 | Listing Drive and tracking changes | Merged |
-| SCR-0006 | Opening a cloud-only file | Running |
+| SCR-0006 | Opening a cloud-only file | Merged |
 | SCR-0007 | Saving, creating, moving and deleting | Running |
 | SCR-0008 | The menu bar control plane | Merged |
 | SCR-0009 | The states macOS does not draw | Running |
