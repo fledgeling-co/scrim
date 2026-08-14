@@ -268,6 +268,13 @@ figure.specimen { margin: 0; }
 }
 .lights { display: flex; gap: 6px; }
 .lights i { width: 11px; height: 11px; border-radius: 50%; display: block; }
+/* macOS window-control colours. Not design tokens — they are the platform's, not ours, so
+   they stay literal rather than becoming `--lamp`-family variables. They live here because
+   eight mocks were each inlining the same three hex values on the same three elements, which
+   is eight copies to keep in step the first time anything about the chrome changes. */
+.lights i:nth-child(1) { background: #ED6A5E; }
+.lights i:nth-child(2) { background: #F4BF4F; }
+.lights i:nth-child(3) { background: #61C554; }
 .titlebar .t { font-weight: 600; font-size: 12.5px; margin: 0 auto; }
 .toolbar { display: flex; gap: 2px; padding: 8px 10px; border-bottom: 1px solid var(--line-2); }
 .tab {
