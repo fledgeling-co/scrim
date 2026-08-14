@@ -125,7 +125,7 @@ final class DomainPurgeTests: StoreTestCase {
                 "a write to a purged domain is a named state, not a raw SQLite constraint error"
             )
         }
-        XCTAssertNil(try fixture.hostStore.item(fileId: "after-the-purge"))
+        XCTAssertNil(try fixture.hostStore.item(domainId: TestData.domain, fileId: "after-the-purge"))
 
         // The tombstone is per domain: it must not become a store-wide stop.
         XCTAssertNoThrow(

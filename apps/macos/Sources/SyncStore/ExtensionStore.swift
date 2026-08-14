@@ -25,7 +25,7 @@ public protocol ExtensionStoring: StoreReading {
     func finishTransfer(id: Int64, state: TransferState) throws
     @discardableResult func reclaimExpiredLeases(leaseTimeout: TimeInterval) throws -> Int
     func addPin(_ pin: Pin, members: [String]) throws
-    func removePin(fileId: String) throws
+    func removePin(domainId: String, fileId: String) throws
     @discardableResult func recordConflict(_ conflict: Conflict) throws -> Conflict
     func resolveConflict(id: Int64, resolution: ConflictResolution) throws
     @discardableResult func recordError(
@@ -256,10 +256,12 @@ public final class ExtensionStore: ExtensionStoring {
         }
     }
 
-    public func removePin(fileId: String) throws {
+    /// Identity is (domain, fileId) — see `StoreReading.item(domainId:fileId:)`. Deleting by
+    /// `fileId` alone would unpin a different account's copy of a shared-drive file.
+    public func removePin(domainId: String, fileId: String) throws {
         try store.writeSyncState("removePin") { db in
-            // pin_membership cascades on delete.
-            _ = try Pin.deleteOne(db, key: fileId)
+            // pin_membership cascades on delete via the composite foreign key.
+            _ = try Pin.deleteOne(db, key: ["domain_id": domainId, "file_id": fileId])
         }
     }
 

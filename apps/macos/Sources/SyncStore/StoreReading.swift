@@ -11,7 +11,7 @@ public protocol StoreBacked {
 /// Every enumeration-facing read is bounded by a page size and an ordering key; no member here
 /// returns an unbounded row set (R19). A caller that wants everything pages for it.
 public protocol StoreReading: StoreBacked {
-    func item(fileId: String) throws -> Item?
+    func item(domainId: String, fileId: String) throws -> Item?
     func itemPage(domainId: String, parentId: String?, after: String?, limit: Int) throws -> [Item]
     func itemCount(domainId: String) throws -> Int
     func anchor(domainId: String, scope: String) throws -> SyncAnchor?
@@ -28,8 +28,14 @@ public protocol StoreReading: StoreBacked {
 }
 
 extension StoreReading {
-    public func item(fileId: String) throws -> Item? {
-        try store.read { db in try Item.fetchOne(db, key: fileId) }
+    /// Identity is (domain, fileId). A `fileId` alone does not address a row: Drive's fileId is
+    /// unique per resource, not per account, so two accounts that both belong to one shared drive
+    /// see the same one — and this method would otherwise return whichever account's row SQLite
+    /// happened to hand back.
+    public func item(domainId: String, fileId: String) throws -> Item? {
+        try store.read { db in
+            try Item.fetchOne(db, key: ["domain_id": domainId, "file_id": fileId])
+        }
     }
 
     /// One enumeration page, ordered by `file_id` so the cursor is stable across calls.

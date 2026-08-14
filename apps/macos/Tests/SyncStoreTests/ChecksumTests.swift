@@ -26,7 +26,7 @@ final class ChecksumTests: StoreTestCase {
 
         XCTAssertNoThrow(try fixture.extensionStore.upsertItems([doc]))
 
-        let readBack = try XCTUnwrap(try fixture.hostStore.item(fileId: "doc-1"))
+        let readBack = try XCTUnwrap(try fixture.hostStore.item(domainId: TestData.domain, fileId: "doc-1"))
         XCTAssertNil(readBack.md5Checksum)
         XCTAssertNil(readBack.sha256Checksum)
         XCTAssertTrue(readBack.isWorkspaceDoc)

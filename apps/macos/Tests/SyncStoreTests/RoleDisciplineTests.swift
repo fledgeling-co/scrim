@@ -218,7 +218,7 @@ final class RoleDisciplineTests: StoreTestCase {
                 .roleNotPermitted(role: .host, operation: "upsertItems")
             )
         }
-        XCTAssertNil(try fixture.hostStore.item(fileId: "smuggled"), "the write must not land")
+        XCTAssertNil(try fixture.hostStore.item(domainId: TestData.domain, fileId: "smuggled"), "the write must not land")
 
         // And the extension role is permitted, so the guard is a role check rather than a block.
         XCTAssertNoThrow(
@@ -226,7 +226,7 @@ final class RoleDisciplineTests: StoreTestCase {
                 try TestData.item(fileId: "permitted").insert(db)
             }
         )
-        XCTAssertNotNil(try fixture.hostStore.item(fileId: "permitted"))
+        XCTAssertNotNil(try fixture.hostStore.item(domainId: TestData.domain, fileId: "permitted"))
     }
 
     // MARK: - Source scan

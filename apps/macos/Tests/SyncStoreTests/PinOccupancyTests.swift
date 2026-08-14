@@ -79,7 +79,7 @@ final class PinOccupancyTests: StoreTestCase {
             Pin(fileId: "a-root", domainId: TestData.domain, accountId: TestData.account),
             members: ["a-child"]
         )
-        try fixture.extensionStore.removePin(fileId: "a-root")
+        try fixture.extensionStore.removePin(domainId: TestData.domain, fileId: "a-root")
 
         XCTAssertEqual(try fixture.extensionStore.pinOccupancy(domainId: TestData.domain), [])
         let orphans = try fixture.extensionStore.store.read { db in

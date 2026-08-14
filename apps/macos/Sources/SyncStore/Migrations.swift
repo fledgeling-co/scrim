@@ -59,9 +59,17 @@ public enum Migrations {
 
     private static func createItems(_ db: Database) throws {
         try db.create(table: "items") { t in
-            // Drive fileId is the stable identity. Never a path (SYNTHESIS.md).
-            t.primaryKey("file_id", .text).notNull()
+            // Identity is (domain, fileId) — NOT fileId alone. Drive's fileId is unique per
+            // *resource*, not per account: two signed-in accounts that both belong to one shared
+            // drive see the same fileId (SCR-0004 AC2 mounts two accounts, SCR-0005 clause 2
+            // enumerates shared drives under each root), so a key on fileId alone makes the second
+            // account's insert a collision or a silent overwrite. Never a path (SYNTHESIS.md).
+            t.column("file_id", .text).notNull()
             t.column("domain_id", .text).notNull()
+            // Needed to reconstruct SCR-0005 clause 3's identifier
+            // (gdrive:<domainUUID>:<driveId-or-myDrive>:<fileId>); the myDrive sentinel otherwise.
+            t.column("drive_id", .text)
+            t.primaryKey(["domain_id", "file_id"])
             t.column("parent_id", .text)
             t.column("name", .text).notNull()
             t.column("mime_type", .text).notNull()
@@ -161,18 +169,29 @@ public enum Migrations {
 
     private static func createPins(_ db: Database) throws {
         try db.create(table: "pins") { t in
-            t.primaryKey("file_id", .text).notNull()
+            // Same reasoning as items: a shared-drive file pinned from two accounts is two rows.
+            t.column("file_id", .text).notNull()
             t.column("domain_id", .text).notNull()
+            t.primaryKey(["domain_id", "file_id"])
             t.column("account_id", .text).notNull()
             t.column("pinned_at", .text).notNull()
         }
         try db.create(table: "pin_membership") { t in
-            t.column("pin_root_id", .text)
-                .notNull()
-                .references("pins", column: "file_id", onDelete: .cascade)
+            t.column("pin_root_id", .text).notNull()
             t.column("file_id", .text).notNull()
             t.column("domain_id", .text).notNull()
-            t.primaryKey(["pin_root_id", "file_id"])
+            t.primaryKey(["domain_id", "pin_root_id", "file_id"])
+            // COMPOSITE foreign key, because `pins` is now keyed (domain_id, file_id) and SQLite
+            // requires a parent key to be collectively unique. A single-column reference to
+            // pins(file_id) compiles and then fails at runtime with
+            // `foreign key mismatch - "pin_membership" referencing "pins"`, which is how the test
+            // suite caught it the moment the pins key became composite.
+            t.foreignKey(
+                ["domain_id", "pin_root_id"],
+                references: "pins",
+                columns: ["domain_id", "file_id"],
+                onDelete: .cascade
+            )
         }
         try db.create(
             index: "pin_membership_on_file",
