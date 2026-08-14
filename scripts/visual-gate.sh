@@ -113,3 +113,6 @@ python3 "$(dirname "$0")/mock-tone-check.py" "$(dirname "$0")/../design/mocks/ht
 
 # Every backticked mock path in code or docs must resolve. Static, like the tone check.
 python3 "$(dirname "$0")/mock-citation-check.py" || exit 1
+
+# Relative Markdown links in the docs must resolve. Static, like the two above.
+python3 "$(dirname "$0")/docs-link-check.py" || exit 1
