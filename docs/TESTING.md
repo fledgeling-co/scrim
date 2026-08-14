@@ -6,12 +6,32 @@ BP §15 posture: bias toward end-to-end coverage over unit tests; type checking 
 
 | Surface | Harness | Run | Covers |
 |---|---|---|---|
-| `apps/web` | Playwright (`e2e/`) | `pnpm --filter web test:e2e` | golden-path flows; build suites with the acceptance-e2e skill |
+| `apps/web` | Playwright (`e2e/`) | `pnpm --filter web test:e2e` | golden-path flows; build suites with the acceptance-e2e skill. **Not reached by `pnpm -r test`** — see below |
 | `apps/macos` | XCTest over SPM `AppCore` | `cd apps/macos && swift test` | UI-free app logic (keep AppMain a thin shell) |
 | `apps/macos` | XCTest over SPM `AppUI` | `cd apps/macos && swift test` | SwiftUI screens and their copy. Views live in the `AppUI` SPM target, not `AppMain`, so `swift build` compiles them — a view written into `AppMain` is only ever built by Xcode and ships outside the gate |
 | `apps/macos` shared store | XCTest over SPM `SyncStore` | `cd apps/macos && swift test` | schema, migrations, the transfer queue, role discipline, WAL bounds, credential audit, domain purge ([SPM] lane only — see below) |
 | `apps/macos` File Provider extension | `swift build` type-checks it; XCTest asserts its target wiring | `cd apps/macos && swift build`, then `swift test` | The extension's principal class is an SPM target *as well as* an Xcode target (`Sources/FileProviderExtension`) so the gate compiles it — the Xcode target builds the same sources and does not link the SPM product, so nothing is built twice into one binary. Whether the domain actually mounts is device work |
 | `apps/macos` FileProviderUI extension | same arrangement | `cd apps/macos && swift build`, then `swift test` | SCR-0010's third process (`Sources/FileProviderUIExtension`, `ScrimFileProviderUI`). `FileProviderUI` resolves on the bare toolchain, so the class that decides what each Finder sheet does — and how the request terminates — is compiled by the gate. Its *decisions* live in `AppCore`'s `UIActionCoordinator`, which the suite drives directly; the system instantiating an `FPUIActionExtensionViewController` needs a registered domain and is device work |
+
+### The web suite is not in the repo-wide `test` target, deliberately and visibly
+
+`pnpm -r --if-present test` does **not** run Playwright. `apps/web`'s `test` script is a placeholder
+that echoes a TODO, so a repo-wide `pnpm test` is green whether or not the marketing site works.
+
+That is the right default — the suite builds the app and starts a server, which is far too slow for
+a target run on every change — but it is exactly the shape of gap that lets a green run mean less
+than it looks. It is written down here so the reader knows the boundary rather than inferring the
+wrong one:
+
+- **`pnpm -r test` covers:** the Swift suites, and nothing in `apps/web`.
+- **`pnpm --filter web test:e2e` covers:** the marketing page's rendered behaviour, accessibility
+  and theme assertions. Run it before merging anything that touches `apps/web`, and after a batch
+  of unrelated merges — it was run on 2026-08-15 at 33 passed / 2 skipped with eight items merged
+  since the last time apps/web itself changed.
+- **Nothing covers** the two together, because there is nothing that needs both.
+
+If a fast unit lane ever exists for `lib/`, it belongs in `test` and this note shrinks to the first
+bullet.
 
 ## Finder custom actions: what the gate can and cannot see (SCR-0010)
 
