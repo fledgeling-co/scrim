@@ -33,7 +33,19 @@ git rev-parse --verify "$BRANCH" >/dev/null 2>&1 || die "no such branch: $BRANCH
 #    never trust a cached 'merged' claim)
 BASE="$(git merge-base main "$BRANCH")"
 AHEAD="$(git rev-list --count "$BASE".."$BRANCH")"
-[ "$AHEAD" -gt 0 ] || die "branch is at the merge-base — the agent died before committing. Nothing to merge."
+if [ "$AHEAD" -eq 0 ]; then
+  # "No commits" has two very different causes and the message used to assert the wrong one.
+  # A worktree with uncommitted changes is an agent still working; an empty one is an agent that
+  # died. Reporting "the agent died" over a live build invites killing work in progress, so the
+  # working tree is inspected rather than guessed at.
+  WT_CHECK="$(git worktree list --porcelain | awk -v b="$BRANCH" '/^worktree /{w=$2} /^branch /{if ($2=="refs/heads/"b) print w}')"
+  DIRTY=0
+  [ -n "$WT_CHECK" ] && [ -d "$WT_CHECK" ] && DIRTY="$(git -C "$WT_CHECK" status --porcelain | wc -l | tr -d ' ')"
+  if [ "$DIRTY" -gt 0 ]; then
+    die "branch has no commits yet, but its worktree has $DIRTY changed file(s) — a build in progress. Wait for it; do not merge and do not clean the worktree."
+  fi
+  die "branch is at the merge-base and its worktree is clean — nothing was ever written. Re-dispatch the item rather than merging."
+fi
 echo "── $ID: $AHEAD commit(s) on $BRANCH"
 
 # 3. rebase onto current main. Specs moved twice under these branches, so a branch
