@@ -112,6 +112,32 @@ rather than as a bug report.
   baseline, which a File Provider extension needs either way, so nothing is blocked.
 
 ## Event log (append-only, newest first)
+- 2026-08-15 03:20 **One header sentence invalidated a pattern, and I had just propagated it.**
+  `NSFileProviderManager.h`: *"When using `NSFileProviderReplicatedExtension`, only call this method
+  with `NSFileProviderWorkingSetContainerItemIdentifier`. Other container identifiers are ignored.
+  The system will automatically propagate working set changes to the UI, without explicitly signaling
+  the containers currently being viewed in the UI."*
+
+  SCR-0005 clause 19 required one `signalEnumerator` per affected parent container and its AC7
+  asserted those calls were made — a criterion that would go green over calls the system discards.
+  **I made it worse before I made it better:** SCR-0009 clause 13 had been accidentally right
+  (working-set only), a review told me to add per-container signalling citing clause 19, and I
+  applied it. Both are now correct and each carries the reason inline so it is not "fixed" a third
+  time.
+
+  **Swept every spec for the same pattern.** SCR-0018 and SCR-0019 already signal `.workingSet`
+  correctly; the SCR-0002 / SCR-0004 / SCR-0006 mentions are about *ownership* of the
+  `signalErrorResolved` signal, not per-container calls. Only 0005 and 0009 carried the defect.
+
+  The finding came from the SCR-0019 triage agent, which read the header while specifying a feature
+  that depends on it — worth noting because it is the second time a *builder or triager* reading
+  first-party sources has corrected a reviewer, after the SCR-0008 plan corrected the store's
+  observation model. Reviews are not the only place defects surface.
+
+  **The real consequence outlives the fix:** working-set membership is the delivery mechanism, not
+  bookkeeping. A change reaches the folder on screen only because the affected item is in the working
+  set, which makes SCR-0005 clause 20's membership rules load-bearing for correctness.
+
 - 2026-08-15 03:12 **Merge-review checkpoint for SCR-0008, noted while it builds.** SourceKit warned
   on `ProgressObserving.swift`: *"Passing reference to non-`@objc dynamic` property
   `fileCompletedCount` to KVO method `observe(_:options:changeHandler:)` may lead to unexpected
