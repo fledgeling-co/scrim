@@ -576,3 +576,28 @@ which is why it needs to be here rather than in a commit message.
   all — the serial rule exists to protect LEDGER id allocation, and that write is already done.
   Spec review runs IN-FAMILY and is a logged downgrade: codex is rate-limited until 20 Aug.
 - 2026-08-14 23:59 artifacts written, 18 ids allocated SCR-0001..SCR-0018, DESIGN.md authored. No slot started.
+
+### If SCR-0016's runner does not return — what is in its worktree (recorded 2026-08-15 08:25)
+
+Its agent went quiet for several minutes with no compiler running, so this is written while the
+information is cheap rather than after a recovery has already started. **Nothing here needs doing
+while it is alive**; `workflow-resume`'s rule holds — a dirty worktree is a build in progress, and
+the recovery for a live run is to leave it alone.
+
+`/Users/lukerhodes/Dev/scrim-SCR-0016` on `feat/SCR-0016`, 0 commits, 26 dirty paths, and the shape
+is a finished-looking item rather than a fragment:
+
+- **New:** `Sources/AppCore/Eviction/`, `Sources/AppUI/Eviction/`, `SyncStore/EvictionModels.swift`,
+  `SyncStore/EvictionStore.swift`, and test directories under `AppCoreTests/`, `AppUITests/` and
+  `SyncStoreTests/`.
+- **Modified:** `Migrations.swift` (a `registerV8`, which is the correct next number — main's head is
+  7 and nothing has landed on it since this branch was cut), `Models.swift`, `ExtensionStore.swift`,
+  `AppGroupContainer.swift`, `FileProviderExtension.swift`, `StorageSection.swift`,
+  `EvictionReporter.swift`, `DiagnosticsReport.swift`, `Redaction.swift`, plus
+  `ARCHITECTURE.md`, `MARKETING-FEATURES.md`, `TESTING.md` and its own spec.
+
+**Recovery if it is confirmed dead:** commit in place on that branch and run the gate here — do not
+re-dispatch, which would discard the work. **Expected merge conflicts either way:**
+`ORCHESTRATOR.md`, `docs/MARKETING-FEATURES.md` and `docs/TESTING.md`, all three because main edited
+them today. The v8 migration is clean.
+
