@@ -77,6 +77,194 @@
       "extractionState" : "manual",
       "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "%lld things need you" } } }
     },
+    "cause.action.manageDriveStorage" : {
+      "extractionState" : "manual",
+      "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Manage Drive storage" } } }
+    },
+    "cause.action.showTheFile" : {
+      "extractionState" : "manual",
+      "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Show the file" } } }
+    },
+    "cause.action.signIn" : {
+      "extractionState" : "manual",
+      "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Sign in" } } }
+    },
+    "cause.diskPressure.eviction.body" : {
+      "extractionState" : "manual",
+      "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "macOS removed the local copies of files you had opened but not kept offline." } } }
+    },
+    "cause.diskPressure.eviction.keptOfflineUntouched" : {
+      "extractionState" : "manual",
+      "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Your kept-offline folders were not touched. They are never removed automatically." } } }
+    },
+    "cause.diskPressure.eviction.reclaimed" : {
+      "extractionState" : "manual",
+      "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Freed about %@ automatically" } } }
+    },
+    "cause.diskPressure.eviction.theyComeBack" : {
+      "extractionState" : "manual",
+      "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "They are still in Drive and download again when you open them." } } }
+    },
+    "cause.diskPressure.eviction.title" : {
+      "extractionState" : "manual",
+      "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Your Mac was low on space" } } }
+    },
+    "cause.diskPressure.eviction.whatHappened" : {
+      "extractionState" : "manual",
+      "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "macOS removed the local copies of files you had opened but not kept offline." } } }
+    },
+    "cause.diskPressure.writeFailed.body" : {
+      "extractionState" : "manual",
+      "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "A download could not be written because the disk is full. Everything already downloaded is untouched, and the download resumes once there is room." } } }
+    },
+    "cause.diskPressure.writeFailed.title" : {
+      "extractionState" : "manual",
+      "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "This Mac is out of space" } } }
+    },
+    "cause.driveFull.body.many" : {
+      "extractionState" : "manual",
+      "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "%lld files couldn’t upload. Downloads still work." } } }
+    },
+    "cause.driveFull.body.one" : {
+      "extractionState" : "manual",
+      "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "1 file couldn’t upload. Downloads still work." } } }
+    },
+    "cause.driveFull.title" : {
+      "extractionState" : "manual",
+      "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Your Drive is full" } } }
+    },
+    "cause.driveFull.usage" : {
+      "extractionState" : "manual",
+      "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "%@ of %@ used" } } }
+    },
+    "cause.driveFull.willNotHelp" : {
+      "extractionState" : "manual",
+      "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Freeing space on this Mac will not help — the limit is on your Google account." } } }
+    },
+    "cause.offline.body" : {
+      "extractionState" : "manual",
+      "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Waiting for a connection." } } }
+    },
+    "cause.offline.queuedFootnote" : {
+      "extractionState" : "manual",
+      "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "These upload automatically when you are back online." } } }
+    },
+    "cause.offline.queuedSection" : {
+      "extractionState" : "manual",
+      "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Queued" } } }
+    },
+    "cause.offline.stillWorks" : {
+      "extractionState" : "manual",
+      "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "%@ is on this Mac and opens normally. Cloud-only files will show an error until you reconnect." } } }
+    },
+    "cause.offline.stillWorks.unknown" : {
+      "extractionState" : "manual",
+      "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Everything already on this Mac opens normally. Cloud-only files will show an error until you reconnect." } } }
+    },
+    "cause.offline.title" : {
+      "extractionState" : "manual",
+      "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Offline" } } }
+    },
+    "cause.other.body" : {
+      "extractionState" : "manual",
+      "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Something did not go through. Scrim retries on its own; nothing has been lost." } } }
+    },
+    "cause.other.title" : {
+      "extractionState" : "manual",
+      "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Scrim is retrying" } } }
+    },
+    "cause.rateLimited.body" : {
+      "extractionState" : "manual",
+      "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "This is normal for a big first sync. Scrim waits and retries on its own — nothing is lost and you don’t need to do anything." } } }
+    },
+    "cause.rateLimited.nextAttempt.minutes" : {
+      "extractionState" : "manual",
+      "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "in %lldm" } } }
+    },
+    "cause.rateLimited.nextAttempt.now" : {
+      "extractionState" : "manual",
+      "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "any moment" } } }
+    },
+    "cause.rateLimited.nextAttempt.seconds" : {
+      "extractionState" : "manual",
+      "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "in %llds" } } }
+    },
+    "cause.rateLimited.nextAttemptRow" : {
+      "extractionState" : "manual",
+      "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Next attempt" } } }
+    },
+    "cause.rateLimited.progress" : {
+      "extractionState" : "manual",
+      "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "%lld of %lld" } } }
+    },
+    "cause.rateLimited.progressRow" : {
+      "extractionState" : "manual",
+      "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Completed so far" } } }
+    },
+    "cause.rateLimited.title" : {
+      "extractionState" : "manual",
+      "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Google is limiting how fast we can ask" } } }
+    },
+    "cause.signedOut.body" : {
+      "extractionState" : "manual",
+      "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Files already on this Mac are safe, and changes waiting to upload are kept. Signing in again starts everything moving." } } }
+    },
+    "cause.signedOut.title" : {
+      "extractionState" : "manual",
+      "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Google ended the connection" } } }
+    },
+    "cause.signedOut.titleWithAccount" : {
+      "extractionState" : "manual",
+      "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Signed out of %@" } } }
+    },
+    "checklist.row.applyingToThisMac" : {
+      "extractionState" : "manual",
+      "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Applying to this Mac" } } }
+    },
+    "checklist.row.diskSpaceAvailable" : {
+      "extractionState" : "manual",
+      "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Disk space available" } } }
+    },
+    "checklist.row.driveStorageAvailable" : {
+      "extractionState" : "manual",
+      "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Drive storage available" } } }
+    },
+    "checklist.row.finderLocationMounted" : {
+      "extractionState" : "manual",
+      "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Finder location mounted" } } }
+    },
+    "checklist.row.readingChangesFromDrive" : {
+      "extractionState" : "manual",
+      "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Reading changes from Drive" } } }
+    },
+    "checklist.row.signedIn" : {
+      "extractionState" : "manual",
+      "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Signed in to Google" } } }
+    },
+    "checklist.state.failed" : {
+      "extractionState" : "manual",
+      "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "failed" } } }
+    },
+    "checklist.state.inProgress" : {
+      "extractionState" : "manual",
+      "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "working" } } }
+    },
+    "checklist.state.ok" : {
+      "extractionState" : "manual",
+      "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "ok" } } }
+    },
+    "checklist.state.unknown" : {
+      "extractionState" : "manual",
+      "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "unknown" } } }
+    },
+    "checklist.state.waiting" : {
+      "extractionState" : "manual",
+      "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "waiting" } } }
+    },
+    "checklist.title" : {
+      "extractionState" : "manual",
+      "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Sync status" } } }
+    },
     "eta.hours" : {
       "extractionState" : "manual",
       "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "about %lld hours left" } } }

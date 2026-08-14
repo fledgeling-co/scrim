@@ -57,10 +57,34 @@ message rather than being deleted:
   instrument pointed at an enumeration that deliberately keeps every page — because a memory
   measurement whose failure mode is "it saw nothing and reported a flat curve" proves nothing on
   its own. Measured 2026-08-15: the shipping enumerator held 278 KB at 10,000 items and 557 KB at
-  100,000, against a control holding 6.9 MB then 65.7 MB. The criterion's 15% bound is **not met**
-  (the ratio is 2.0) and the assertion is deliberately left where it is: the residual is SQLite's
-  page cache growing with the row count, quantised to 4 KiB pages, and separating that from the
-  enumerator needs a fresh process per corpus size. Recorded as a partial with its numbers.
+  100,000, against a control holding 6.9 MB then 65.7 MB — 0.85% of what an accumulating
+  enumeration holds, and a marginal cost over the extra 90,000 items of about 3 bytes per item.
+
+  **The 15% bound is not met (the ratio is 2.0) and the assertion is deliberately left where it
+  is**, but not for the reason first recorded here. An out-of-family review corrected two claims:
+  the residual is *not* identified as SQLite's page cache — 278,528 and 557,056 are exactly 17 and
+  34 **16 KB VM pages**, which is how `phys_footprint` quantizes on Apple silicon, and every 16 KB
+  multiple is also a 4 KB multiple, so the page-size arithmetic identifies nothing. And the pager
+  cannot *be* that residual: this machine's libsqlite3 is built with a 2,000-**page** default cache
+  (8 MiB), and 10,000 rows plus three secondary indexes would touch megabytes, not kilobytes.
+
+  What actually makes the bound unmeetable is the instrument: **15% of 278,528 B is about 42 KB,
+  under three 16 KB VM pages**, so `phys_footprint` cannot resolve a bound that tight however flat
+  the enumerator is. Clause 11's real property — holds a page, not a container — is the one the
+  positive control tests, and it passes decisively. Recorded as a partial with its numbers rather
+  than relaxed to fit, and the correct replacement assertion is a follow-up in `ORCHESTRATOR.md`.
+- **Criteria waiting on a captured artefact or an OS behaviour** (SCR-0018 AC2b, AC9, AC10). These
+  are skipped for a different reason from the device lane: not "needs hardware" but "asserting it
+  here would assert our own fixture back at us". AC2b needs a 403 captured from a live Drive
+  account under real storage exhaustion, because no storage-exhaustion `reason` string appears
+  anywhere in `docs/deep-research/` and inventing one would pass while the shipping classifier
+  misroutes a real 403 — the highest-consequence bug in that feature. Its cached-quota fallback is
+  asserted unskipped in its place. AC10's real-eviction half and AC9's live repair round trip are
+  the two the OS will not perform on demand.
+
+**A skipped criterion must not leave the behaviour untested.** Where one is skipped, its
+covering-but-weaker assertion runs unskipped and says so in the skip message — the pattern to copy,
+rather than skipping a criterion and leaving a hole where a gate should be.
 
 ## Checks that read the tree rather than the code (SCR-0008)
 

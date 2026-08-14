@@ -1,11 +1,11 @@
 <!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Scrim — Needs attention — grouped by what to do</title><link rel="stylesheet" href="_scrim.css">
-<div class="sheet"><header><h1>Needs attention — grouped by what to do</h1><p class="why">Four failure classes, and they need four different actions: re-authenticate, free Drive space, wait, or free disk. Grouping by cause rather than by file is what turns a list of failures into a list of decisions.</p></header><div class="specimens">
+<div class="sheet"><header><h1>Needs attention — grouped by what to do</h1><p class="why">Four failure classes, and they need four different actions: re-authenticate, free Drive space, wait, or free disk. Grouping by cause rather than by file is what turns a list of failures into a list of decisions. <b>Tone follows the classifier&rsquo;s <code>isFault</code>, never a hand-picked list</b> &mdash; signed out and Drive full are both faults only the user can clear, so both are tinted; rate limiting is normal operation and is not.</p></header><div class="specimens">
 <figure class="specimen"><figcaption>errors</figcaption>
 <div class="popover">
- <div class="pop-head"><div><div class="t">3 things need you</div><div class="sub">Sync is continuing for everything else</div></div></div>
+ <div class="pop-head"><div><div class="t">2 things need you</div><div class="sub">Sync is continuing for everything else</div></div></div>
  <div class="section"><div class="notice bad"><div><p class="h">Signed out of luke@work.com</p><p>Google revoked the connection. Files already on this Mac are safe.</p><p style="margin-top:8px"><button class="btn btn-primary">Sign in</button></p></div></div></div>
- <div class="section"><div class="notice"><div><p class="h">Your Drive is full</p><p>1 file couldn&rsquo;t upload. Free space in Drive, then try again.</p><p style="margin-top:8px"><button class="btn">Show the file</button> <button class="btn btn-quiet">Open Drive storage</button></p></div></div></div>
- <div class="section"><div class="notice"><div><p class="h">Google is rate-limiting us</p><p>Backing off and retrying automatically. Nothing is lost &mdash; this is normal for a large first sync.</p><p style="margin-top:6px;color:var(--muted)">Next attempt in 32s</p></div></div></div>
+ <div class="section"><div class="notice bad"><div><p class="h">Your Drive is full</p><p>1 file couldn&rsquo;t upload. Downloads still work.</p><p style="margin-top:8px"><button class="btn">Show the file</button> <button class="btn btn-primary">Manage Drive storage</button></p><p class="hint" style="margin-top:8px">Freeing space on this Mac will not help &mdash; the limit is on your Google account.</p></div></div></div>
+ <div class="section"><div class="notice"><div><p class="h">Google is limiting how fast we can ask</p><p>Backing off and retrying automatically. Nothing is lost &mdash; this is normal for a large first sync.</p><p style="margin-top:6px;color:var(--muted)">Next attempt in 32s</p></div></div></div>
 </div></figure>
 </div></div>

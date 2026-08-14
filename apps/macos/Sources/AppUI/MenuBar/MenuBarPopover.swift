@@ -111,7 +111,7 @@ public struct MenuBarPopover: View {
         case .complete: return MenuBarCopy.completeTitle
         case .syncing: return MenuBarCopy.syncingTitle(itemCount: syncingItemCount)
         case .paused: return MenuBarCopy.pausedTitle
-        case .error: return MenuBarCopy.attentionTitle(count: state.attention.count)
+        case .error: return MenuBarCopy.attentionTitle(count: state.needsAttentionCount)
         case .signedOut: return MenuBarCopy.signedOutTitle
         }
     }

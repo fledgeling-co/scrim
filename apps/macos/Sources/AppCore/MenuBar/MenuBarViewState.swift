@@ -72,6 +72,12 @@ public struct MenuBarViewState: Equatable, Sendable {
             return false
         }
     }
+
+    /// SCR-0018 clause 15 — the "needs attention" total counts **faults only**. Rate limiting,
+    /// automatic eviction and offline are normal operation, and a header that counts them turns a
+    /// large first sync into "3 things need you" for a system working correctly. The answer comes
+    /// from the classifier's `isFault`, so no view maintains its own list.
+    public var needsAttentionCount: Int { attention.filter(\.isFault).count }
 }
 
 /// The cold-state reads this feature needs from the shared store (clause 12, A3).
