@@ -223,10 +223,18 @@ measured, so they are written down rather than remembered.
   the card solid orange, which makes correct 8.14:1 text look like 1.6:1 dark-on-orange. It is the
   only mock using that form; the four `box-shadow` rules in `_scrim.css` are drop shadows with blur
   and offset and render fine.
-- **Some blocks are not laid out at all.** On `finder-context-menu.html` obscura reports block divs
-  at 0x64 and 20x47 whose identically-marked siblings measure 238x28, which renders as menu items
+- **Some blocks are not laid out at all.** On `finder-context-menu.html` obscura reported block divs
+  at 0x64 and 20x47 whose identically-marked siblings measured 238x28, which rendered as menu items
   wrapping onto three lines. `probe.js` now detects zero-width text-bearing blocks and the gate
   prints those runs as NOT MEASURABLE rather than counting them clean.
+- **…and on the same surface, spaces are dropped from any row containing a floated shortcut.**
+  Adding `white-space: nowrap` to `.ctx .it` — correct on its own merits, because a macOS menu
+  widens rather than wrapping — cleared the zero-width boxes, so the detector above no longer fires
+  here. It did not make the capture faithful: the rows carrying a `.kbd` now render "KeepOffline"
+  and "FreeUpSpace" with the spaces gone, while the source plainly has them and `nowrap` does not
+  remove spaces. **So the gate is now slightly over-confident about this one surface**, and that is
+  written down rather than left as a silent regression in coverage. It is still the mock to check in
+  a real browser.
 
 The rule both cases teach: **when a capture looks wrong, measure the computed style before changing
 the CSS.** Changing correct code to satisfy a broken renderer is the more expensive error, because

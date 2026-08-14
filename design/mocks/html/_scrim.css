@@ -318,7 +318,17 @@ figure.specimen { margin: 0; }
   width: 250px; background: var(--panel); border: 1px solid var(--line);
   border-radius: var(--r-md); padding: 5px; box-shadow: 0 12px 28px rgba(0,0,0,.2);
 }
-.ctx .it { padding: 5px 10px; border-radius: var(--r-sm); font-size: 12.5px; }
+/* A menu item never wraps. macOS widens the menu instead, and a two-line "Free Up Space" is
+   not something the platform draws — so `nowrap` states the intent rather than relying on the
+   container happening to be wide enough. It also stops the right-floated shortcut from
+   narrowing the line it shares and pushing the label beneath itself, which is what a float
+   does to a long label by design. (The wrapping visible in obscura's capture of this mock is
+   separately an engine fault — it reports these divs at 0px wide — so this is not a fix for
+   that; it is the rule the CSS should have carried anyway.) */
+.ctx .it {
+  padding: 5px 10px; border-radius: var(--r-sm); font-size: 12.5px;
+  white-space: nowrap;
+}
 .ctx .it:hover { background: var(--lamp); color: #fff; }
 .ctx .it[aria-disabled="true"] { color: var(--muted); }
 .ctx .sep { height: 1px; background: var(--line-2); margin: 5px 8px; }
