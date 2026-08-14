@@ -1,6 +1,6 @@
 # spec-SCR-0011 — Google Docs, Sheets and Slides
 
-**Status:** Triaged — blocked on Open questions 3 and 8 · **Surface:** macos · **Pipeline:** native / logic-only · **Priority:** P1
+**Status:** Triaged — ready to plan; questions 3 and 8 settled 2026-08-15 (see Decisions) · **Surface:** macos · **Pipeline:** native / logic-only · **Priority:** P1
 **Brief:** `docs/features-to-triage/consumed/SCR-workspace-docs.md` · **Mocks:** `design/mocks/html/finder-workspace-doc.html`, `settings-workspace-docs.html`, `finder-context-menu.html` (Google Doc specimen)
 
 ## Summary
@@ -299,6 +299,26 @@ Drive's 10 MB export ceiling. Drive shortcuts (`vnd.google-apps.shortcut`) resol
   is charged. That an export is billed as a download is an inference, not a cited fact. The conclusion —
   no throttling needed — holds under any plausible per-call charge at one call per user action, so nothing
   downstream depends on the inference being right.
+
+## Decisions
+
+Both blockers were settled on 2026-08-15 by out-of-family review
+(`docs/reviews/review-SCR-0011.md`), which carries the full reasoning for all eight questions.
+
+- **Q3 — where the export copy lands. Decided: outside the domain**, defaulting to the user's
+  Downloads folder via an `NSSavePanel` whose accessory is the format picker. Saving *into* the Scrim
+  domain stays allowed and simply becomes an ordinary SCR-0007 `createItem`. The sheet's default
+  directory is deliberately **not** the source document's folder: the brief's stated reason for this
+  whole feature is that presenting an export as the authoritative document causes "misleading edit
+  semantics and silent data loss", and same-folder placement is exactly that arrangement. It would
+  also drag in SCR-0007, the 750 GB/day upload cap and shared-folder write permission, and fail
+  *after* the export had already been paid for.
+- **Q8 — is "10 MB" 10,000,000 or 10,485,760? Decided: the local guard is 10,000,000 bytes.** Every
+  official Google page says "10 MB", and in Google's API documentation that phrase is decimal unless
+  they write MiB. This is the conservative direction: we abort a handful of exports Drive might have
+  served, rather than open a stream Drive will cut. Drive's own rejection is authoritative whenever it
+  fires first, and the acceptance criteria already forbid depending on the band between the two
+  values, so the constant can move later without rewriting a test.
 
 ## Open questions
 
