@@ -210,3 +210,24 @@ it turns on that spec's fault taxonomy and SCR-0018 is being built right now.
 **Read clean:** `onboarding-first-sync.html` — the counter is mono and tabular, it says "about
 18,400" so the estimate is marked as one (SCR-0005 clause 26), and "using 0 bytes" states the claim
 the whole product rests on.
+
+## Where obscura's captures cannot be trusted
+
+`scripts/visual-gate.sh` measures computed styles, which are reliable. **Screenshots are not**, in
+two specific and now-measured ways. Both were nearly acted on as design defects before being
+measured, so they are written down rather than remembered.
+
+- **A spread-only box-shadow ring is painted as a fill.** `marketing-pricing.html` styles its
+  recommended plan as a white card with a 1px lamp border plus `box-shadow: 0 0 0 1px var(--lamp)`.
+  Obscura computes `boxShadow` as `""` — the engine's signal for *not implemented* — and then fills
+  the card solid orange, which makes correct 8.14:1 text look like 1.6:1 dark-on-orange. It is the
+  only mock using that form; the four `box-shadow` rules in `_scrim.css` are drop shadows with blur
+  and offset and render fine.
+- **Some blocks are not laid out at all.** On `finder-context-menu.html` obscura reports block divs
+  at 0x64 and 20x47 whose identically-marked siblings measure 238x28, which renders as menu items
+  wrapping onto three lines. `probe.js` now detects zero-width text-bearing blocks and the gate
+  prints those runs as NOT MEASURABLE rather than counting them clean.
+
+The rule both cases teach: **when a capture looks wrong, measure the computed style before changing
+the CSS.** Changing correct code to satisfy a broken renderer is the more expensive error, because
+the result is then wrong in every real browser.
