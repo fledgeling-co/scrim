@@ -334,10 +334,17 @@ SCR-0006's AC12 had no implementer. Clause 9 is that implementation.
   it is answered clause 19 is provisional.
 - "Marked read-only" is implemented as `fileSystemFlags` without `.userWritable`, not as a Drive permission
   change.
-- Drive returns no `size` for Docs Editors files ("only applicable to files with binary content",
-  `claude-local.md` §2.4), so the export sheet cannot state the document's size before exporting. The
-  mock's "This one is 1.4 MB" line is therefore only truthful post-export; the shipped sheet states the
-  cap without a document size unless one is already known.
+- **Drive does populate `size` for Google Workspace editor files.** Google's `files` resource, read
+  2026-08-15: *"`size` — Output only. Size in bytes of blobs **and Google Workspace editor files**.
+  Won't be populated for files that have no size, like shortcuts and folders."* An earlier assumption
+  here said the opposite, on a mis-citation: `claude-local.md` §2.4 applies "only applicable to files
+  with binary content" to **`md5Checksum`**, not to `size`.
+
+  The correction does **not** rescue the mock, though — it changes why. Drive's `size` is the
+  document's size, **not the `files.export` payload size**, so it still cannot pre-flight the 10 MB
+  export cap. The sheet may show Drive's `size` when present, **labelled as Drive's size**, and it
+  states the export cap separately. The mock's unlabelled "This one is 1.4 MB" is redrawn to that
+  distinction rather than deleted.
 - One export per user action is quota-trivial and needs no throttling in this feature. **Note the
   provenance:** `SYNTHESIS.md` documents `download = 200` units but says nothing about how `files.export`
   is charged. That an export is billed as a download is an inference, not a cited fact. The conclusion —
