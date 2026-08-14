@@ -1,7 +1,7 @@
 # ORCHESTRATOR — Scrim remaining-work plan & ledger
 
-**Status:** Running
-**Updated:** 2026-08-15 00:09 — wave 1 running (SCR-0001/0002/0003), wf_907b51c1-a4f.
+**Status:** Paused — delivery gateway exhausted
+**Updated:** 2026-08-15 00:41 — wave 1 LOST to gateway exhaustion; 9 specs reviewed out-of-family instead.
 
 ## How to resume
 You are the fleet orchestrator (ship-fleet skill). Read this file top to bottom, reconcile
@@ -57,9 +57,9 @@ stalling the fleet.
 ## Ledger
 | ID | Title | Category | Depends on | Deep research | Mock | Lane | Worktree/branch | Status | Notes / outcome |
 |---|---|---|---|---|---|---|---|---|---|
-| SCR-0001 | The durable store both processes share | ready-for-work | — | openai-gpt56.md, claude-local.md | — | opus | wf_907b51c1-a4f (worktree) | Running | spec: `docs/features-to-triage/SCR-sync-state-store.md` |
-| SCR-0002 | Google sign-in and shared token storage | ready-for-work | — | claude-local.md, openai-gpt56.md | design/mocks/html/onboarding-connect.html | opus | wf_907b51c1-a4f (worktree) | Running | spec: `docs/features-to-triage/SCR-drive-oauth-keychain.md` |
-| SCR-0003 | Port the marketing page into apps/web | ready-for-work | — | — | design/mocks/html/marketing-hero.html | opus | wf_907b51c1-a4f (worktree) | Running | spec: `docs/features-to-triage/SCR-marketing-site.md` |
+| SCR-0001 | The durable store both processes share | ready-for-work | — | openai-gpt56.md, claude-local.md | — | opus | wf_907b51c1-a4f (worktree) | Ready for work | spec: `docs/features-to-triage/SCR-sync-state-store.md` |
+| SCR-0002 | Google sign-in and shared token storage | ready-for-work | — | claude-local.md, openai-gpt56.md | design/mocks/html/onboarding-connect.html | opus | wf_907b51c1-a4f (worktree) | Ready for work | spec: `docs/features-to-triage/SCR-drive-oauth-keychain.md` |
+| SCR-0003 | Port the marketing page into apps/web | ready-for-work | — | — | design/mocks/html/marketing-hero.html | opus | wf_907b51c1-a4f (worktree) | Ready for work | spec: `docs/features-to-triage/SCR-marketing-site.md` |
 | SCR-0004 | Finder location per Google account | ready-for-work | SCR-0002 | claude-local.md, openai-gpt56.md | design/mocks/html/finder-sidebar-location.html | opus | — | Ready for work | spec: `docs/features-to-triage/SCR-fileprovider-domain-lifecycle.md` |
 | SCR-0005 | Listing Drive and tracking changes | ready-for-work | SCR-0004, SCR-0001 | claude-local.md, openai-gpt56.md | — | opus | — | Ready for work | spec: `docs/features-to-triage/SCR-enumeration-and-sync-anchor.md` |
 | SCR-0006 | Opening a cloud-only file | ready-for-work | SCR-0005 | claude-local.md | design/mocks/html/finder-item-states.html | opus | — | Ready for work | spec: `docs/features-to-triage/SCR-fetch-contents-materialization.md` |
@@ -90,6 +90,25 @@ stalling the fleet.
   baseline, which a File Provider extension needs either way, so nothing is blocked.
 
 ## Event log (append-only, newest first)
+- 2026-08-15 00:41 **WAVE 1 PRODUCED NOTHING. Both workflows reported `completed` and neither was.**
+  · wave 1 (`wf_907b51c1-a4f`): 4 agents, 1 done, 3 dead — all HTTP 503
+    `no-eligible-account / over_reserve`, "9 of 11 accounts at or over their usage reserve".
+    Returned `{"items":[]}`. Only plan-SCR-0002 survived, committed in its worktree.
+    SCR-0001/0002/0003 are back to `Ready for work`; the three worktrees still exist and
+    hold nothing but that one plan.
+  · pre-triage (`wf_6062eb57-def`): 36 agents, 27 done, **9 review agents dead**, same cause.
+    So 9 of 18 specs shipped unreviewed while the run said `completed`.
+- 2026-08-15 00:41 **Out-of-family review recovered, and it is no longer a downgrade.** The exhaustion is
+  specific to the workflow agent gateway (127.0.0.1:8787). The Grok CLI answers normally, and
+  grok-4.6 is a DIFFERENT MODEL FAMILY — the property Codex was being used to buy. All nine
+  unreviewed specs went through it at high effort; findings verbatim in `docs/reviews/`.
+  It immediately found defects nine in-family reviews had not, including three cross-spec
+  contradictions: SCR-0017 cites SCR-0005 for the opposite of what 0005 says (trash is a
+  re-parent via `didUpdate`, not `didDeleteItems`; `version` is explicitly kept out of
+  `contentVersion`), SCR-0018 classifies the 750 GB/day upload block as `driveFull` and so
+  routes the user to the wrong fix, and SCR-0003 contains a regex test that bans copy
+  `MARKETING-FEATURES.md` requires. It also found my own praised quota floor in SCR-0015 to
+  be circular. **These are unfixed. Fixing them is the next body of work, before any rebuild.**
 - 2026-08-15 00:13 plan review, SCR-0002 (spot-check, not a gate). Quality is high and it caught a
   gate defect on its own: SwiftUI views placed in `Sources/AppMain` are compiled only by
   Xcode, so R26-R28 would have shipped OUTSIDE `swift test`. The plan adds an `AppUI` SPM

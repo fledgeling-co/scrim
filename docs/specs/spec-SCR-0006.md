@@ -3,6 +3,10 @@
 **Status:** Triaged · **Surface:** macos · **Pipeline:** native / device-gated · **Priority:** P0
 **Brief:** `docs/features-to-triage/consumed/SCR-fetch-contents-materialization.md`
 **Mock:** `design/mocks/html/finder-item-states.html` (states row 2, "Downloading — the pie fills")
+**Adversarial review:** 2026-08-15, **in-family (Claude reviewing Claude)** — the out-of-family lane
+(codex `gpt-5.6-sol`) is rate-limited until 2026-08-20. Logged as a downgrade: no independent model
+family has checked the SDK line citations or the error taxonomy below. Re-run out-of-family before
+this spec is treated as settled.
 
 ## Summary
 
@@ -22,97 +26,166 @@ data.
 - **The pie is free; the movement is not.** The cloud glyph is replaced by a progress indicator
   purely because `fetchContents` has not called its completion handler; it only advances if a live
   `Progress` is returned — `claude-local.md` §3.1, `SYNTHESIS.md` "Facts to design against".
-- **Three contract terms** (same volume as `temporaryDirectoryURL()`, version fidelity, non-uniform
-  error semantics) — `claude-local.md` §2.1, `SYNTHESIS.md`.
-- **SDK-verified on this machine**, `MacOSX.sdk/System/Library/Frameworks/FileProvider.framework/Headers/NSFileProviderReplicatedExtension.h`:
+- **Three contract terms** (volume placement, version fidelity, non-uniform error semantics) —
+  `claude-local.md` §2.1, `SYNTHESIS.md`. **Correction to the brief and to `SYNTHESIS.md`:** both say
+  the staging URL must be on "the same volume as `temporaryDirectoryURL()`". The header says
+  something stricter and different — "must be a regular file **on the same volume as the
+  user-visible URL**. A suitable location can be retrieved using
+  `-[NSFileProviderManager temporaryDirectoryURLWithError:]`" (L345–346). `temporaryDirectoryURL()`
+  is a *documented-suitable* location, not the normative anchor. Clause 2 uses it because it is the
+  only location Apple guarantees satisfies the real contract without the extension resolving the
+  user-visible URL itself; the distinction matters because a volume-identity assertion against
+  `temporaryDirectoryURL()` is a tautology, not a test (see acceptance 2).
+- **SDK-verified on this machine** (Xcode `MacOSX.sdk`, header dated 19 Apr, read 2026-08-15),
+  `System/Library/Frameworks/FileProvider.framework/Headers/NSFileProviderReplicatedExtension.h`:
   - "The system clones and unlinks the received `fileContents`. The extension should not mutate the
-    corresponding file after calling the completion handler" (L345–348); a crash between completion
+    corresponding file after calling the completion handler" (L347–350); a crash between completion
     and unlink can strand the staging file and "the extension is then responsible for deleting that
-    file" (L350–354).
-  - "`requestedVersion` is currently always set to nil" for the non-partial method (L332). The
-    version-match contract still binds; the system simply does not exercise it today.
+    file" (L351–353).
+  - "`requestedVersion` is currently always set to nil" for the non-partial method (**L334**). The
+    surrounding wording is weaker than a contract: "Except for the error case, the version of the
+    returned item is **assumed** to be identical to what was requested" (L331–332). The system does
+    not exercise it today and the header states no consequence for the non-partial path.
   - Concurrency is per-domain and configurable via `NSExtensionFileProviderDownloadPipelineDepth`
-    in the extension `Info.plist`, "between 1 and 128, inclusive" (L336–341); honoured since
-    macOS 11.0 (L236).
-  - Error taxonomy verbatim (L374–395): `noSuchItem` → system deletes the local copy and re-creates
-    via `createItemBasedOnTemplate` with `NSFileProviderCreateItemDeletionConflicted` if there are
-    local changes; `NSFileReadNoPermissionError` for no access; `notAuthenticated` /
-    `serverUnreachable` present an error and back off until re-signalled; "any other error,
-    including crashes of the extension process, will be considered to be transient". Errors must be
-    in `NSCocoaErrorDomain` or `NSFileProviderErrorDomain`; anything else is wrapped as
-    `NSCocoaErrorDomain` / `NSXPCConnectionReplyInvalid` with `NSUnderlyingErrorKey`.
-  - Cancellation contract (L397–403): on `Progress` cancellation the extension calls the completion
+    in the extension `Info.plist`, "between 1 and 128, inclusive" (L339–341); "honored starting in
+    macOS 11.0 and iOS 16.0" (L236).
+  - Error taxonomy verbatim (**L372–395**): `noSuchItem` → system deletes the local copy and
+    re-creates via `createItemBasedOnTemplate` with `NSFileProviderCreateItemDeletionConflicted` if
+    there are local changes; `NSFileReadNoPermissionError` for no access; `notAuthenticated` /
+    `serverUnreachable` present an error and back off "until the next time it is signalled";
+    "any other error, including crashes of the extension process, will be considered to be
+    transient" **and retried**. Errors must be in `NSCocoaErrorDomain` or
+    `NSFileProviderErrorDomain` (L390); anything else must be constructed as `NSCocoaErrorDomain` /
+    `NSXPCConnectionReplyInvalid` with `NSUnderlyingErrorKey`.
+    **Consequence the brief does not draw:** the taxonomy is closed. Exactly four outcomes are
+    *not* retried forever — `noSuchItem`, `NSFileReadNoPermissionError`, `notAuthenticated`,
+    `serverUnreachable`. Every other error is a retry loop. Any state this feature wants to surface
+    as "we cannot do this" must be expressed as one of those four or it becomes an invisible loop.
+  - Cancellation contract (L397–401): on `Progress` cancellation the extension calls the completion
     handler with `(nil, nil, NSUserCancelledError)`.
+  - Execution time (L405–411): the system interrupts a fetch that "stops making progress" and calls
+    `cancel` on the progress; "the extension is then expected to quickly call the completion
+    handler."
   - `NSFileProviderPartialContentFetching` **does exist** at `macos(12.3)`
     (`FILEPROVIDER_API_AVAILABILITY_V4_1`, `NSFileProviderDefines.h` L29; protocol at L1219). This
     resolves the brief's first open question as an availability fact; the scope decision is below.
+  - `NSFileProviderItem` (`NSFileProviderItem.h`) has **no `contentVersion` property**. It has
+    `itemVersion` (L562), an `NSFileProviderItemVersion` whose `contentVersion` is `NSData` (L103),
+    and `documentSize` is an `NSNumber *` (L397). Clause 8 is written against those names.
 - **Memory.** No documented macOS memory ceiling for File Provider extensions exists, and no basis
   for asserting its absence — `claude-local.md` §6.3 (`<CONFLICTING_EVIDENCE>`). Design as though one
-  exists: `URLSessionDownloadTask` writes to disk, never buffer bodies (§6.3, §5.4).
+  exists: `URLSessionDownloadTask` writes to disk, never buffer bodies (§6.3, §5.4). §6.3 also
+  carries a `<MISSING_DATA>` marker for throughput, so no number in this spec's memory or
+  concurrency budget is measured — every one is a declared starting value.
 - **Drive economics.** Download costs 200 quota units against a 325,000 units/min/user ceiling —
-  `claude-local.md` §5.3.
+  `claude-local.md` §5.3. The backoff formula there is
+  `min(((2^n)+random_ms), maximum_backoff)` with `maximum_backoff` "typically 32 or 64 seconds" —
+  which is longer than the system's tolerance for a stalled fetch, and is why clause 14 caps
+  in-extension retry rather than adopting the client's full ladder.
+- **Content version identity.** `claude-local.md` §5.4: use Drive `headRevisionId` (or
+  `md5Checksum`) as `contentVersion`, and `version` as `metadataVersion`. Clause 8 names
+  `headRevisionId` so that "equal to the requested version" is a decidable byte comparison.
 - **Workspace-native files are not blobs.** No `md5Checksum` (binary content only) —
-  `claude-local.md` §2.4, §5.4. They are SCR-0011's problem, not this one.
-- **DESIGN.md:** materialization is the one moment the interface may be dramatic; the lamp accent is
-  reserved for it. Failure copy says what the system did and never blames the user; rate limiting and
-  offline are normal operation, not faults.
+  `claude-local.md` §2.4, §5.4. They are SCR-0011's problem, not this one — which means they are
+  also not evidence for any decision *inside* this feature (see Assumption 3).
+- **`DESIGN.md`** (repo root): "materialization is the only place the interface is allowed to be
+  dramatic" (L14); "The lamp is reserved for materialization" (L62); "Three of the four failure
+  classes are not faults. Rate limiting, automatic eviction and offline are normal operation" (L91);
+  "Never blame the user; name the fix" (L94).
 
 ## Requirements
 
+0. **Testability seam.** The fetch is implemented as a `ContentFetcher` type in the SPM `AppCore`
+   library (the only macOS harness `docs/TESTING.md` declares), taking its staging directory and its
+   HTTP transport as injected dependencies. `ScrimFileProviderExtension` is a thin adapter that
+   supplies the real `NSFileProviderManager` directory and the real transport and forwards the
+   completion handler. This exists because an app extension cannot be hosted under `swift test` and
+   `temporaryDirectoryURL()` requires a registered domain — without the seam, most criteria below
+   are assertable only by hand on a device.
 1. `ScrimFileProviderExtension` conforms to `NSFileProviderReplicatedExtension` and implements
    `fetchContents(for:version:request:completionHandler:)`, returning an `NSProgress` synchronously
    from the method body — before the transfer completes.
 2. The staging file is created inside the directory returned by
    `NSFileProviderManager(for: domain)?.temporaryDirectoryURL()`. `NSTemporaryDirectory()`,
    `FileManager.default.temporaryDirectory` and any App Group container path are prohibited as
-   staging locations for this call.
-3. If `temporaryDirectoryURL()` throws, the fetch fails with the thrown error mapped per clause 9
-   rather than falling back to another directory.
+   staging locations for this call. The staging filename is
+   `fetch-<fileId>-<uuid>.partial` — the `fetch-` prefix is load-bearing for clause 12.
+3. If `temporaryDirectoryURL()` throws, the fetch fails with the thrown error: returned unchanged if
+   it is already in `NSCocoaErrorDomain` or `NSFileProviderErrorDomain`, otherwise wrapped per the
+   last row of clause 9. It is never reclassified as `noSuchItem` and never falls back to another
+   directory.
 4. The blob is fetched with Drive v3 `files.get` (`alt=media`, `supportsAllDrives=true`) through a
-   `URLSessionDownloadTask`. No response body is held in memory; resident memory during a fetch does
-   not scale with file size.
+   `URLSessionDownloadTask` writing to disk. No response body is held in memory: the implementation
+   uses no `URLSessionDataTask`, no `Data(contentsOf:)` and no accumulating `Data` buffer on this
+   path. (`supportsAllDrives` is asserted here without a citation in the corpus — see Assumption 5.)
 5. The returned `Progress` has `kind = .file`, `fileOperationKind = .downloading`, and
    `totalUnitCount` set from the item's known Drive `size` before the first byte arrives; where size
-   is unknown it is set from `countOfBytesExpectedToReceive` once the response head is received.
-   `completedUnitCount` tracks bytes written.
+   is unknown it is set from `countOfBytesExpectedToReceive` once the response head is received, and
+   `-1` in the window before that. `completedUnitCount` tracks bytes written.
 6. The returned `Progress` has a cancellation handler that cancels the `URLSessionDownloadTask` and
-   calls the completion handler with `(nil, nil, NSUserCancelledError)` exactly once.
+   calls the completion handler with `(nil, nil, NSUserCancelledError)` — `NSCocoaErrorDomain`,
+   code `NSUserCancelledError` — exactly once.
 7. The completion handler is called exactly once per invocation on every path — success, error,
    cancellation, and system-initiated `cancel()` after a stall.
-8. The `NSFileProviderItem` passed to the completion handler carries a `contentVersion` equal to the
-   requested version when `requestedVersion` is non-nil, and to the version actually downloaded when
-   it is nil. The item's `documentSize` equals the byte length of the staged file.
-9. Drive/transport failures map to File Provider errors as follows, and no other mapping is used:
+8. The `NSFileProviderItem` passed to the completion handler carries an `itemVersion` whose
+   `contentVersion` is the UTF-8 encoding of the Drive `headRevisionId` of the bytes actually
+   downloaded (`claude-local.md` §5.4). When `requestedVersion` is non-nil, that `NSData` is equal to
+   `requestedVersion.contentVersion` or the fetch fails rather than returning mismatched content.
+   `documentSize` is an `NSNumber` equal to the byte length of the staged file.
+9. Drive/transport failures map to File Provider errors as follows, and no other mapping is used.
+   Every returned error is in `NSCocoaErrorDomain` or `NSFileProviderErrorDomain` — no error is
+   returned "as-is" from `NSURLErrorDomain`, which the header forbids (L390):
 
    | Condition | Returned error |
    |---|---|
    | HTTP 404, or `files.get` reports the file trashed/removed | `NSFileProviderError.noSuchItem` |
-   | HTTP 403 with a permission reason (not a rate-limit reason) | `NSCocoaErrorDomain` / `NSFileReadNoPermissionError` |
+   | HTTP 403, reason `cannotDownloadAbusiveFile` | `NSCocoaErrorDomain` / `NSFileReadNoPermissionError` |
+   | HTTP 403 with any other permission reason (not a rate-limit reason) | `NSCocoaErrorDomain` / `NSFileReadNoPermissionError` |
    | HTTP 401 after a refresh attempt fails | `NSFileProviderError.notAuthenticated` |
    | Offline, DNS failure, host unreachable (`NSURLError` connectivity codes) | `NSFileProviderError.serverUnreachable` |
-   | HTTP 429, HTTP 403 with a rate-limit reason, HTTP 5xx, truncated transfer, checksum/length mismatch | a transient error — returned as-is for system retry |
-   | Anything not representable in the two permitted domains | `NSCocoaErrorDomain` / `NSXPCConnectionReplyInvalid` with `NSUnderlyingErrorKey` set |
+   | Drive MIME type prefixed `application/vnd.google-apps.` | `NSCocoaErrorDomain` / `NSFileReadNoPermissionError`, `NSLocalizedDescriptionKey` naming the browser as the way to open it (clause 15) |
+   | HTTP 429, HTTP 403 with a rate-limit reason, HTTP 5xx, truncated transfer, length mismatch | `NSCocoaErrorDomain` / `NSXPCConnectionReplyInvalid`, `NSUnderlyingErrorKey` set to the source error — the system's transient class, retried |
+   | Anything else, including an `NSURLError` not in the connectivity set | `NSCocoaErrorDomain` / `NSXPCConnectionReplyInvalid` with `NSUnderlyingErrorKey` set |
 
 10. Classification never infers `noSuchItem` from a transport-level failure: only an explicit Drive
     404 or a trashed/removed reading of the file resource produces it.
 11. The staged file is not mutated, moved or deleted by the extension after the completion handler is
-    called with success.
-12. On `init(domain:)` the extension deletes any stranded staging file left in its temporary
-    directory by a prior crash, before serving requests.
-13. The extension `Info.plist` sets `NSExtensionFileProviderDownloadPipelineDepth`. Concurrent
-    invocations of `fetchContents` are safe: no shared mutable state is written without
-    synchronisation, and each invocation stages to a distinct filename.
-14. A retry inside the extension for a transient Drive failure uses the exponential-backoff formula
-    already specified for the Drive client (`claude-local.md` §5.3) and is bounded, so a stalled fetch
-    surfaces as an error rather than holding the completion handler open indefinitely.
+    called with success. On every non-success path — error, cancellation, system `cancel()` — the
+    extension deletes its own staging file before calling the completion handler.
+12. On `init(domain:)` the extension deletes stranded staging files left by a prior crash. Deletion
+    is scoped to files in the domain's temporary directory whose name matches the clause-2 `fetch-`
+    prefix **and** whose modification date is older than 60 seconds, so it cannot destroy an in-flight
+    staging file belonging to a concurrent instance, nor any file placed there by SCR-0007's upload
+    path or by the system.
+13. The extension `Info.plist` sets `NSExtensionFileProviderDownloadPipelineDepth` to `4` (see
+    Assumption 4). Concurrent invocations of `fetchContents` are safe: no shared mutable state is
+    written without synchronisation, and each invocation stages to a distinct filename per clause 2.
+14. In-extension retry is minimal, because the system already retries the transient class itself
+    (L387–388) and expects a prompt completion after `cancel` (L405–411). At most **2** retries per
+    invocation, with a **total in-extension retry budget of 10 seconds**; the `claude-local.md` §5.3
+    ladder's 32–64 s `maximum_backoff` is explicitly not adopted here. On exhausting the budget the
+    fetch returns the transient error and lets the system schedule the next attempt.
 15. Items whose Drive MIME type has the `application/vnd.google-apps.` prefix are routed to a
     `WorkspaceContentProviding` seam declared by this feature; SCR-0006 ships the seam and a default
-    implementation that fails with a transient error, and SCR-0011 supplies the real one.
+    implementation, and SCR-0011 supplies the real one. **The default fails with
+    `NSCocoaErrorDomain` / `NSFileReadNoPermissionError`, not a transient error** — the header's
+    transient class is retried indefinitely, so a transient default would put every Google Doc in
+    Finder into a silent permanent download loop. `NSFileReadNoPermissionError` is one of only four
+    outcomes the system presents and stops on; its `NSLocalizedDescriptionKey` names the browser as
+    the way to open the file, per `DESIGN.md` L94 ("Never blame the user; name the fix").
+    *Interface note:* `WorkspaceContentProviding` is a cross-spec seam — SCR-0011 conforms to it, so
+    changing its shape is a change to SCR-0011.
 16. Integrity gate: on completion the staged file's byte length is compared against the Drive `size`
     field where present; a mismatch is a transient error per clause 9. Content hashing is not
     performed (see Assumptions).
-17. No file contents, access tokens or refresh tokens appear in any log line emitted by this path;
-    log records carry `fileId`, byte counts, and the error classification only.
+17. This path logs only through a redacting logger whose record type carries exactly `fileId`, a byte
+    count, and the clause-9 error classification. File contents, access tokens and refresh tokens are
+    not fields of that type, so they cannot be emitted — the rule is structural rather than a
+    prohibition on strings, because "no token ever appears in any log line" is not assertable.
+18. When a fetch returns `serverUnreachable` or `notAuthenticated`, the system backs off "until the
+    next time it is signalled" (L378–379) — so this feature registers its interest in the
+    reachability/auth-recovery signal owned by SCR-0005 and SCR-0018 and does not assume the system
+    will retry on its own. Owning that signal is out of scope; depending on it is not.
 
 ## Acceptance criteria
 

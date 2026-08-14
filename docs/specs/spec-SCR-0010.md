@@ -1,9 +1,9 @@
 # spec-SCR-0010 — The right-click menu (Finder custom actions)
 
 **ID:** SCR-0010 · **Surface:** macos · **Pipeline:** native / device-gated · **Priority:** P1
-**Brief:** `docs/features-to-triage/consumed/SCR-finder-custom-actions.md`
+**Brief:** `docs/features-to-triage/SCR-finder-custom-actions.md`
 **Mocks:** `design/mocks/html/finder-context-menu.html`, `design/mocks/html/finder-preflight-alert.html`
-**Status:** Triaged
+**Status:** Triaged — **blocked on Q1, Q7, Q9** (see Open questions; two are cross-spec, not taste)
 
 ## Summary
 
@@ -14,9 +14,15 @@ state out of each item's `userInfo`; route fire-and-forget actions to the File P
 and UI-bearing ones to a separate FileProviderUI extension; and gate a large pin behind a pre-flight
 alert configured in `Info.plist`.
 
-This feature owns **the menu surface and the dispatch**, not the work behind each action. Pinning
-mechanics belong to SCR-0015, eviction to SCR-0016, Workspace export to SCR-0011, retry to SCR-0018,
-conflict resolution to SCR-0017. Scrim calls into those; it does not reimplement them.
+This feature owns **the menu surface and the dispatch**, not the work behind each action. Eviction
+belongs to SCR-0016, Workspace export to SCR-0011, retry to SCR-0018, conflict resolution to
+SCR-0017. Scrim calls into those; it does not reimplement them.
+
+**Pinning has no implementing owner yet.** SCR-0015 is a measurement spike — its own spec states
+"Nothing user-facing ships from this spike. No Finder action, no menu-bar surface, no settings row."
+It produces a decision between Arm A and Arm B plus the pin set that arm implies, not a shipping pin
+store. `LEDGER.md` allocates no id for productionising it. Every requirement and criterion here that
+reads or writes "the pin set" therefore depends on a spec that does not exist — Q9.
 
 ## Context & evidence
 
@@ -36,29 +42,47 @@ conflict resolution to SCR-0017. Scrim calls into those; it does not reimplement
   key, shaped `SUBQUERY(fileproviderItems, $fileproviderItem, …).@count > 0` — `claude-local.md` §3.3.
 - **Pre-flight alerts** are a real integration point from WWDC21: "allow you to warn the user before
   they take an action which may have unintended consequences. The alert UI and the criteria to
-  activate the alert are configured in the Info.plist as well" — `claude-local.md` §3.3.
+  activate the alert are configured in the Info.plist as well" — `claude-local.md` §3.3. The
+  research establishes that the mechanism exists and nothing whatever about its string-substitution
+  surface.
 - `webViewLink` is the Drive field behind both Copy Drive Link and Open in Google Drive;
-  `exportLinks` / `files.export` sit behind Export Copy — `openai-gpt56.md` §"REST Resource: files"
-  and its recommended action set (Open in Google Drive, Copy Google Drive Link, Export Copy…, and
-  explicitly **not** Keep Downloaded on a Workspace doc).
+  `exportLinks` / `files.export` sit behind Export Copy — `openai-gpt56.md` §1.8 ("Use `webViewLink`
+  for 'Open in Google Drive,' and retrieve `exportLinks` or call `files.export` only after the user
+  chooses a format"), whose recommended action set is Open in Google Drive, Copy Google Drive Link
+  and Export Copy…, and explicitly **not** Keep Downloaded on a Workspace doc.
 - A Workspace doc has no `md5Checksum`, no `sha256Checksum`, no `headRevisionId`, and
-  `files.export` is capped at 10 MB — `SYNTHESIS.md`. This is why Keep Offline cannot succeed on one.
+  `files.export` is capped at 10 MB — `SYNTHESIS.md` §"What all five agree on". This is why Keep
+  Offline cannot succeed on one.
 - Free Up Space and Keep Offline "are not siblings and must never be styled as a pair"; eviction is
   instant and reports partial success, pinning is a tracked commitment with a pre-flight size
-  warning — `DESIGN.md` §"The asymmetry the interaction model must express".
+  warning and "durable resume across a restart" — `DESIGN.md` §"The asymmetry the interaction model
+  must express". `DESIGN.md` §"What the interface must never imply" additionally forbids implying
+  the two are opposites.
 - Nextcloud's shipping client is the precedent for the three-target split (FileProviderExt,
-  FinderSyncExt, FileProviderUIExt) — `claude-local.md` §1.
+  FinderSyncExt, FileProviderUIExt) — `claude-local.md` §1.3. **Weak-tier evidence:** its sole
+  source is deepwiki.com, a third-party wiki, not Apple or Nextcloud first-party. It corroborates
+  that the shape is buildable; it establishes nothing about its correctness.
 
-### Two places the mock cannot be built as drawn
+### Three places the mock cannot be built as drawn
 
-1. **`finder-context-menu.html` greys out Keep Offline on a Google Doc and on an already-pinned
-   folder.** The activation rule decides *display*, not *enablement*; no disabled state is
-   documented for `NSExtensionFileProviderActions`. A failing predicate removes the item entirely,
-   which destroys the teaching moment DESIGN.md is explicit about. Resolved in R9/R10.
-2. **`finder-context-menu.html` shows "Retry 2 failed items"** — a live count in the title.
+1. **`finder-context-menu.html` greys out Keep Offline on a Google Doc.** The activation rule
+   decides *display*, not *enablement*; no disabled state is documented for
+   `NSExtensionFileProviderActions`. A failing predicate removes the item entirely, which destroys
+   the correction `DESIGN.md` §"What the interface must never imply" asks for — the interface must
+   not imply a Google Doc is a file you can edit offline, and an absent menu item teaches nothing.
+   **Resolved in R11:** show the action, explain on invoke.
+2. **`finder-context-menu.html` greys out Keep Offline on an already-pinned folder, and Free Up
+   Space on a cloud-only folder.** Both are **accepted divergences, not resolved ones**: R10 hides
+   Keep Offline where `isPinned == YES`, and R12 hides Free Up Space where nothing is local, so in
+   both specimens the item is absent rather than disabled. That is the same outcome case 1 calls a
+   problem; it is accepted here because neither absence misleads — there is no false model of Drive
+   to correct, only an action with nothing to do. **The mock must be redrawn** to show these two
+   items missing rather than greyed. If the owner instead wants them shown-and-explained for
+   consistency with R11, that is a copy and predicate change, not a framework limit.
+3. **`finder-context-menu.html` shows "Retry 2 failed items"** — a live count in the title.
    `NSExtensionFileProviderActionName` is documented as localizable; no `NSStringFormat` /
    `NSStringFormatValues` interpolation is documented for it (that pair is documented for
-   *decoration* `LocalizedTitle` — `claude-local.md` §3.2). Resolved in R12.
+   *decoration* `LocalizedTitle` — `claude-local.md` §3.2). Resolved in R13.
 
 The keyboard shortcuts in the mock (⌃⌘K, ⌃⌘F) have no corresponding documented plist key and are
 treated as mock decoration — see Out of scope.
@@ -73,187 +97,322 @@ treated as mock decoration — see Out of scope.
 2. No action ships without an activation rule. Where an action should always appear, the rule is
    literally `TRUEPREDICATE`.
 3. Every activation rule is a `SUBQUERY(fileproviderItems, $fileproviderItem, <test>).@count > 0`
-   form, or `TRUEPREDICATE`. Rules must not reference the item path.
-4. Action names are localizable strings resolved from the declaring target's `InfoPlist.strings`,
-   never hard-coded English in the plist body.
-5. Actions are declared in the target that performs them: fire-and-forget in the File Provider
-   extension, UI-bearing in the FileProviderUI extension. An action is declared exactly once.
+   form, or `TRUEPREDICATE`. **Scrim design rule, not a framework constraint:** rules test
+   `userInfo` keys only and must not reference the item path or filename, because item identity is
+   the Drive `fileId` and never a path, and File Provider compares filenames case-insensitively
+   while Drive does not (`SYNTHESIS.md` §"What all five agree on" and §"Facts to design against").
+   No documented predicate restriction forbids path references; this one is ours.
+4. Action names are localizable strings. `claude-local.md` §3.3 establishes that
+   `NSExtensionFileProviderActionName` is localizable and nothing more; **the resolution mechanism
+   is a Scrim decision** — names resolve from the declaring target's `InfoPlist.strings`, never
+   hard-coded English in the plist body. If a device test shows that route does not resolve, the
+   fallback is a `Localizable.strings` lookup performed by the handler for any user-visible echo of
+   the name, with the plist carrying the base-language string.
+5. Actions are declared in the target whose process **receives** the invocation: fire-and-forget in
+   the File Provider extension, UI-bearing in the FileProviderUI extension. An action is declared
+   exactly once. The host app is never a declaring target — it is not an app extension and cannot
+   carry `NSExtensionFileProviderActions` — so an action the host ultimately performs (R14, R15) is
+   still declared in, and received by, the File Provider extension.
 
-**The state the predicates read**
+**The state the predicates and handlers read**
 
 6. The File Provider extension publishes, on every item it returns, a `userInfo` dictionary carrying
-   at minimum: `app.scrim.isPinned` (Bool — this item or an ancestor holds an explicit pin),
-   `app.scrim.isPinRoot` (Bool), `app.scrim.isWorkspaceDoc` (Bool), `app.scrim.hasLocalContent`
-   (Bool), `app.scrim.hasConflict` (Bool), `app.scrim.hasFailedItems` (Bool),
-   `app.scrim.needsPinPreflight` (Bool).
+   **exactly** these seven boolean keys: `app.scrim.isPinned` (this item or an ancestor holds an
+   explicit pin), `app.scrim.isPinRoot`, `app.scrim.isWorkspaceDoc`, `app.scrim.hasLocalContent`,
+   `app.scrim.hasConflict`, `app.scrim.hasFailedItems`, `app.scrim.needsPinPreflight`. The set is
+   closed, not a minimum: R-d bounds this dictionary for size reasons, and SCR-0009 declares that
+   decoration `LocalizedTitle` reads *this same* dictionary and that every key it references "shall
+   be populated by the extension". An eighth key is a change to a contract two specs share and needs
+   a named owner across both before it is added.
 7. These keys are derived from the durable store (SCR-0001), not from in-memory extension state, so
    they survive an extension relaunch.
 8. `app.scrim.needsPinPreflight` is computed by Scrim, not by the plist: the extension sets it on a
    folder whose recursive pinnable size or item count crosses the warn thresholds in A3. This is
    what lets a static plist criterion express a dynamic size test.
+9. The durable store persists each item's Drive `webViewLink` alongside its metadata, so R14 and R15
+   can read it without a network call and without materializing the item. **This is a change to
+   SCR-0005's persisted field set, which does not name `webViewLink` today** — SCR-0005 must add it
+   or R14/R15 cannot be met alongside R20's no-blocking-I/O rule (Q8). The link lives in the record,
+   never in `userInfo`, which R-d restricts to booleans. Where the field is absent for an item, the
+   action fails with a user-visible error naming the item; it never falls back to a synthesised
+   `https://drive.google.com/…` URL built from the `fileId`.
 
 **Action inventory and predicates**
 
-9. `app.scrim.action.keepOffline` — "Keep Offline". Rule matches items where
-   `app.scrim.isPinned == NO` (Workspace docs included, per R10). Not offered on an item already
-   covered by a pin.
-10. Invoking Keep Offline on a selection containing a Workspace doc does not attempt a download. It
+10. `app.scrim.action.keepOffline` — "Keep Offline". Rule matches items where
+    `app.scrim.isPinned == NO` (Workspace docs included, per R11). Not offered on an item already
+    covered by a pin — accepted divergence from the mock, case 2 above.
+11. Invoking Keep Offline on a selection containing a Workspace doc does not attempt a download. It
     routes to the FileProviderUI extension, which presents the explanation from the mock ("A Google
-    Doc has no file to download") and completes with `cancelRequest(withError:)`. Mixed selections
-    pin the blob items and name the skipped docs in the same sheet.
-11. `app.scrim.action.freeUpSpace` — "Free Up Space". Rule matches items where
+    Doc has no file to download") and finishes with `completeRequest()` once the user acknowledges.
+    `cancelRequest(withError:)` is reserved for a genuine user cancellation: nothing failed here —
+    the user asked and we answered — and returning an error invites Finder to draw a second system
+    error over our sheet (Q10). Mixed selections pin the blob items and name the skipped docs in the
+    same sheet.
+12. `app.scrim.action.freeUpSpace` — "Free Up Space". Rule matches items where
     `app.scrim.hasLocalContent == YES OR app.scrim.isPinned == YES`. Fire-and-forget; delegates to
     SCR-0016 and surfaces its partial-success result, never a boolean.
-12. `app.scrim.action.retryFailed` — a statically-titled "Retry Failed Items". Rule matches
+13. `app.scrim.action.retryFailed` — a statically-titled "Retry Failed Items". Rule matches
     `app.scrim.hasFailedItems == YES`. Fire-and-forget; delegates to SCR-0018. The count of affected
     items appears in the result surface and the menu bar, not in the menu title.
-13. `app.scrim.action.copyDriveLink` — "Copy Drive Link". Rule is `TRUEPREDICATE`. Places the item's
-    `webViewLink` on `NSPasteboard.general` and must not call `fetchContents` or otherwise
-    materialize the item.
-14. `app.scrim.action.openInDrive` — "Open in Google Drive". Rule is `TRUEPREDICATE`. Opens
-    `webViewLink` in the default browser; must not materialize the item.
-15. `app.scrim.action.exportCopy` — "Export Copy…". Rule matches
+14. `app.scrim.action.copyDriveLink` — "Copy Drive Link". Rule is `TRUEPREDICATE`. Places the
+    stored `webViewLink` (R9) on `NSPasteboard.general` and must not call `fetchContents` or
+    otherwise materialize the item.
+15. `app.scrim.action.openInDrive` — "Open in Google Drive". Rule is `TRUEPREDICATE`. Opens the
+    stored `webViewLink` (R9) in the default browser; must not materialize the item.
+16. `app.scrim.action.exportCopy` — "Export Copy…". Rule matches
     `app.scrim.isWorkspaceDoc == YES`. UI-bearing (format choice) — declared in the FileProviderUI
     extension; delegates the export itself to SCR-0011.
-16. `app.scrim.action.resolveConflict` — "Resolve Conflict…". Rule matches
+17. `app.scrim.action.resolveConflict` — "Resolve Conflict…". Rule matches
     `app.scrim.hasConflict == YES`. UI-bearing — FileProviderUI extension; delegates to SCR-0017.
-    Its copy must not imply that choosing deletes the other version.
-17. For a multi-item selection, an action appears when *any* selected item satisfies the rule (the
-    `@count > 0` form), and its handler tolerates items in the selection that do not.
+    Its copy must not imply that choosing deletes the other version (`DESIGN.md` §"What the
+    interface must never imply" — "Both versions survive; the user deletes one").
+18. For a multi-item selection, an action appears when *any* selected item satisfies the rule (the
+    `@count > 0` form), and its handler tolerates items in the selection that do not. A mixed
+    selection can therefore show Keep Offline and Free Up Space together; when it does they are
+    placed in different plist declaration groups and neither is styled as the other's counterpart,
+    per `DESIGN.md` §"What the interface must never imply". Whether declaration order actually
+    produces separated groups is Q6; if it does not, this requirement reduces to naming and copy.
 
 **Dispatch and process boundaries**
 
-18. Fire-and-forget actions are implemented in
+19. Fire-and-forget actions are implemented in
     `performAction(identifier:onItemsWithIdentifiers:completionHandler:)` and call the completion
     handler exactly once, on every path including early error returns.
-19. `performAction` must not block on network I/O for longer than it takes to enqueue durable work.
+20. `performAction` must not block on network I/O for longer than it takes to enqueue durable work.
     Long-running work is handed to the durable queue and reported through the existing progress and
     error surfaces, not by holding the completion handler open.
-20. Actions requiring the general pasteboard or opening a URL (R13, R14) are performed by the host
-    app over the existing host↔extension channel, because an App Extension sandbox does not permit
-    `NSWorkspace` URL opening. If the host is not reachable, the action fails with a user-visible
-    error rather than silently succeeding.
-21. UI-bearing actions present through `FPUIActionExtensionViewController.prepare(forAction:
+21. Actions requiring the general pasteboard or opening a URL (R14, R15) are performed by the host
+    app, because an App Extension sandbox is **assumed** not to permit `NSWorkspace` URL activation
+    — an assumption, not a cited fact; Q5 holds the same doubt open for the pasteboard.
+    **The channel runs extension → host, the opposite direction to the one SCR-0008 defines.**
+    SCR-0008 specifies `NSFileProviderManager.getService(named:for:)` /
+    `NSFileProviderServicing.supportedServiceSources(for:)`: the extension vends, the host calls.
+    That pair gives the extension no way to reach the host. This spec therefore depends on an
+    extension→host mechanism that no spec owns — expected shape is a request record written to the
+    shared App Group container plus a Darwin notification the host observes. Q7 settles the shape
+    and the owner.
+22. The host may not be running: SCR-0008 describes an `LSUIElement` agent that is "never required
+    for sync to run". R14 and R15 must therefore either launch it or fail. The chosen behaviour is
+    to fail with a user-visible error naming the host app — never to succeed silently, and never to
+    leave the pasteboard holding a stale value from an earlier copy. Launching the host from an
+    extension is not assumed to be permitted; if Q7 establishes that it is, this requirement relaxes.
+23. UI-bearing actions present through `FPUIActionExtensionViewController.prepare(forAction:
     itemIdentifiers:)` and terminate with exactly one of `completeRequest()` or
-    `cancelRequest(withError:)`. Cancelling must leave no partial work queued.
+    `cancelRequest(withError:)`. Cancelling must leave no partial work queued and no pin-set write
+    committed.
 
 **Pre-flight alert**
 
-22. A pre-flight alert is declared in `Info.plist` against `app.scrim.action.keepOffline`, with its
+24. A pre-flight alert is declared in `Info.plist` against `app.scrim.action.keepOffline`, with its
     activation criterion testing `app.scrim.needsPinPreflight == YES`.
-23. The alert states the real byte count and item count of what will be downloaded, the resulting
-    free space, and that the download resumes across sleep and restart — per
-    `finder-preflight-alert.html`. Its confirm button reads "Keep offline", never "OK" (DESIGN.md
-    §Writing).
-24. If the plist alert's message string cannot interpolate per-item values (see Open questions),
-    Keep Offline above the warn threshold is instead routed to the FileProviderUI extension, which
-    presents the same content as a real view. The static plist alert is not shipped with a placeholder
-    number in place of a real one.
-25. When the pinnable subtree cannot fit (A3 block threshold), the pin is refused before any download
-    is scheduled and the "Not enough room" state from the mock is shown with both real figures.
-26. Cancelling the pre-flight alert schedules nothing and leaves the pin set unchanged.
+25. The alert states the real byte count and item count of what will be downloaded, the resulting
+    free space (`finder-preflight-alert.html`), and that the download resumes across sleep and
+    restart — sleep per the mock ("resumes if you close the lid"), restart per `DESIGN.md`
+    §"The asymmetry the interaction model must express" ("durable resume across a restart"); the
+    mock alone does not support the restart half. Its confirm button reads "Keep offline", never
+    "OK" (`DESIGN.md` §Writing — "Buttons say the outcome, never 'OK'").
+26. **The per-item flag does not cover a multi-item selection.** `needsPinPreflight` is set per
+    folder (R8), so a selection of many individually-small unpinned items — 3,000 files at 20 MB is
+    60 GB — sets it on none of them and no plist criterion fires. Keep Offline's handler therefore
+    computes the selection aggregate before scheduling anything, and where the aggregate crosses a
+    warn or block threshold in A3 it routes to the FileProviderUI extension and presents the same
+    content as R25 and R28 as a real view. The plist alert is an optimisation for the single-folder
+    case, never the only gate.
+27. If the plist alert's message string cannot interpolate per-item values (Q2), Keep Offline above
+    the warn threshold is instead routed to the FileProviderUI extension, which presents the same
+    content as a real view. The static plist alert is not shipped with a placeholder number in place
+    of a real one.
+28. When the pinnable subtree or the selection aggregate cannot fit (A3 block threshold), the pin is
+    refused before any download is scheduled and the "Not enough room" state from the mock is shown
+    with both real figures.
+29. Cancelling the pre-flight alert schedules nothing and leaves the pin set unchanged.
 
 **Packaging**
 
-27. The FileProviderUI extension is a distinct target in `apps/macos/project.yml`, embedded in the
+30. The FileProviderUI extension is a distinct target in `apps/macos/project.yml`, embedded in the
     host app, sharing the App Group and keychain access group with the File Provider extension.
-28. `com.apple.developer.fileprovider.testing-mode` does not appear in either extension's release
-    entitlements (`SYNTHESIS.md` §Entitlements).
-29. All declared actions are available on macOS 14 and later; no action depends on a symbol
-    introduced after macOS 14.
+31. `com.apple.developer.fileprovider.testing-mode` does not appear in either extension's release
+    entitlements — `SYNTHESIS.md` §"Facts to design against", Entitlements paragraph ("dev-only and
+    **must be stripped before TestFlight/MAS**").
+32. All declared actions are available on macOS 14 and later, matching
+    `apps/macos/project.yml` (`options.deploymentTarget.macOS: "14.0"`); no action depends on a
+    symbol introduced after macOS 14. This does not contradict `SYNTHESIS.md`'s "Target the macOS 15
+    API set" — that names the newest API set worth relying on given Tahoe adds nothing to File
+    Provider, not a deployment floor. Both mechanisms here predate 14; `NSFileProviderCustomAction`
+    is macOS 11+ (`claude-local.md` §3.3).
 
 ## Acceptance criteria
 
 - **AC1** — Every declared action in `Info.plist` has a non-empty
-  `NSExtensionFileProviderActionActivationRule`. Asserted by a unit test that parses both extensions'
-  `Info.plist` and fails on any action missing the key or holding an empty string.
-- **AC2** — Every activation rule parses as an `NSPredicate` (`NSPredicate(format:)` does not throw)
-  and either equals `TRUEPREDICATE` or contains a `fileproviderItems` SUBQUERY. Unit test.
+  `NSExtensionFileProviderActionActivationRule`. Asserted by a unit test that parses the
+  `Info.plist` of both declaring targets — the File Provider extension and the FileProviderUI
+  extension; the host declares none (R5) — and fails on any action missing the key or holding an
+  empty string.
+- **AC2** — Every activation rule parses as an `NSPredicate` and either equals `TRUEPREDICATE` or
+  contains a `fileproviderItems` SUBQUERY. **`NSPredicate(format:)` is not throwing in Swift** — a
+  malformed format string raises `NSInvalidArgumentException`, which Swift cannot catch, so a test
+  written as "`NSPredicate(format:)` does not throw" either crashes the test process or passes
+  vacuously. The assertion runs each rule through an Objective-C `@try`/`@catch` shim compiled into
+  the test target and fails on a caught exception. That shim is a deliverable of this spec.
 - **AC3** — Each rule evaluated against synthetic `fileproviderItems` dictionaries yields the
   expected visible/hidden result for: a cloud-only folder, a pinned folder, a Workspace doc, an item
   with a conflict, an item with failed uploads, a mixed selection. Table-driven unit test, no device.
-- **AC4** — Every action identifier declared in a plist has a matching handler; every handler has a
-  matching declaration. Test fails on either orphan.
+- **AC4** — Every action identifier declared in a plist has a matching handler — a `performAction`
+  branch or an FPUI view-controller case — and every handler has a matching declaration. Test fails
+  on either orphan.
 - **AC5** — `performAction` calls its completion handler exactly once on success, on a Drive error,
   on an unknown identifier, and on an empty identifier set. Asserted with a counting spy.
 - **AC6** — Keep Offline invoked on a Workspace doc produces zero `fetchContents` calls and zero
-  download scheduling, and returns the explanatory cancellation.
+  download scheduling, and terminates in `completeRequest()` after the explanation is acknowledged
+  (R11) — not in `cancelRequest(withError:)`. Asserted with a spy on the FPUI request lifecycle.
 - **AC7** — Copy Drive Link on a cloud-only item leaves `isDownloaded == false` afterwards and puts
-  the item's exact `webViewLink` on the pasteboard. Device-gated for the pasteboard half; the
-  no-materialization half is asserted against a fake provider off-device.
-- **AC8** — Open in Google Drive on a cloud-only item produces zero `fetchContents` calls.
-- **AC9** — Pinning a folder whose subtree exceeds the warn threshold presents the pre-flight alert
-  carrying the same byte and item counts the pin set computes for that folder (equality assertion
-  against the store, not a screenshot). Device-gated.
+  on the pasteboard the exact string the durable store holds in that item's `webViewLink` field
+  (R9), read from the store inside the assertion rather than compared against a literal.
+  Device-gated for the pasteboard half; the no-materialization half is asserted against a fake
+  provider off-device.
+- **AC8** — Open in Google Drive on a cloud-only item produces zero `fetchContents` calls and zero
+  Drive API calls, reading the URL from the store (R9). Fake provider, off-device.
+- **AC9** — Pinning a folder whose subtree exceeds the warn threshold presents a pre-flight carrying
+  the same byte and item counts the pin set computes for that folder, asserted by equality against
+  the store rather than by screenshot. The assertion branches on the route taken, because Q2 has not
+  established that the plist route can carry dynamic values at all:
+  (a) **FPUI route** (R26, and R27 if Q2 resolves negative) — assert on the view model the
+  controller is handed, off-device;
+  (b) **plist route** — the system draws the alert and no test can read its rendered text, so the
+  assertion is on the substitution values passed to the alert configuration, plus one device-gated
+  screenshot recorded as evidence rather than as a passing gate.
 - **AC10** — Pinning a folder that exceeds the block threshold schedules no downloads and leaves the
   pin set unchanged.
 - **AC11** — Cancelling the pre-flight alert leaves the pin set and the download queue unchanged.
-- **AC12** — Export Copy… and Resolve Conflict… launch the FileProviderUI extension; the File
-  Provider extension process performs no UI work and its `performAction` is not entered for those
-  identifiers. Device-gated, asserted from the process log.
-- **AC13** — Release archive of both extensions contains no
+- **AC12** — Export Copy… and Resolve Conflict… run in the FileProviderUI extension. Asserted by
+  three checks, none of which is "the extension performs no UI work" — an absence a process log
+  cannot establish: the File Provider extension's `performAction` is not entered for those two
+  identifiers (counting spy, off-device); those two identifiers appear only in the FileProviderUI
+  extension's `Info.plist` (AC4's parser); and an `FPUIActionExtension` process exists for the
+  request while the File Provider extension binary links no AppKit window entry point (device-gated,
+  from the process list plus a linked-framework check).
+- **AC13** — Release archive of both extension targets contains no
   `com.apple.developer.fileprovider.testing-mode` entitlement. Asserted in the build script.
+- **AC14** — Every FPUI action path terminates in exactly one of `completeRequest()` or
+  `cancelRequest(withError:)` — counting spy across the success, user-cancel and error paths — and a
+  cancelled path leaves the durable queue empty and the pin set byte-identical to its pre-invocation
+  state (R23).
+- **AC15** — Keep Offline on a multi-item selection whose aggregate crosses the warn threshold
+  presents the pre-flight even though no single item carries `needsPinPreflight` (R26); the same
+  selection crossing the block threshold schedules nothing. Off-device against a fake provider with
+  a synthetic 3,000-item selection.
+- **AC16** — Copy Drive Link and Open in Google Drive with the host unreachable produce a
+  user-visible error and leave the pasteboard unmodified (R22). Asserted with the host channel
+  stubbed to fail.
 
 ## Out of scope
 
-- The behaviour behind each action: pinning (SCR-0015), eviction (SCR-0016), Workspace export
-  (SCR-0011), retry (SCR-0018), conflict resolution (SCR-0017). This spec covers declaration,
-  predicates, dispatch and the pre-flight gate only.
+- The behaviour behind each action: eviction (SCR-0016), Workspace export (SCR-0011), retry
+  (SCR-0018), conflict resolution (SCR-0017), and pinning (no owner — Q9). This spec covers
+  declaration, predicates, dispatch and the pre-flight gate only.
 - **Share…**, which appears in `finder-context-menu.html`. It is treated as Finder's own share item,
   not a Scrim-declared action. Declaring a Drive-permissions sharing UI is a separate feature.
 - Keyboard shortcuts for context-menu actions — no documented plist key exists.
 - Badges and decorations (SCR-0009), the menu bar surface (SCR-0008), FinderSync overlays.
 - Toolbar or menu-bar-app equivalents of these actions.
+- Defining the extension→host channel R21 depends on. This spec states the requirement and the
+  direction; Q7 assigns the owner.
 
 ## Assumptions
 
 - **A1** — The user-facing name is "Keep Offline", per the brief, the mock and DESIGN.md;
   `INDEX.md` row 28's "Keep Downloaded" is the research's wording, not the product's.
-- **A2** — A host↔extension channel already exists or is being built under SCR-0001/SCR-0008, and
-  R20 uses it rather than defining one.
-- **A3** — Thresholds, pending owner confirmation: **warn** when the pinnable subtree is ≥ 5 GB or
-  ≥ 2,000 items; **block** when subtree bytes would leave less than 10 GB free. Both are constants in
-  one place so they can be changed without touching predicates, since R8 keeps the size test out of
-  the plist.
+- **A2** — ~~A host↔extension channel already exists or is being built under SCR-0001/SCR-0008.~~
+  **Withdrawn on review.** The channel SCR-0008 defines runs host→extension only; no extension→host
+  path exists in any spec. R21 and R22 now carry the gap explicitly and Q7 assigns it.
+- **A3** — Thresholds, pending owner confirmation: **warn** when the pinnable subtree or the
+  selection aggregate is ≥ 5 GB or ≥ 2,000 items; **block** when the bytes would leave less than
+  10 GB free. Both are constants in one place so they can change without touching predicates, since
+  R8 keeps the size test out of the plist. Consistent with the mock's block specimen (41.8 GB
+  wanted, 12 GB free). Unconfirmed — see Q1.
 - **A4** — Recursive subtree size is already available from the durable store; this spec does not
-  define how it is computed.
+  define how it is computed. It is not named in SCR-0001 or SCR-0005 either — if it is still absent
+  when planning starts it joins Q9's dependency set.
 - **A5** — `userInfo` keys are namespaced `app.scrim.*` to match the bundle id, and predicates quote
   them (`$fileproviderItem.userInfo."app.scrim.isPinned"`) because they contain dots.
-- **A6** — Workspace docs are identified by Drive MIME type upstream of this feature (SCR-0011).
+- **A6** — Workspace docs are identified by Drive MIME type (`application/vnd.google-apps.*`)
+  upstream of this feature, under SCR-0011.
 
 ## Open questions
 
 - **Q1** — What size threshold triggers the pre-flight alert (the brief's own question): the A3
   defaults, a fraction of free disk, or a user-visible setting? `settings-offline.html` has no
-  control for it today.
+  control for it today. **Blocking** — A3 is unconfirmed and AC10/AC15 assert against it.
 - **Q2** — Does the `Info.plist` pre-flight alert support `NSStringFormat` / `NSStringFormatValues`
   interpolation from `userInfo`, as decoration `LocalizedTitle` does? Undocumented for alerts.
-  R24 is the fallback; this needs a device test before the plist route is committed to.
+  R27 is the fallback; this needs a device test before the plist route is committed to.
 - **Q3** — Is there any documented or observable way to show a custom action **disabled** rather than
-  absent? R10 assumes not. If one exists it is strictly better and R9/R10 should change.
+  absent? R11 assumes not. If one exists it is strictly better and R10, R11 and both mock
+  divergences should change.
 - **Q4** — Does `NSExtensionFileProviderActionName` interpolate per-selection values, which would
   restore the mock's "Retry 2 failed items"?
-- **Q5** — Is `NSPasteboard.general` writable from a File Provider extension's sandbox? R20 routes
-  through the host on the assumption it is not; if it is, R20 can be simplified for R13.
+- **Q5** — Is `NSPasteboard.general` writable from a File Provider extension's sandbox, and is
+  `NSWorkspace` URL activation permitted there? R21 routes through the host on the assumption
+  neither is; if either is, R21/R22 simplify and Q7 shrinks.
 - **Q6** — Ordering and separators: does the system honour plist declaration order for grouping, or
-  is the mock's three-group layout unachievable?
+  is the mock's three-group layout unachievable? R18's separation clause depends on the answer.
+- **Q7** — Which spec owns the extension→host channel R21 depends on, and is a Darwin notification
+  plus an App Group request record the right shape? SCR-0008's `NSFileProviderServicing` pair runs
+  the other way. **Blocking** — two of seven actions have no dispatch mechanism until this is
+  answered.
+- **Q8** — Does SCR-0005 add `webViewLink` to its persisted field set (R9), or does this spec carry
+  its own sidecar table? Its spec does not name the field today, and R14/R15 cannot meet R20 without
+  it.
+- **Q9** — Which id productionises pinning? SCR-0015 is a spike that ships nothing user-facing and
+  `LEDGER.md` allocates no successor, yet Keep Offline, the pre-flight gate and AC9/AC10/AC11/AC15
+  all read or write a pin set no shipping spec creates. **Blocking** — needs a new ledger id
+  allocated at triage.
+- **Q10** — Does returning `cancelRequest(withError:)` from an FPUI controller cause Finder to draw
+  its own error alert over the presented sheet? R11 sidesteps the question by completing instead; a
+  device test would confirm the reasoning.
 
 ## Risks
 
-- **R-a** — The mock's disabled Keep Offline is not expressible as declared. R10's route (show it,
+- **R-a** — The mock's disabled Keep Offline is not expressible as declared. R11's route (show it,
   then explain on invoke) trades a quieter menu for a click. If the owner prefers the item hidden on
-  Workspace docs, the DESIGN.md teaching moment is lost and the copy needs rewriting.
+  Workspace docs, the DESIGN.md correction is lost and the copy needs rewriting.
 - **R-b** — The pre-flight alert may not carry dynamic numbers (Q2), in which case the plist route
   degrades to a static warning and the real alert has to come from the UI extension — moving Keep
-  Offline across the process boundary and changing its latency profile.
+  Offline across the process boundary and changing its latency profile. R26 already forces that
+  route for multi-item selections, so the UI-extension path is on the critical path regardless of
+  how Q2 resolves.
 - **R-c** — Predicate evaluation happens in Finder against the `userInfo` last published for an item.
   Stale `userInfo` yields a menu that disagrees with reality (Free Up Space on an item with nothing
   local). Every state change that flips a key in R6 must republish the item.
 - **R-d** — `userInfo` is carried on every enumerated item, so seven keys per item is a size cost at
-  100k+ items and a memory cost in an extension with no documented limit (`SYNTHESIS.md`). Keep the
-  dictionary to booleans; no strings, no nested payloads.
+  100k+ items and a memory cost in an extension with no documented limit (`SYNTHESIS.md` §"What
+  nobody knows"). Keep the dictionary to booleans; no strings, no nested payloads — which is why R9
+  puts `webViewLink` in the store rather than here.
 - **R-e** — Predicate string errors fail silently by hiding the action. Without AC1–AC3 the failure
   mode is an invisible menu that looks like a build problem, which is exactly the "cost people days"
-  case the research names.
-- **R-f** — Most acceptance criteria that matter (pre-flight, UI extension launch, pasteboard) are
-  device-gated; off-device tests can only prove declaration and predicate logic.
+  case the research names. AC2's exception shim is what makes that gate real rather than vacuous.
+- **R-f** — Most criteria that matter over the plist route (pre-flight rendering, UI extension
+  launch, pasteboard) are device-gated; off-device tests can only prove declaration, predicate logic
+  and dispatch routing.
+- **R-g** — Two of seven actions (Copy Drive Link, Open in Google Drive) depend on a process the
+  product elsewhere treats as optional. `DESIGN.md` states quitting the menu bar app must not stop
+  sync; it says nothing about menu actions, and under R22 quitting it does break these two. If that
+  is unacceptable, Q5 has to resolve in favour of the extension acting directly, or the two actions
+  leave this release.
+- **R-h** — This spec reaches beyond "the menu surface and the dispatch" in three places it cannot
+  avoid: R6 imposes a `userInfo` contract on every enumerated item (shared with SCR-0009), R9 changes
+  SCR-0005's persisted fields, and R21 needs a channel no spec owns. Each is named rather than
+  absorbed, but a planner should expect cross-spec edits, not a self-contained feature.
+
+## Review log
+
+- **2026-08-15 — adversarial spec review, in-family (Claude).** The out-of-family lane
+  (`codex gpt-5.6-sol`) is rate-limited until 2026-08-20, so this spec was reviewed by the same
+  model family that wrote it. **Logged downgrade:** shared-family blind spots — a plausible-sounding
+  API claim, a shared misreading of a cited section — are the failure mode this review is least able
+  to catch. Re-run out-of-family after 2026-08-20 before this spec is treated as evidence-complete.
+  Changes made: withdrew A2; added R9, R22, R26 and AC14–AC16; rewrote AC2, AC9 and AC12 into
+  assertable form; split the mock-divergence section from two cases to three; opened Q7, Q8, Q9, Q10;
+  relabelled R3, R4 and R21 as design decisions rather than cited framework constraints; corrected
+  five citation locators.

@@ -140,28 +140,51 @@ discard the local copy.
 6. The conflict copy's name shall be `<base> (conflicted copy — <machine> — <d MMM>)<ext>`, where
    `<machine>` is the host's local machine name and `<d MMM>` is the local date, matching
    `finder-conflict-copy.html`. Any extension is preserved at the end; a name with no extension takes the
-   suffix directly. Naming shall be a pure function of (original name, machine name, date, disambiguator).
+   suffix directly. Naming shall be a pure function of (original name, machine name, date, disambiguator)
+   **under a fixed formatter locale**: `<d MMM>` shall be rendered with `en_US_POSIX` and the host's
+   current time zone, never the user's display locale. Without the locale pin the function is not pure —
+   locale is a hidden fifth input — and AC3's literal expectation fails on any non-English test machine.
+6a. The machine name shall be sanitised before it enters a filename: path separators, control characters
+   and leading/trailing whitespace removed, and the segment truncated to 64 UTF-8 characters. A machine
+   name is user-settable free text and reaches this function unvalidated; a "pure function" that can emit
+   `Luke/work.pdf` is a correctness bug, not a naming preference. Sanitisation is part of the pure
+   function and is asserted by AC3.
 7. Before upload, the candidate name shall be checked **case-insensitively** against the parent's existing
    children; on collision a numeric disambiguator shall be appended inside the parenthetical
    (`… — 14 Aug 2)`), incrementing until unique. A second conflict on the same file on the same day
-   therefore produces a second distinct file, never a replacement.
+   therefore produces a second distinct file, never a replacement. The date carries no year, so two
+   conflicts on the same file on the same calendar day of different years also collide and are separated
+   by the same disambiguator; this is accepted, and the record (clause 14) carries the full timestamp.
 8. The conflict copy shall be uploaded and confirmed by Drive **before** the `modifyItem` completion
    handler is called. If the upload fails for any reason, the handler shall complete with
    `NSFileProviderError.localVersionConflictingWithServer` and shall not return the server item, so the
-   system retains the local copy and retries.
+   system retains the local copy and retries. **R7 governs how long this handler may block**; the
+   ordering is not negotiable, the blocking duration is the open risk.
 9. On successful upload, the completion handler shall return the **server's** item as the final state for
-   the original identifier, with `contentVersion` derived from the server's `headRevisionId` and
-   `metadataVersion` from the server's `version`. The original Drive file shall not be written to.
+   the original identifier, with `contentVersion` and `metadataVersion` computed from the server record by
+   the canonical derivation settled under B1. The original Drive file shall not be written to.
 
 ### Case disambiguation
+
+> **Ownership note.** `spec-SCR-0005.md` clause 6 *already* requires that "siblings differing only by case
+> are emitted with deterministically disambiguated filenames", citing the same `claude-local.md` §5.5. Two
+> specs requiring the same behaviour with two different determinism rules is how the local tree ends up
+> oscillating. Ownership is hereby split: **SCR-0005 owns emitting the disambiguated name during
+> enumeration; SCR-0017 clause 11 supplies the canonical-sibling rule SCR-0005 applies.** SCR-0005 clause 6
+> must be edited to point here in the same change that plans this spec; until it is, clauses 10–12 are a
+> duplicate requirement, not an addition.
 
 10. During enumeration, siblings within one parent whose filenames are equal under case-insensitive
     comparison shall be detected and all but one shall be presented under a locally disambiguated
     filename. Item identity remains the Drive `fileId` throughout; the disambiguation is presentational.
 11. The canonical sibling (the one that keeps its Drive name) shall be selected deterministically from
-    immutable Drive fields — ascending `createdTime`, ties broken by ascending `fileId` — so repeated
-    enumerations of an unchanged folder produce byte-identical names and the local tree does not
-    oscillate.
+    `createdTime` ascending, ties broken by ascending `fileId`, so repeated enumerations of an unchanged
+    folder produce byte-identical names and the local tree does not oscillate. **`fileId` stability is
+    established by the corpus (`openai-gpt56.md` §1.5, SCR-0005 clause 3); `createdTime` immutability is
+    not** — no reviewed source states whether `files.update` may write `createdTime`. If it can, a remote
+    metadata edit can flip the canonical sibling and rename files under the user, which is exactly R4.
+    Q6 settles it; if `createdTime` proves writable, the rule degrades to `fileId` ascending alone, which
+    is deterministic under the corpus without further evidence.
 12. Disambiguation shall never rename the file in Drive. No `files.update` is issued to resolve a
     case-only collision.
 
@@ -169,8 +192,11 @@ discard the local copy.
 
 13. Items with a `application/vnd.google-apps.*` MIME type shall be excluded from content-conflict
     detection: no checksum comparison, no conflict copy, no export-versus-original comparison. Their
-    local representation is the web-shortcut stub owned by SCR-0011, and a divergence in the stub is
-    resolved by rewriting the stub from the server record.
+    local representation is the web-shortcut stub owned by SCR-0011, and this spec asserts nothing about
+    how that stub is versioned or repaired — `spec-SCR-0011.md` clauses 10–12 own it, and clause 12 there
+    already rejects a local write to a stub at the `fileSystemFlags` layer before any `modifyItem` with
+    contents can reach this spec. (An earlier draft required "rewriting the stub from the server record"
+    here; that is SCR-0011's requirement to make, and this spec lists SCR-0011 as out of scope.)
 
 ### The record and its resolution
 
@@ -186,56 +212,115 @@ discard the local copy.
     kept` pill, and the conflict copy's name in the mono face.
 17. `Keep mine` shall swap the two Drive names — the conflict copy takes the original name and the
     server's file takes the conflict name — and close the record. `Keep theirs` shall close the record
-    and change no names. `Compare` shall reveal both files in Finder.
+    and change no names. `Compare` shall reveal both files in Finder. **Scope note:** the brief asks only
+    that "resolving from the menu bar removes the record without deleting user data". The name swap is an
+    addition this spec makes, derived from A2 and the mock's button labels, and it is the only mutating
+    Drive operation in the feature (2 × `files.update`, 50 units each) with a genuine partial-failure
+    hazard (R5). It is retained because `Keep theirs` and `Keep mine` are otherwise indistinguishable —
+    both would be pure record-closes — which would make the mock's two buttons a lie. Flagged so the plan
+    can cost it and so it is a deliberate widening rather than a silent one.
+17a. The `Keep mine` swap shall be ordered rename-conflict-copy-to-a-temporary-name → rename-server-file-
+    to-the-conflict-name → rename-temporary-to-the-original-name, so no intermediate state leaves both
+    files without a distinguishing name, and it shall be journalled in the SCR-0001 store before the first
+    rename so a crash mid-swap is recoverable. Any failure shall reopen the record and leave the swap
+    partially applied but describable, never close it. The temporary-name route is used unconditionally
+    rather than relying on A4's assumption that Drive permits duplicate names in one parent. **AC14** is
+    the guard.
 18. No resolution action shall delete, trash or overwrite either file. Closing a record removes only the
     record and the needs-attention state.
 19. Copy across every conflict surface shall follow `DESIGN.md`: about the user's Drive and this Mac
     rather than our sync engine, no blame, buttons naming their outcome. Nothing in the UI may state or
-    imply that choosing resolved the conflict by discarding a version. `--lamp` is used only for the
-    `both kept` pill, per the mock.
-20. A conflict record shall auto-close if either referenced file no longer exists in Drive (the user
-    deleted one), without user action and without an error.
+    imply that choosing resolved the conflict by discarding a version. **The `both kept` pill's colour is
+    blocked on B2** — it is `--lamp` in `menubar-conflicts.html` and `DESIGN.md` reserves `--lamp` for
+    materialization, while SCR-0009 clause 4 and `finder-conflict-copy.html` both use `--bad` for this
+    condition. This spec does not ratify the mock; whichever way B2 lands, the conflict condition shall
+    carry **one** colour across Finder and the menu bar.
+20. A conflict record shall auto-close if either referenced file is **permanently deleted** from Drive,
+    without user action and without an error. **Trashing is not deletion for this purpose**: SCR-0005
+    clause 16 reports trashed items through `didDeleteItems(withIdentifiers:)`, so a naive "no longer
+    enumerable" test would close a record for a file the user can still restore, and silently clear the
+    needs-attention state on the surviving side. Trashing either file shall leave the record open and mark
+    it so in the menu bar. **AC10** asserts both halves.
+20a. When a record auto-closes because one side was permanently deleted, the closure shall be observable
+    in the menu bar's history for at least one session rather than vanishing, so a user who deletes the
+    wrong file is not left with no trace that a conflict existed. Silent disappearance of a
+    needs-attention state the user did not act on is indistinguishable from a bug.
 
 ### Honesty about the mechanism
 
 21. Nothing in code comments, log lines, UI copy or marketing shall describe the clause 1 comparison as a
     conditional write, compare-and-swap or atomic update. It is read-then-write detection with a residual
-    race window (R1).
+    race window (R1). **AC15** is the gate — a repo-wide lint, not a review note; AC12 covers UI strings
+    only and cannot see a comment or a marketing page.
 22. No conditional-request header (`If-Match`, `If-Unmodified-Since`, or equivalent) shall be relied on
     for `files.update` correctness. Any experiment with one is a spike whose result is recorded, not a
     dependency.
 
 ## Acceptance criteria
 
-- **AC1** — Concurrent edit: modify a file locally while a different edit lands in Drive; after settle,
-  the parent contains two files, the original under its original name holding the remote bytes, and a
-  conflict-named file holding the local bytes byte-for-byte. Neither file's content is a mix.
-- **AC2** — Byte-identical re-save produces no conflict record and no new Drive file. Table-driven over
-  (same bytes, later mtime) and (same bytes, remote `version` advanced by a metadata-only change).
+- **AC1** — Concurrent edit: modify a file locally while a different edit lands in Drive; after the
+  settle window fixed by Q2, the parent contains two files, the original under its original name holding
+  the remote bytes, and a conflict-named file holding the local bytes byte-for-byte. Neither file's
+  content is a mix (asserted by hashing both against the two known inputs, not by inspection).
+- **AC2** — Byte-identical re-save produces no conflict record and no new Drive file. Two layers, both
+  required: (a) table-driven unit coverage over (same bytes, later mtime) and (same bytes, remote
+  `version` advanced by a metadata-only change); and (b) **an integration pass driven by real application
+  saves — TextEdit, Preview and one Office app — against a live domain**, because R3's failure mode is a
+  checksum that is absent or stale for a class of files, which synthesised writes cannot reproduce.
+  Layer (b) is what R3 names as the guard; without it AC2 asserts only that our own test fixture agrees
+  with itself.
 - **AC3** — Naming is a pure function: unit test asserts
   `("Quarterly plan.pdf", "MacBook", 2026-08-14, nil)` → `Quarterly plan (conflicted copy — MacBook —
   14 Aug).pdf`; extensionless and multi-dot inputs preserve the correct suffix boundary; disambiguator
-  `2` renders inside the parenthetical.
+  `2` renders inside the parenthetical. The suite shall run under at least one non-English locale
+  (`fr_FR`) and produce the identical English month abbreviation, proving the clause 6 locale pin; and
+  shall assert clause 6a's sanitisation over a machine name containing `/`, a control character, leading
+  whitespace and 200 characters.
 - **AC4** — Case-insensitive uniqueness: given a parent already containing the exact conflict name in
   different case, the generated name differs and does not compare equal case-insensitively to any sibling.
 - **AC5** — Ordering: with the conflict-copy upload stubbed to fail, `modifyItem` completes with
-  `localVersionConflictingWithServer`, the local file still exists on disk with the local bytes, and no
-  Drive write occurred. This is the data-loss guard.
+  `localVersionConflictingWithServer`, the local file still exists on disk with the local bytes after the
+  Q2 settle window, **no conflict copy is committed to Drive, and the original file's content-identity
+  fields are unchanged from before the attempt**. (The earlier wording "no Drive write occurred" was
+  unassertable: the conflict-copy upload *is* a Drive write and is the very thing being stubbed — a
+  resumable session that opens and then fails has issued requests. The assertion is about what survives,
+  not about traffic.) This is the data-loss guard.
 - **AC6** — Two Drive files named `Report.pdf` and `report.pdf` in one folder both appear in Finder under
   distinct names, both open to their own content, and no `filenameCollision` is raised. Enumerating the
-  same folder ten times yields identical names each time.
+  same folder ten times yields identical names each time. Runs against a live domain, since the behaviour
+  under test is the forum-sourced framework claim graded in Context & evidence.
 - **AC7** — Disambiguation issues zero `files.update` calls (assert on the request log).
-- **AC8** — A Workspace-native item edited locally and remotely opens no conflict record and creates no
-  conflict copy.
+- **AC8** — A Workspace-native item that receives a local write attempt opens no conflict record and
+  creates no conflict copy, **and the write is rejected upstream by SCR-0011 clause 12's non-`.userWritable`
+  `fileSystemFlags` before reaching this spec's code path** — asserted by the absence of any `modifyItem`
+  with `.contents` for that identifier. (The earlier wording, "a Workspace-native item edited locally and
+  remotely", described a state SCR-0011 makes unreachable: a stub is not locally editable, so no test
+  could set it up.)
 - **AC9** — Record lifecycle: conflict opens → original item reports needs-attention; `Keep theirs`
   closes it → needs-attention clears, both files still exist with unchanged names; `Keep mine` closes it
   → the two Drive names have swapped and both files still exist.
-- **AC10** — Deleting either file in Drive closes the record within one change-poll cycle with no error
-  surfaced.
+- **AC10** — Deletion semantics, both halves: permanently deleting either file in Drive closes the record
+  within one SCR-0005 poll interval (15s–10min, default 30s — the test pins the interval) with no error
+  surfaced; **trashing** either file leaves the record open and marked, and untrashing restores the plain
+  state.
 - **AC11** — Records survive: open a conflict, kill the extension and the host app, relaunch; the menu
-  bar lists the same conflict with the same fields.
-- **AC12** — Copy lint over the conflict surfaces: no string asserts that a conflict was resolved,
-  discarded or overwritten; no button labelled "OK".
+  bar lists the same conflict with every clause 14 field byte-identical to before the kill (asserted
+  field-by-field against the store, not by eyeballing the row).
+- **AC12** — Copy lint over the conflict surfaces — **scope: the SwiftUI views and localisable strings
+  backing `menubar-conflicts.html` and `finder-conflict-copy.html`, enumerated by file path in the plan**
+  — no string asserts that a conflict was resolved, discarded or overwritten; no button labelled "OK".
+  The lint matches on user-facing string literals only; API symbols such as `signalErrorResolved(_:)` are
+  excluded by construction, or the lint fails on clause 15's own required call.
+- **AC13** — Upload race (clause 4): with an upload in flight, inject a remote change to the same file;
+  a conflict record opens with cause `upload-race`, the in-flight upload does not land on the remote
+  file, and the local bytes appear as a conflict copy.
+- **AC14** — `Keep mine` partial failure (R5): with the second rename stubbed to fail, the record is
+  **reopened, not closed**, both files still exist, and no state exists in which the two files share one
+  name or neither carries the original name. Asserted at each of the three rename boundaries in clause 17a.
+- **AC15** — Honesty lint (clause 21): a repo-wide grep gate over source, comments, log format strings,
+  `docs/MARKETING-FEATURES.md` and `apps/web` copy fails on "compare-and-swap", "atomic update",
+  "conditional write" or "CAS" appearing within the conflict-detection modules or in any public claim
+  about this feature.
 
 ## Out of scope
 

@@ -43,8 +43,10 @@ answer.
   SQLite WAL is safe and performant across a File Provider extension and its host on macOS, and
   Nextcloud ships XPC for control messaging rather than a shared database — weak evidence against
   the pattern on the hot path. `claude-local.md` §1.3 also records the concrete mechanic: WAL
-  across two sandboxed processes needs the `-shm` file and **write access to the directory, not
-  just the file**. `SYNTHESIS.md` lists this as disagreement 3 and says "resolve empirically".
+  across sandboxed processes needs the `-shm` file and **write access to the directory, not
+  just the file** — a sandbox-mediated condition, which is why the spike and AC4 cannot be
+  satisfied by unsandboxed processes. `SYNTHESIS.md` lists this as disagreement 3 and says
+  "resolve empirically".
 - **Unbounded `-wal` growth is the named failure mode.** `gemini.md` §1 reports a `-wal` file
   reaching 7 GB, and separately asserts that macOS throttles **background inactive applications** to
   ~24.86 KB/sec of sustained writes and force-kills an extension that exceeds it via a WAL "write
@@ -190,36 +192,86 @@ answer.
 
 ## Acceptance criteria
 
-- **AC1** A migration run against an empty database produces the head schema, and the recorded
+**Two harnesses, and the difference is load-bearing.** Criteria marked **[SPM]** run under
+`swift test` against the shared package (`docs/TESTING.md`) and prove schema, queue and API
+behaviour. Criteria marked **[ENTITLED]** require signed, sandboxed bundles carrying
+`com.apple.security.application-groups` and a real App Group container, because the mechanic under
+test is sandbox-mediated (`claude-local.md` §1.3) and an unsandboxed helper in a temp directory
+would pass them while proving nothing. An **[ENTITLED]** criterion asserted from an SPM helper is a
+failed criterion, not a passed one.
+
+**Reference machine.** "The dev machine" in AC5 and AC8 means the machine named in the R1 spike
+verdict, recorded there by model, chip, RAM and macOS build. Timing criteria are the **median of 5
+runs after one discarded warm-up run**, on a store built by the test, with no other fleet or build
+running. Re-measure and re-record when the reference machine changes; these are product-set
+targets, not platform guarantees.
+
+- **AC1** [SPM] A migration run against an empty database produces the head schema, and the recorded
   schema version equals the head version.
-- **AC2** For every released schema version there is a fixture database at that version; migrating
-  each one to head succeeds and preserves its rows.
-- **AC3** A test that populates the transfer queue, kills the writing process with `SIGKILL`
-  mid-transfer, and restarts it, finds every non-terminal row claimable again after the lease
-  timeout, and the duplicate-guard index rejects a second in-flight row for the same
-  `(fileId, direction, requested_version)`.
-- **AC4** Two OS processes writing concurrently to the same database for a fixed duration complete
-  with zero corruption, zero `SQLITE_BUSY` escapes past the retry policy, and no deadlock; the
-  database passes `PRAGMA integrity_check` afterwards.
-- **AC5** Under 10,000 sequential single-row write transactions the `-wal` file never exceeds 16 MB,
-  and within 5 seconds of the last write it is at or below 4 MB. (Product-set bounds — no platform
-  guarantee exists, per `openai-gpt56.md` §1.13.)
-- **AC6** After a full round trip that authenticates and syncs against a stub, a byte scan of the
-  database file, its `-wal` and its `-shm` finds no occurrence of the test refresh-token sentinel,
-  and no column in the head schema is named for a token or secret.
-- **AC7** One query returns every pin root with its item count and summed resident bytes.
-- **AC8** With 100,000 item rows loaded, a 1,000-row enumeration page returns in under 50 ms and
-  peak RSS of the test process stays under 100 MB on the dev machine. (Product-set targets.)
-- **AC9** A host-role handle exposes no compiling call site that writes items, anchors, transfers,
-  pins, conflicts or errors; a test asserts the host role can enqueue a command and cannot mutate
-  sync state.
-- **AC10** Error rows round-trip a non-fault class for rate limiting, automatic eviction and
+- **AC2** [SPM] The migration-fixture mechanism exists and is proven: a fixture database is captured
+  at each schema version, and migrating each captured fixture to head succeeds and preserves its
+  rows. *At this feature's completion there are zero released versions, so the "each released
+  version" half is vacuously satisfied;* what must actually pass now is a synthetic two-version
+  case — capture a fixture at v1, add a v2 migration, migrate the fixture forward, assert rows
+  preserved — plus a test that fails the build if a released version has no captured fixture.
+- **AC3** [SPM] A test populates the transfer queue, claims a row, writes byte progress, then kills
+  the writing process with `SIGKILL` at a **deterministic point** — after the lease claim and
+  progress write have committed and before any terminal-state write — using a test-configured lease
+  timeout of at most 2 s and a test-injectable clock. On restart, every non-terminal row is
+  claimable again once the lease has expired, and inserting a second in-flight row for the same
+  `(fileId, direction, requested_version)` is rejected by the partial unique index.
+- **AC4** [ENTITLED] Three entitled processes — one host-role, two extension-role on distinct
+  domains — run concurrently against one database for **60 s at a sustained ≥200 write
+  transactions/sec aggregate**, with each extension-role process also reading. The run completes
+  with: every operation returning within 10× the configured `busy_timeout` (this is the operational
+  definition of "no deadlock" — absence of deadlock is not directly observable); zero `SQLITE_BUSY`
+  errors surfacing past the retry policy to a caller; row counts matching what was written; and
+  `PRAGMA integrity_check` returning `ok` afterwards. The same scenario re-run with the host-role
+  process `SIGKILL`ed at 30 s also ends with `integrity_check` returning `ok`.
+- **AC5** [SPM] Under 10,000 sequential single-row write transactions, the `-wal` file size is
+  sampled after every 100 transactions and **no sample exceeds 16 MB**; after the last write, the
+  quiescence checkpoint (R15) fires and the file is at or below 4 MB within 5 s. Peak sampled size
+  is recorded in the test output so a regression is visible as a number, not only as a pass.
+  (Product-set bounds — no platform guarantee exists, per `openai-gpt56.md` §1.13.)
+- **AC6** [SPM] Two checks, both runnable without SCR-0002. (a) A distinctive sentinel string is
+  written through every public write API of the store (as an item name, a command payload, an error
+  message and a session URI), the database is checkpointed and closed, and a byte scan of the file,
+  its `-wal` and its `-shm` finds the sentinel **only** in the columns it was written to — proving
+  the scan itself detects what it is looking for. (b) No column, table or index name in the head
+  schema matches a stated denylist (`token`, `secret`, `refresh`, `credential`, `password`,
+  `client_id`, `code_verifier`), and no column is declared to hold credential material. *The
+  end-to-end variant — authenticate for real and scan for the live refresh token — is a
+  cross-feature check that belongs to SCR-0002's acceptance, not this one, because OAuth is out of
+  scope here.*
+- **AC7** [SPM] One query returns every pin root with its item count and summed resident bytes.
+- **AC8** [SPM] With 100,000 item rows loaded on the reference machine, a 1,000-row enumeration page
+  returns in under 50 ms (median of 5 runs, warm-up discarded), and resident memory attributable to
+  the store — measured as the delta between the harness's peak RSS with the store loaded and its
+  peak RSS on an empty run, so XCTest's own footprint is excluded — stays under 100 MB.
+  (Product-set targets.)
+- **AC9** [SPM] The host-role handle is a distinct type whose API surface contains no write member
+  for items, anchors, transfers, pins, conflicts or errors — asserted two ways, because Swift has no
+  built-in negative-compilation test: a test enumerates the host-role protocol's requirements and
+  asserts the set contains no member on a stated write-member list, and a committed fixture source
+  file exercising a host-role write is built by a script that **expects a compile failure** and
+  fails the check if it compiles. A positive test asserts the host role can enqueue a command and
+  that a sync-state mutation attempted through the shared coordinator with a host role is rejected
+  at runtime.
+- **AC10** [SPM] Error rows round-trip a non-fault class for rate limiting, automatic eviction and
   offline, and a fault class for at least one genuine failure, and repeated occurrences of one
-  condition produce a single row with an incremented count.
-- **AC11** The spike verdict from R1 exists as a written record with the measured evidence behind
-  it, and the implementation matches whichever branch it chose.
-- **AC12** Every checksum-consuming path is exercised with a Workspace-doc row whose checksum
-  columns are null, and does not report corruption or a mismatch.
+  condition produce a single row with an incremented count and a moved last-seen time.
+- **AC11** **Review gate, not a test.** `docs/spikes/SCR-0001-wal-spike.md` exists, states a verdict
+  of `shared-WAL` or `fallback-XPC`, and records the macOS build, hardware, the AC4 measurements and
+  the date behind it. A reviewer confirms the shipped implementation is the branch the verdict
+  chose. This is the one criterion here that a machine cannot settle, and it is labelled so rather
+  than dressed as an assertion.
+- **AC12** [SPM] The store's own read and write APIs round-trip a Workspace-doc row whose
+  `md5_checksum` and `sha256_checksum` are null without raising, and a schema test asserts both
+  columns are nullable and carry no `NOT NULL` or `CHECK` constraint that would reject null. The
+  store additionally exposes no API that returns "checksum mismatch" for a null input.
+  *Consumers of checksums live in the transfer and conflict engines, which are out of scope; the
+  obligation that they not read null as corruption (R6) is carried forward to SCR-0005 and the
+  conflict feature and cannot be discharged here.*
 
 ## Out of scope
 
@@ -231,7 +283,10 @@ answer.
   provides the durable pin set the mechanism reads and writes.
 - The menu-bar UI that renders this state (SCR-0008) and the error surfaces (SCR-0018).
 - Encryption at rest for the database. The store holds file metadata and no credentials; FileVault
-  is the disk-level control. Revisit only if a shipped requirement demands it.
+  is the disk-level control. Noted rather than assumed: `openai-gpt56.md` §1.2's ownership table
+  lists "optional database key material" under Keychain, so an encrypted store was contemplated by
+  the source this spec otherwise follows. Deferring it is a deliberate call, not an oversight, and
+  it is revisited if a shipped requirement or a customer commitment demands it.
 - Drive API client code, retry policy and rate-limit accounting; this spec stores their state.
 
 ## Assumptions
@@ -240,12 +295,23 @@ answer.
    are stated in SQLite terms so a raw `sqlite3` implementation would satisfy them equally; nothing
    above depends on a GRDB-specific feature.
 2. The store lives in the shared Swift package under `apps/macos/Sources/` (SPM `AppCore` or a new
-   sibling target), so `swift test` runs it without Xcode signing, per `docs/TESTING.md`.
+   sibling target), so `swift test` runs the **[SPM]** criteria without Xcode signing, per
+   `docs/TESTING.md`. The **[ENTITLED]** criteria cannot run there and need a separate signed
+   fixture; see Assumption 4.
 3. One database file for all domains, with a domain column where a row is domain-scoped. Multiple
-   accounts are one file, not one file each.
-4. The two-process concurrency and kill tests are driven from the SPM test target spawning a helper
-   executable, because the extension target does not exist yet. The tests are re-pointed at the real
-   extension when SCR-0004 lands.
+   accounts are one file, not one file each. This is the choice that makes the concurrent-writer set
+   N + 1 rather than 2 (Context & evidence), and it is the reason R1 and AC4 use three processes.
+   The alternative — one file per domain, which reduces every cross-domain write conflict to zero —
+   is rejected here only because R17's single-query pin occupancy and the host's single status read
+   would then have to fan out across files; if the R1 spike finds shared WAL marginal rather than
+   safe, revisiting this is cheaper than adopting R20.
+4. **The concurrency and kill criteria need an entitled fixture, not an SPM helper.** The extension
+   target does not exist yet (SCR-0004), so AC4 and the R1 spike run against a purpose-built set of
+   signed, sandboxed fixture bundles — one host-shaped and two extension-shaped, matching R1's
+   three-process topology — sharing an App Group and driven by a script. Spawning a plain executable from the SPM test target would exercise
+   ordinary filesystem SQLite and answer none of the question the spike exists for, so it is not an
+   acceptable substitute. The fixture is re-pointed at the real extension when SCR-0004 lands, and
+   until then the entitled criteria run on demand rather than in `swift test`.
 5. The brief's second open question — single-writer versus a transaction coordinator — is settled
    here as **both**: single logical writer plus one coordinator in shared code, per
    `openai-gpt56.md` §1.2. It is recorded as an assumption rather than a finding because that
@@ -259,8 +325,11 @@ answer.
   and its host on macOS? Unresolved in the literature (`claude-local.md` §1.3 INSUFFICIENT_EVIDENCE
   against `gemini.md` §1); R1 settles it empirically, and R20 is the fallback.
 - Is the ~24.86 KB/sec sustained background write throttle real on our target macOS versions, and
-  does it apply to a `fileproviderd`-hosted extension? The claim is community-forum sourced
-  (`gemini.md` §1 / Evidence Table) and unverified against Apple.
+  does a `fileproviderd`-hosted extension servicing a Finder request ever count as the "background
+  inactive application" the claim is scoped to? The number has no Evidence Table row in `gemini.md`
+  and its inline citation is an unattributed grounding redirect, so it is unverified against Apple
+  and against any named publisher. R1 measures our own sustained write rate; the number itself is
+  never designed to.
 - Does a stored Drive `startPageToken` ever expire? `SYNTHESIS.md` lists this as unknown and flags
   `perplexity.md`'s "does not expire" as undocumented. The validity flag in R7 exists so the answer
   can change without a migration.
@@ -273,10 +342,20 @@ answer.
   (R20) is a larger surface than a shared file, and every reader becomes an IPC client. Mitigated by
   holding the access-layer API fixed so only the implementation moves — but the schedule risk is
   real, and this is why R1 runs first.
-- **Silent corruption under a rare interleaving.** Two sandboxed processes over a group container is
-  exactly the case with no first-party benchmark. AC4 plus `PRAGMA integrity_check` is a tripwire,
-  not a proof; a corrupt store is indistinguishable from a sync bug at the UI, so a
-  rebuild-from-remote path (SCR-0014) is the real backstop.
+- **Silent corruption under a rare interleaving.** Several sandboxed processes over a group
+  container is exactly the case with no first-party benchmark, and the count grows with the number
+  of signed-in accounts. AC4 plus `PRAGMA integrity_check` is a tripwire, not a proof; a corrupt
+  store is indistinguishable from a sync bug at the UI, so a rebuild-from-remote path (SCR-0014) is
+  the real backstop.
+- **The harness proves the wrong thing.** The single most likely way this feature ships broken is an
+  entitled criterion quietly satisfied by an unsandboxed SPM helper: green suite, unanswered
+  question, and the failure surfaces later as field-only corruption. The [SPM]/[ENTITLED] split and
+  the explicit rule in Assumption 4 exist for that, and a reviewer should check *how* AC4 ran before
+  believing that it passed.
+- **`synchronous=NORMAL` promises less than "durable queue" sounds like.** R3 survives process
+  termination, which is what AC3 asserts, but a kernel panic or power cut can lose the last commits
+  — a claimed transfer, a fresh page token, a just-enqueued command. Recovery is re-derivation from
+  Drive, so anything whose loss would be unrecoverable must not live only in this store.
 - **WAL growth kills the extension in the field but not in the test.** The reported failure mode
   involves sustained load over long periods; a 10,000-transaction test may not reproduce it. Peak
   `-wal` size is worth carrying as a telemetry field rather than only a test assertion.
@@ -287,5 +366,16 @@ answer.
   are a cache of something the system owns, and eviction can happen without us. Any UI reading them
   as truth will eventually lie about disk usage; they must be reconciled, not trusted.
 - **Single-writer discipline is only enforced by our own API.** Nothing at the SQLite level stops a
-  future host-side code path from opening a write handle. AC9 catches it at the type level today;
-  it needs to stay a review rule.
+  future host-side code path from opening a write handle, and nothing stops two extension instances
+  from writing the same domain-scoped row if a domain column is ever forgotten. AC9 catches the
+  host case at the type level today; the cross-domain case is caught only by review.
+
+## Review record
+
+- **2026-08-15 — adversarial review, in-family (logged downgrade).** The out-of-family lane
+  (codex `gpt-5.6-sol`) is rate-limited until 2026-08-20, so this spec was refuted by the same model
+  family that wrote it. Findings applied: the per-domain extension-instance count, the R2/R20
+  contradiction, the mis-citation on R6, the overstated provenance of the ~24.86 KB/sec throttle,
+  the SPM-helper harness that could not prove AC4, AC6's dependency on out-of-scope OAuth, and the
+  unparameterised timing and negative-compilation criteria. Re-run out-of-family after 2026-08-20
+  before treating the spike design as settled.

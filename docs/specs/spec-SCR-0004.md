@@ -1,8 +1,9 @@
 # spec-SCR-0004 — Finder location per Google account
 
-**Status:** Triaged · **Surface:** macos · **Pipeline:** native / device-gated · **Priority:** P0
+**Status:** Triaged · needs input (see Open questions) · **Surface:** macos · **Pipeline:** native / device-gated · **Priority:** P0
 **Brief:** `docs/features-to-triage/consumed/SCR-fileprovider-domain-lifecycle.md`
 **Depends on:** SCR-0001 (shared durable store), SCR-0002 (Google sign-in + shared token storage)
+**Adversarial review:** 2026-08-15, **in-family** (out-of-family lane rate-limited until 2026-08-20) — see final Risk.
 
 ## Summary
 

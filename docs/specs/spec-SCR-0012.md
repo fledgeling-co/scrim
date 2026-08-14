@@ -3,6 +3,17 @@
 **Status:** Triaged · **Surface:** macos · **Pipeline:** native / logic-only · **Priority:** P2
 **Brief:** `docs/features-to-triage/consumed/SCR-thumbnails.md`
 
+> **Adversarial review, 2026-08-15 — in-family (logged downgrade).** This spec was refuted by a
+> Claude reviewer, the same model family that wrote it, because the out-of-family lane
+> (`codex gpt-5.6-sol`) is rate-limited until 2026-08-20. An in-family review shares the writer's
+> blind spots by construction: treat the clauses it left standing as less checked than the ones it
+> changed, and re-run out-of-family before this ships if the lane returns first. Findings applied
+> in place. **Three source claims were re-verified first-party during the review** — the SDK header
+> at `NSFileProviderReplicatedExtension.h:1067` (confirmed, SDK 26.5), the Drive `files` field
+> semantics (confirmed against the vendor page; the whole block turned out to have no corpus
+> backing), and the quota figures against `SYNTHESIS.md` (confirmed). **One open decision is left
+> for a human: the R14 trade-off** (see "Where this spec goes beyond the brief").
+
 ## Summary
 
 Adopt `NSFileProviderThumbnailing` on the replicated extension and serve every Finder thumbnail

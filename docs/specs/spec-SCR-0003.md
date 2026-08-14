@@ -90,8 +90,15 @@ canonical / Open Graph tags admitted by the last Out-of-scope bullet.
 - **R4.** Nav "Support" resolves to a `mailto:` on the monitored support address (see OQ4), not a
   stub page. It is an `<a>`, not a `<Link>` (CP §3).
 - **R5.** The footer links `/privacy` and `/terms` and is present on `/`, `/privacy` and `/terms`.
-- **R6.** `/privacy` and `/terms` keep their existing draft content but are restyled onto the
-  shared layout and footer. Their content is not rewritten in this feature (see OQ2).
+- **R6.** `/privacy` and `/terms` are restyled onto the shared layout and footer. Their content is
+  not rewritten in this feature (Out of scope; owner-owned per `docs/LAUNCH.md` § Legal).
+  **They ship behind `noindex` and are not submitted to Google's OAuth review until OQ5 is answered.**
+  As written, the drafts contradict the page they are linked from: R3 removes the sign-in affordance
+  because there is no account system, while `privacy/page.tsx:11,13` collects "Account email
+  addresses" and processes data "to sign you in", and `terms/page.tsx:11` has an `Accounts` section.
+  Restyling that pair into a linked, indexed footer is the failure this spec's own Risks section
+  calls "worse than shipping no page". Restyle now; publish for review only after the drafts and the
+  requested scopes agree.
 - **R7.** All page components are Server Components. `'use client'` appears only on a component
   with actual client reactivity (the theme toggle and the analytics click handler, if built).
 
@@ -153,19 +160,26 @@ canonical / Open Graph tags admitted by the last Out-of-scope bullet.
   offline, and cut "never removed to save space" if SCR-0015 has not landed.
 - **R18.** Headings stay claims rather than labels (DESIGN.md, Writing). The hero headline "Your
   whole Drive, taking up nothing" and section headings are kept from the mocks.
-- **R19.** The compatibility line reads the real artifact's values: macOS version floor, both
-  architectures, and the actual download size. The mock's `8.4 MB` is a placeholder and must not
-  ship unverified.
+- **R19.** The compatibility line is generated from one constant whose every field is read off the
+  built artifact, not off the mock: the macOS floor from `apps/macos/project.yml` `deploymentTarget`,
+  the architectures from `lipo -archs` on the signed binary, and the size from the notarized `.dmg`
+  on disk. The mock's `8.4 MB` is a placeholder. **"Apple silicon and Intel" is equally unverified** —
+  `project.yml` sets no `ARCHS`, so the binary's fatness is an assumption, and a page that promises
+  Intel support for an arm64-only build is a worse defect than a wrong byte count. If no artifact
+  exists (OQ2), the whole line is omitted rather than shipped with mock values; a missing
+  compatibility line is honest, a wrong one is not.
 
 **Download and analytics**
 
 - **R20.** The hero and free-tier download buttons point at a single download URL sourced from one
   constant (an env var per BP §13, added to `.env.example`). If no signed artifact exists yet, the
   button links to a documented holding target rather than `#` — a dead `#` CTA is the one thing the
-  page exists to avoid (see OQ1).
+  page exists to avoid (see **OQ2**, which is the question that gates this — not OQ1).
 - **R21.** Each CTA click emits the `cta_click` event with the section as a property, via the
   `@vercel/analytics` instance already mounted in the root layout (`docs/LAUNCH.md` § Analytics
-  events). No other events are added.
+  events). No other events are added, and the `motion_variant` property `docs/LAUNCH.md` attaches to
+  every event is deliberately not implemented (Out of scope) — a named divergence from that file,
+  not an omission.
 
 **Performance and accessibility**
 
@@ -180,35 +194,78 @@ canonical / Open Graph tags admitted by the last Out-of-scope bullet.
   that itself meets 3:1 against its background; heading order on each route is sequential from a
   single `<h1>`.
 
+**Pricing**
+
+- **R26.** The pricing section does **not** ship the mock's two-tier Free / $4-per-month split.
+  `docs/MARKETING-FEATURES.md` § Pricing calls that split "a placeholder, not a decision" and says
+  to "keep it off the site"; `OVERVIEW.md` § Market context requires a commercial research pass
+  before any pricing claim reaches the site. Neither precondition has been met. Ship the pricing
+  *section* — its heading, the "No account needed to try it" footnote and the download CTA — with
+  no price, no tier table and no "Start 14-day trial" button. A price appears only after the owner
+  answers OQ1 **and** those two documents are updated in the same change.
+
 ## Acceptance criteria
 
-A test could assert each of these.
+Criteria 1–19 are automatable. Criterion 20 is explicitly a human gate and is labelled as one —
+it is listed here because it blocks merge, not because a test asserts it.
 
-1. `GET /` returns 200 and its HTML contains the hero headline, the three how-it-works headings,
-   and both plan names.
+1. `GET /` returns 200; its HTML contains the hero headline and the three how-it-works headings,
+   and the DOM order of the five landmark sections is nav, hero, how-it-works, pricing, footer
+   (R1). No price string and no "Start 14-day trial" appears anywhere in the markup (R26).
 2. Playwright at viewport 390×844 and 1440×900, on `/`, `/privacy`, `/terms`:
    `document.documentElement.scrollWidth <= window.innerWidth` (R24).
-3. `/privacy` and `/terms` each return 200, render an `<h1>`, and are reachable by clicking a
-   footer link from `/` (R5, R6).
+3. `/privacy` and `/terms` each return 200, render an `<h1>`, are reachable by clicking a
+   footer link from `/`, and each emit `<meta name="robots" content="noindex">` (R5, R6).
 4. The download control's `href` is an absolute `https://` URL, is not `#`, and is identical in the
-   hero and the free plan (R20).
-5. Clicking a CTA records one `cta_click` event with a non-empty section property (R21).
-6. A grep over `apps/web/app/**` and web components finds zero matches for
-   `#[0-9a-fA-F]{3,8}\b`, `rgb(`, `hsl(` outside of `globals.css` token definitions (R9).
+   hero and the pricing section (R20).
+5. With the `@vercel/analytics` beacon endpoint (`/_vercel/insights/event`) intercepted via
+   `page.route`, clicking each CTA produces exactly one request whose payload names `cta_click`
+   with a non-empty section property (R21). Asserting on the network beacon rather than on library
+   internals is what makes this testable — the library no-ops in dev, so the test runs against the
+   production build or with the beacon stubbed.
+6. A grep over `apps/web/**` excluding `node_modules` finds zero matches for
+   `#[0-9a-fA-F]{3,8}\b`, `rgb(`, `hsl(` or a CSS named colour. There is **no `globals.css`
+   carve-out**: tokens live in `packages/design-tokens` (R8, BP §22), so a token definition inside
+   `apps/web` is itself a violation (R9).
 7. `pnpm --filter @scrim/design-tokens check` exits 0 after the palette update (R8).
-8. An automated contrast pass (axe-core, or a computed-style walk) reports zero AA violations on
-   all three routes with `data-theme="light"` and again with `data-theme="dark"` (R23, R11).
-9. axe-core reports zero violations of `heading-order`, `link-name`, `button-name`,
-   `landmark-one-main` and `region` on all three routes (R25).
-10. With `data-theme` unset and `prefers-color-scheme: dark` emulated, the computed
-    `backgroundColor` of `body` equals the dark `--paper` value; with `data-theme="light"` forced
-    under the same media state it equals the light value (R10).
-11. A Lighthouse mobile run against `next build && next start` reports LCP < 2500 ms on `/` (R22).
-12. No request to a font host appears in the network log for `/` (R13).
-13. With `prefers-reduced-motion: reduce` emulated, no element on `/` reports a running animation
-    or transition on load (R14).
-14. Every claim sentence rendered on `/` has a corresponding row in `docs/MARKETING-FEATURES.md`
-    (manual review gate, checked at code review — R15).
+8. axe-core `color-contrast` reports zero **violations and zero incompletes** on all three routes
+   with `data-theme="light"` and again with `data-theme="dark"`. Incompletes count: axe returns
+   *incomplete*, not *violation*, for text over a gradient, an image or a semi-transparent stack
+   (`--lamp-bg` is `rgba(...)`), so a run with zero violations can still be hiding unchecked text.
+   Any incomplete is resolved by a recorded manual measurement before this passes (R23).
+9. The primary button in dark mode, and in its light `:hover` state, computes a foreground/background
+   ratio ≥ 4.5:1 measured from `getComputedStyle` (R11). Asserted directly because criterion 8 will
+   not exercise `:hover`.
+10. axe-core reports zero violations of `heading-order`, `link-name`, `button-name`,
+    `landmark-one-main` and `region` on all three routes; every interactive element is reachable by
+    `Tab` and its focus ring measures ≥ 3:1 against the adjacent background (R25).
+11. With `data-theme` unset and `prefers-color-scheme: dark` emulated, the computed
+    `backgroundColor` of `body` equals `rgb(19, 20, 23)` (dark `--paper`, DESIGN.md line 53); with
+    `data-theme="light"` forced under the same media state it equals `rgb(250, 249, 247)`. The
+    expected values are literals in the test, not re-read from the page's own stylesheet (R10).
+12. Five consecutive Lighthouse runs against `next build && next start`, mobile preset with default
+    Lighthouse throttling (Slow 4G, 4× CPU), report a **median** LCP < 2500 ms on `/` (R22). Run
+    count and throttling are pinned because a single mobile run straddles 2.5 s on noise alone.
+13. No request to a font host, and no `@font-face` rule in any loaded stylesheet, appears for `/`
+    (R13).
+14. With `prefers-reduced-motion: reduce` emulated, `document.getAnimations()` on `/` returns an
+    empty array when sampled 100 ms after `load` (R14). The sampling point is named so the assertion
+    is deterministic.
+15. No element on `/` has accessible text matching `/sign ?in/i`, and no `<a>` resolves to a
+    sign-in route (R3).
+16. The nav's "How it works" and "Pricing" hrefs are `#`-anchors whose targets exist in the document;
+    "Support" is an `<a href="mailto:…">`, not a `<Link>` (R2, R4).
+17. No file under `apps/web/app/**` contains `'use client'` except an explicit allowlist recorded in
+    the plan (R7).
+18. The hero, panel and pricing marks are `<svg>` elements; `/` requests zero raster images from the
+    hero region (R12).
+19. The compatibility string, if rendered, is byte-identical to the value of the single constant that
+    R19 defines, and that constant is absent (with the line omitted) when no artifact is configured
+    (R19). No test can prove the constant matches reality — that is criterion 20's job.
+20. **Human gate, not a test.** At code review: every claim sentence rendered on `/` maps to an
+    existing `docs/MARKETING-FEATURES.md` row and claims no more than that row's `spec'd` status
+    supports (R15, R17, R18); and the compatibility constant was read off the actual artifact
+    (R19).
 
 ## Out of scope
 
@@ -218,8 +275,9 @@ A test could assert each of these.
 - Writing the privacy-policy and terms **content**. Owner-reviewed legal text is a separate,
   human-owned task (`docs/LAUNCH.md` § Legal); this feature only styles and links the existing
   drafts.
-- Filling in `OVERVIEW.md`. Its positioning sections are the grounding this page needs, but
-  authoring them is a distinct piece of work (see OQ3).
+- Filling in `OVERVIEW.md` — **already authored**, and it is the grounding this page uses rather
+  than a gap this page waits on. The commercial research pass its § Market context calls for is a
+  separate piece of work and is what R26 waits on.
 - The Google Cloud console configuration, scope selection and verification submission itself —
   that is SCR-0002's territory. This feature ships only the artifacts the review reads.
 - Domain purchase, DNS, Vercel domain attachment (`docs/LAUNCH.md` § Domain, owner action).
@@ -231,31 +289,43 @@ A test could assert each of these.
 ## Assumptions
 
 - **A1.** The three mocks are the design of record for this page. Where a mock detail conflicts
-  with DESIGN.md, DESIGN.md wins (as it does at R11 and R3).
+  with DESIGN.md, DESIGN.md wins (as it does at R3). At R11 the two agree — both give light `--lamp`
+  as `#AD5615` and dark as `#E08A3C` — and the palette is unchanged.
 - **A2.** The mocks' `920px` fixed panel width is a mock-sheet artifact, not a design constraint;
   the shipped page is fluid with a comparable max content width.
-- **A3.** The two-tier pricing is shipped as shown pending the owner's answer to OQ1, because the
-  mock is the only pricing artifact in the repo and `docs/MARKETING-FEATURES.md` § Pricing is an
-  empty template.
+- **A3.** The mock's two-tier pricing is **not** shipped (R26). Two authored repo documents settle
+  this against the mock, so it is a decision rather than an assumption; it is recorded here because
+  an earlier draft assumed the opposite on the false premise that
+  `docs/MARKETING-FEATURES.md` § Pricing was an empty template. It is not — it names the split as a
+  placeholder and lists three preconditions.
 - **A4.** No `/support` page is built; support routes to email (R4).
 - **A5.** The site is statically rendered — no `cookies()`, `headers()` or uncached `fetch` on any
   of the three routes, which keeps them static and is most of the LCP budget (CP §3, R22).
 - **A6.** A theme toggle is optional. If none ships, `prefers-color-scheme` alone drives the theme
-  and R10's `data-theme` requirement is still met so that tests and a later toggle both work.
+  and R10's `data-theme` requirement is still met so that tests and a later toggle both work. If one
+  *does* ship it must set `data-theme` before first paint via a blocking inline script in `<head>`;
+  a client component that reads `localStorage` after hydration flashes the wrong theme, and A5 keeps
+  the routes static so the server cannot know the preference.
 - **A7.** `@vercel/analytics` is the analytics transport; no second vendor is introduced.
+- **A8.** The download and pricing CTAs are the only two interactive surfaces on `/` besides nav
+  anchors and the optional toggle, so R7's `'use client'` allowlist is at most two components.
 
 ## Open questions
 
-- **OQ1.** Is the two-tier Free / $4-per-month-billed-yearly model in `marketing-pricing.html` the
-  actual model, or a placeholder? *(carried from the brief)* If real, what does the "Start 14-day
-  trial" button do before billing exists — a waitlist, a mailto, or is the whole Pro column
-  deferred? This blocks R20 and A3.
+- **OQ1. — partly answered, still open on the decision.** *Is the two-tier model real or a
+  placeholder?* The repo answers the literal question: `docs/MARKETING-FEATURES.md` § Pricing says
+  it is a placeholder and to keep it off the site, and `OVERVIEW.md` § Market context requires a
+  commercial research pass first. R26 acts on that. What remains genuinely open, and is the owner's
+  to settle, is **when** a price is decided and what the Pro column becomes — that does not block
+  this feature, which ships priceless.
 - **OQ2.** Is there a signed, notarized artifact and a hosted URL for it yet? `docs/DEPLOYMENT.md`
   documents the sign → notarize → dmg scripts but names no release host, and no domain is
-  purchased (`docs/LAUNCH.md`). R20 cannot be satisfied honestly without one.
-- **OQ3.** `OVERVIEW.md` is still the unfilled template, yet CLAUDE.md makes it the grounding for
-  every marketing claim. Does this feature proceed on the mock copy alone (recorded as A3), or does
-  OVERVIEW.md get authored first?
+  purchased (`docs/LAUNCH.md`). R20 cannot be satisfied honestly without one, and R19's
+  compatibility line has nothing to read. **This is the one blocker on the page's only job.**
+- **OQ3. — answered, closed.** `OVERVIEW.md` is fully authored: what it is, who it's for, the
+  problem, how Scrim answers it, surfaces, market context and a one-line positioning statement, each
+  research-cited. The premise of this question was wrong; the page grounds in it as CLAUDE.md
+  intends.
 - **OQ4.** Which monitored addresses go on the site — support, and the privacy contact that both
   legal drafts currently mark "replace with a monitored address before launch"?
 - **OQ5.** The existing privacy draft describes account emails, sign-in and analytics; the pricing
