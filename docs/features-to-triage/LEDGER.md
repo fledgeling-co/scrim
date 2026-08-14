@@ -20,5 +20,5 @@
 | SCR-0016 | Reclaiming disk, honestly | Ready for work |
 | SCR-0017 | Never overwrite | Merged |
 | SCR-0018 | The four things that actually go wrong | Merged |
-| SCR-0019 | Keep Offline, for real: the shipping pin set | Running |
+| SCR-0019 | Keep Offline, for real: the shipping pin set | Merged |
 | SCR-0020 | The app that actually mounts: the composition root | Ready for work |
