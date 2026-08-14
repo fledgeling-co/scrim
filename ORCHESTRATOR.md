@@ -46,6 +46,29 @@ the ledger below against reality (`docs/features-to-triage/LEDGER.md`, `docs/spe
   the Status column below: terminal values are **Merged / Done / Parked / Dropped** only.
   A row left `Blocked` holds the whole run open — convert it to `Parked` with a reason.
 
+### Expect conflicts on two files when wave 4 merges
+
+Measured 2026-08-15 against each branch's own merge-base (not against `main`, which shows main's
+later merges and reads as if every branch touched everything):
+
+- **`apps/macos/Signing/Info-Extension.plist`** — SCR-0006, SCR-0007, SCR-0009 and SCR-0010 all edit
+  it. SCR-0009 adds three decoration entries plus two exported UTIs; SCR-0010 adds the action
+  declarations and `NSExtensionFileProviderAllowsContextualMenuDownloadEntry = 0`.
+- **`docs/specs/spec-SCR-0001.md`** — SCR-0007, SCR-0009, SCR-0010 and SCR-0013 each add a row to
+  the consolidated schema table.
+
+Both are append-shaped: resolve by keeping every side, never by taking one. `docs/TESTING.md` will
+join them — SCR-0018's merge already conflicted there and none of these five has written its entry
+yet.
+
+**The plist is the one that could fail silently, and it is already covered.** A resolution that
+drops a decoration or an action leaves a well-formed plist and a green build; what catches it is
+that SCR-0009's AC5 parses the committed plist and asserts the exact entry set, and SCR-0010's
+`ActionDeclarationTests` checks its catalogue against both plists in both directions. So the merge
+order does not need engineering — but **run the full suite after each merge, not only at the end**,
+because those two tests are the only thing standing between a careless resolution and a feature that
+is simply absent from Finder.
+
 ## Wave plan
 **Wave 1** (no unmerged internal deps): SCR-0001 The durable store both processes share, SCR-0002 Google sign-in and shared token storage, SCR-0003 Port the marketing page into apps/web
 **Wave 2** (after wave 1): SCR-0004 Finder location per Google account, SCR-0008 The menu bar control plane
