@@ -129,9 +129,13 @@
                     outcome.error
                 )
             })
-            let task = Task {
+            // SCR-0017 clause 4 — registered before the work starts, so a conflict detected by a
+            // *different* callback for the same item can reach this one's `Progress` and cancel it.
+            progressRegistry.register(progress, for: itemIdentifier)
+            let task = Task { [weak self] in
                 let outcome = await work()
                 progress.completedUnitCount = 1
+                self?.progressRegistry.deregister(itemIdentifier)
                 once.fire(outcome)
             }
             progress.cancellationHandler = { [weak self] in
@@ -143,6 +147,7 @@
                 // successful create is not undone with `files.delete` because the user cancelled
                 // the progress after Drive committed; a resumable session with no `fileId` is
                 // abandoned and expires on its own.
+                self?.progressRegistry.deregister(itemIdentifier)
                 self?.markCancelled(itemIdentifier: itemIdentifier)
                 once.fire(WriteOutcome(error: WriteErrorMapper.cancelled()))
             }

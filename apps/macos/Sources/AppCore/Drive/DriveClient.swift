@@ -263,12 +263,32 @@ public struct DriveClient: DriveListing {
         return url
     }
 
+    /// SCR-0017 A7 and clause 1 — the pre-commit read.
+    ///
+    /// **One `files.get` (5 quota units), never a `files.list` (100).** Clause 1 has to compare the
+    /// item's identity *immediately before commit*, and the stored row is as old as the last
+    /// enumeration tick — up to the poll interval, default 30 seconds. Comparing against that would
+    /// widen R1's residual race from milliseconds to the poll interval, on every save.
+    ///
+    /// The mask is `fileGroup`, the same field set enumeration reads, so the `contentVersion` this
+    /// produces is derivable by SCR-0005's canonical formula rather than by a second one (B1).
+    public func getFile(
+        id: String,
+        resourceKeys: [String: String]
+    ) async throws -> DriveFile {
+        let data = try await get(
+            "files/\(id)",
+            query: ["fields": DriveFieldMask.fileGroup],
+            resourceKeys: resourceKeys
+        )
+        return try Self.decode(DriveFile.self, from: data)
+    }
+
     private func get(
         _ path: String,
         query: [String: String],
         resourceKeys: [String: String]
-    ) async throws -> Data {
-        let request = try await authorizedRequest(
+    ) async throws -> Data {        let request = try await authorizedRequest(
             method: "GET",
             path: path,
             query: query,

@@ -20,6 +20,10 @@
         /// The system is the outer retry engine; this is the inner one, and it is small on
         /// purpose.
         public let maximumAttempts: Int
+        /// SCR-0017's branch. Nil leaves the SCR-0007 path exactly as it was — which is what every
+        /// pre-existing test asserts — and a wired gate puts clause 1's detection in front of every
+        /// `.contents` modification.
+        public let conflicts: ConflictResolving?
 
         public init(
             domainId: String,
@@ -32,7 +36,8 @@
             jitter: JitterSource = SystemJitter(),
             backoff: Backoff = Backoff(base: 1, cap: 64),
             owner: String = "fileprovider-\(ProcessInfo.processInfo.processIdentifier)",
-            maximumAttempts: Int = 5
+            maximumAttempts: Int = 5,
+            conflicts: ConflictResolving? = nil
         ) {
             self.domainId = domainId
             self.domainIdentifier = domainIdentifier
@@ -45,6 +50,7 @@
             self.backoff = backoff
             self.owner = owner
             self.maximumAttempts = maximumAttempts
+            self.conflicts = conflicts
         }
     }
 
@@ -72,10 +78,16 @@
     public final class LocalChangeCoordinator: @unchecked Sendable {
         private let services: LocalChangeServices
         private let journal: TransferJournal
+        /// SCR-0017 clause 4 — the live `Progress` per item identifier, so a conflict detected
+        /// while our own upload is still running can cancel it. SCR-0007 clause 22's mechanism is
+        /// `Progress.cancel()`, which cancels the underlying `URLSessionTask`; without a handle on
+        /// the object there is nothing to call it on, and clause 4 would be a comment.
+        private let liveProgress = LiveProgressRegistry()
 
         /// Readable by the callback wrapper, which has to reach a row it already owns in order to
         /// cancel it.
         var transferJournal: TransferJournal { journal }
+        var progressRegistry: LiveProgressRegistry { liveProgress }
 
         func discardClone(atPath path: String?) {
             path.map(services.clones.discard(atPath:))
@@ -324,7 +336,49 @@
                 return WriteOutcome(item: stored.map { storedItemValue($0) })
             }
 
+            // The clone taken before the queue row exists, and therefore owned by nobody until a
+            // row references it. Held out here so **every** exit before that point can drop it: a
+            // clone is a full copy of the file, and one orphaned per failed attempt is unbounded
+            // growth in the App Group container. It goes to nil the moment a row takes ownership,
+            // because from then on the rule is SCR-0007's — a `failed` row keeps its clone for the
+            // retry, and dropping it there would delete the bytes the retry resumes from.
+            var unownedClonePath: String?
             do {
+                // Cloned **only** when the conflict gate is wired and the plan actually moves
+                // content, so a build without SCR-0017 takes byte-for-byte the SCR-0007 path it
+                // always took. The clone comes before the queue row because the row would
+                // otherwise describe an upload the conflict path then never sends.
+                //
+                // The clone at all, and this early: the header is explicit that the file at
+                // `contents` "is owned by the system and is unlinked after the completion handler
+                // is called", and the conflict path has to hash it *and* upload it. Both outlive
+                // the read of `contents`; only our own copy does.
+                let clonePathForConflict: String? =
+                    services.conflicts != nil && plan.movesContent
+                    ? try contents.map {
+                        try services.clones.clone($0, itemIdentifier: itemIdentifier).path
+                    }
+                    : nil
+                unownedClonePath = clonePathForConflict
+
+                if let conflicts = services.conflicts, clonePathForConflict != nil {
+                    let outcome = await conflicts.evaluate(
+                        conflictRequest(
+                            item: item,
+                            parsed: parsed,
+                            baseVersion: baseVersion,
+                            clonePath: clonePathForConflict
+                        )
+                    )
+                    if let resolved = conflictOutcome(
+                        outcome,
+                        stored: stored,
+                        clonePath: clonePathForConflict
+                    ) {
+                        return resolved
+                    }
+                }
+
                 switch try journal.attach(itemIdentifier: itemIdentifier) {
                 case .alreadyCompleted:
                     // A modify has no idempotency key of its own — the completed row belongs to an
@@ -332,6 +386,10 @@
                     // row rather than reporting someone else's success as ours.
                     break
                 case let .resumed(row):
+                    // The resumed row carries the clone the earlier attempt made; ours would be a
+                    // second copy of the same bytes nobody reads.
+                    discardClone(atPath: clonePathForConflict)
+                    unownedClonePath = nil
                     return await runModify(
                         row: row,
                         item: item,
@@ -347,6 +405,8 @@
 
                 let totalBytes = contents.flatMap(Self.byteCount)
                 if case let .rejectedOverLimit(bytes) = plan {
+                    discardClone(atPath: clonePathForConflict)
+                    unownedClonePath = nil
                     let row = try journal.commit(
                         itemIdentifier: itemIdentifier,
                         fileId: parsed.fileId,
@@ -360,9 +420,11 @@
                     return WriteOutcome(error: WriteErrorMapper.overSizeLimit(totalBytes: bytes))
                 }
 
-                let clonePath = try contents.map {
-                    try services.clones.clone($0, itemIdentifier: itemIdentifier).path
-                }
+                let clonePath =
+                    try clonePathForConflict
+                    ?? contents.map {
+                        try services.clones.clone($0, itemIdentifier: itemIdentifier).path
+                    }
                 let row = try journal.commit(
                     itemIdentifier: itemIdentifier,
                     fileId: parsed.fileId,
@@ -372,6 +434,9 @@
                     clonePath: clonePath,
                     idempotencyKey: nil
                 )
+                // The row references it now, so SCR-0007's rule takes over: a `failed` row keeps
+                // its clone for the retry to resume from.
+                unownedClonePath = nil
                 return await runModify(
                     row: row,
                     item: item,
@@ -382,6 +447,8 @@
                     clonePath: clonePath
                 )
             } catch {
+                // Nothing took ownership, so nothing else will ever remove it.
+                discardClone(atPath: unownedClonePath)
                 return WriteOutcome(error: Self.wrap(error, operation: .modify))
             }
         }
@@ -860,6 +927,67 @@
             let formatter = ISO8601DateFormatter()
             formatter.formatOptions = [.withInternetDateTime]
             return formatter.string(from: date)
+        }
+
+        // MARK: - SCR-0017
+
+        /// Everything the gate needs that only this callback knows.
+        private func conflictRequest(
+            item: NSFileProviderItem,
+            parsed: DriveItemIdentifier,
+            baseVersion: NSFileProviderItemVersion,
+            clonePath: String?
+        ) -> ConflictRequest {
+            ConflictRequest(
+                itemIdentifier: item.itemIdentifier.rawValue,
+                fileId: parsed.fileId,
+                baseContentComponentHex: ItemMapping.hex(baseVersion.contentVersion),
+                cloneURL: clonePath.map { URL(fileURLWithPath: $0) },
+                localModifiedAt: item.contentModificationDate.flatMap { $0 }
+            )
+        }
+
+        /// The outcome, as a completion. **Nil means "carry on with the SCR-0007 path"** — the two
+        /// verdicts that are not conflicts do not short-circuit the ordinary upload.
+        ///
+        /// The success arm is reachable only through `.conflictResolved`, whose payload is a
+        /// `ConflictCopyReceipt` no code path can fabricate. That is clause 8's ordering as a type
+        /// property rather than as a rule a reviewer has to hold in mind (R2).
+        private func conflictOutcome(
+            _ outcome: ConflictOutcome,
+            stored: Item?,
+            clonePath: String?
+        ) -> WriteOutcome? {
+            switch outcome {
+            case .proceedNormally, .workspaceNativeExcluded:
+                return nil
+            case .metadataOnlyReconciliation:
+                // Clause 2 — nothing was uploaded and no record opened. The clone goes because
+                // nothing will read it.
+                discardClone(atPath: clonePath)
+                return WriteOutcome(item: stored.map { storedItemValue($0) })
+            case .conflictResolved:
+                // Clause 9 — the **server's** item, with the versions SCR-0005's derivation put on
+                // the row. `shouldFetchContent` is the header's own instruction for this exact
+                // case: "If the content of the item as described by createdItem does not match the
+                // content from url, the provider should set shouldFetchContent … The content from
+                // the provider will then be fetched and propagated to disk."
+                discardClone(atPath: clonePath)
+                return WriteOutcome(
+                    item: stored.map { storedItemValue($0) },
+                    shouldFetchContent: true
+                )
+            case .copyFailed:
+                // Clause 8's failure path. **No item is returned**, so the system keeps the local
+                // copy and retries.
+                //
+                // Our clone goes, and the distinction matters: the copy clause 8 relies on is the
+                // *system's*, and the retry arrives as a replayed callback carrying a fresh
+                // `contents` URL. Keeping ours would buy nothing and leave one full-size orphan in
+                // the container per failed attempt.
+                discardClone(atPath: clonePath)
+                return WriteOutcome(error: WriteErrorMapper.conflictingWithServer())
+            }
         }
 
         /// Every error leaving these callbacks is in `NSCocoaErrorDomain` or

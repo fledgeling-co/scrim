@@ -166,6 +166,40 @@
             )
         }
 
+        /// SCR-0017 clause 8's failure path — the conflict copy did not become durable, so **no
+        /// item is returned** and the system keeps the local copy and retries.
+        ///
+        /// Two header facts decide the code and both are worth stating.
+        /// `NSFileProviderErrorLocalVersionConflictingWithServer` is documented as what a provider
+        /// returns "in case the `NSFileProviderModifyItemFailOnConflict` option is passed", and
+        /// that option is macOS 26.0 (`FILEPROVIDER_API_AVAILABILITY_SYNC_CONTROLS`) — so is the
+        /// error code. Below 26 the symbol does not exist and inventing its raw value would be a
+        /// guess dressed as an API.
+        ///
+        /// The retention clause 8 needs does **not** come from that code in either case: it comes
+        /// from the Error-cases rule that "Any other error … will be considered to be transient and
+        /// will cause the modification to be retried." Both arms land in that bucket, which is why
+        /// the older systems lose nothing. What must never appear here is `excludedFromSync`,
+        /// `notAuthenticated` or `cannotSynchronize` — the header has the system "back off until
+        /// the next time it is signalled" for all three, and `excludedFromSync` specifically has it
+        /// download the item and then call `deleteItem`.
+        public static func conflictingWithServer() -> NSError {
+            let message =
+                "Your version of this file was not saved to Drive, so this Mac's copy is kept."
+            if #available(macOS 26.0, *) {
+                return NSError(
+                    domain: NSFileProviderErrorDomain,
+                    code: NSFileProviderError.localVersionConflictingWithServer.rawValue,
+                    userInfo: [NSLocalizedDescriptionKey: message]
+                )
+            }
+            return NSError(
+                domain: NSCocoaErrorDomain,
+                code: NSXPCConnectionReplyInvalid,
+                userInfo: [NSLocalizedDescriptionKey: message]
+            )
+        }
+
         private static func fileProviderError(
             _ code: NSFileProviderError.Code,
             failure: DriveWriteFailure

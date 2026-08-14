@@ -257,6 +257,7 @@ public actor DeltaLoop {
                 }
             } else {
                 try store.applyEnumerationDelta(delta)
+                applyConflictEffects(delta)
             }
             result.changed += delta.upserts.count
             result.deleted += delta.deletions.count
@@ -266,8 +267,31 @@ public actor DeltaLoop {
         }
     }
 
-    /// What `ChangeApplication` needs about current state: the siblings each affected parent
-    /// already holds (so a new arrival is disambiguated against them) and which items the system
+    /// SCR-0017 clause 20 — the record's half of a change batch.
+    ///
+    /// The trigger is the `didDeleteItems` signal, **never** disappearance from a parent: a trashed
+    /// file still leaves its former parent's enumeration (SCR-0005 AC12), so the naive test would
+    /// close a record for a file the user can still restore and silently clear the needs-attention
+    /// state on the surviving side. In this store's vocabulary the signal is
+    /// `EnumerationDelta.deletions`; a trash is an upsert parented to the trash sentinel, which
+    /// marks the record and leaves it open.
+    ///
+    /// Failures are swallowed on purpose: a record that could not be closed is a stale menu-bar row
+    /// the next batch retries, and failing the whole delta over it would stop enumeration.
+    private func applyConflictEffects(_ delta: EnumerationDelta) {
+        let touched = ConflictDeltaEffects.touchedFileIds(delta)
+        guard !touched.isEmpty else { return }
+        let records = StoreConflictRecords(domainId: domainId, store: store)
+        guard
+            let open = try? records.conflicts(involving: touched, openOnly: true),
+            !open.isEmpty
+        else { return }
+        let effects = ConflictDeltaEffects.effects(delta: delta, openRecords: open)
+        guard !effects.isEmpty else { return }
+        try? ConflictDeltaEffects.apply(effects, to: records, at: Date())
+    }
+
+    /// What `ChangeApplication` needs about current state: the siblings each affected parent    /// already holds (so a new arrival is disambiguated against them) and which items the system
     /// holds bytes for.
     private func context(for page: DriveChangePage) throws -> ChangeApplication.Context {
         var parents: Set<String> = []

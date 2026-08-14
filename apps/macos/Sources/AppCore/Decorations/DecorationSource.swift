@@ -3,22 +3,18 @@ import SyncStore
 
 /// Whether an item is the **original** side of an open conflict (clause 8, SCR-0017 clause 15).
 ///
-/// A seam, not an implementation, and the reason is a missing column rather than a missing
-/// feature. `conflicts` carries `local_file_id` and `remote_file_id` and **nothing that says which
-/// side is the original** — SCR-0017's own clause 14 specifies the record as carrying an original
-/// `fileId` and a conflict-copy `fileId`, and that reshape is SCR-0001's to make. Guessing here
-/// would put the warning on the conflict copy half the time, which is worse than not badging: the
-/// user would be sent to the file they did not create.
-///
-/// The gap is registered in spec-SCR-0001's consolidated table, which is where this repo records a
-/// column a downstream feature needs.
+/// It was a seam until SCR-0017 landed, for a stated reason: `conflicts` carried `local_file_id`
+/// and `remote_file_id` and **nothing that said which side was the original**, and guessing would
+/// have put the warning on the conflict copy half the time — sending the user to the file they did
+/// not create. SCR-0017's v5 schema settles it, and the answer is counter-intuitive enough to
+/// repeat: **`remote_file_id` is the original** and `local_file_id` is the conflict copy.
 public protocol ConflictAttentionReading: Sendable {
     /// Which of these items are the original side of an open conflict.
     func openConflictOriginals(domainId: String, fileIds: [String]) throws -> Set<String>
 }
 
-/// The shipped answer until SCR-0017 lands: none. Named so a reader sees a deliberate hole rather
-/// than a forgotten one, and so the moment the column exists there is exactly one type to replace.
+/// Answers "none", whatever the store holds. Kept for the tests that need a build with the leg
+/// deliberately dark; it is no longer what ships.
 public struct ConflictAttentionUnavailable: ConflictAttentionReading {
     public init() {}
     public func openConflictOriginals(domainId: String, fileIds: [String]) -> Set<String> { [] }
@@ -41,10 +37,12 @@ public struct StoreDecorationSource: DecorationSourcing, @unchecked Sendable {
 
     public init(
         store: StoreReading,
-        conflicts: ConflictAttentionReading = ConflictAttentionUnavailable()
+        conflicts: ConflictAttentionReading? = nil
     ) {
         self.store = store
-        self.conflicts = conflicts
+        // The default reads the same store, so every emit path gets the conflict leg without each
+        // one having to remember to wire it. Passing an explicit double is what the tests do.
+        self.conflicts = conflicts ?? StoreConflictAttention(store: store)
     }
 
     /// Inputs for a whole page, keyed by `fileId`. Rows are passed in rather than re-read: the
