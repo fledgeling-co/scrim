@@ -1,13 +1,13 @@
 <!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Scrim — Storage — two different numbers</title><link rel="stylesheet" href="_scrim.css">
-<div class="sheet"><header><h1>Storage — two different numbers</h1><p class="why">Drive quota and local disk are unrelated and users conflate them. <b>Drive storage</b> comes from <code>about.get</code> and is what Google charges for. <b>On this Mac</b> comes from enumerating materialized items and is what a full disk cares about. Showing one bar would be wrong.</p></header><div class="specimens">
+<div class="sheet"><header><h1>Storage — two different numbers</h1><p class="why">Drive quota and local disk are unrelated and users conflate them. <b>Drive storage</b> comes from <code>about.get</code> and is what Google charges for. <b>On this Mac</b> comes from enumerating materialized items and is what a full disk cares about. Showing one bar would be wrong. The Drive breakdown is <b>two parts, by subtraction</b> &mdash; <code>storageQuota</code> carries only <code>limit</code>, <code>usage</code>, <code>usageInDrive</code> and <code>usageInDriveTrash</code>, so a per-service Gmail/Photos split is not obtainable and is not drawn (spec-SCR-0008 B1).</p></header><div class="specimens">
 <figure class="specimen"><figcaption>storage panel</figcaption>
 <div class="popover">
  <div class="pop-head"><div><div class="t">Storage</div><div class="sub">luke@rhodes.gg</div></div></div>
  <div class="section"><p class="section-title">In Google Drive</p>
   <div class="row"><span class="name">Used</span><span class="meta">41.2 of 200 GB</span></div>
   <div class="bar" style="margin:6px 0 8px;height:8px"><i style="width:20.6%"></i></div>
-  <div class="row"><span class="name" style="color:var(--muted)">Drive 38.4 GB &middot; Gmail 2.4 GB &middot; Photos 0.4 GB</span></div></div>
+  <div class="row"><span class="name" style="color:var(--muted)">Drive 38.4 GB &middot; Other Google services 2.8 GB</span></div></div>
  <div class="section"><p class="section-title">On this Mac</p>
   <div class="row"><span class="name">Downloaded files</span><span class="meta">3.1 GB</span></div>
   <div class="row"><span class="name">&nbsp;&nbsp;Kept offline (cannot be evicted)</span><span class="meta">2.7 GB</span></div>
