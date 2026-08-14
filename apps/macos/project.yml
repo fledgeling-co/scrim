@@ -22,6 +22,8 @@ targets:
     dependencies:
       - package: ScrimPackage
         product: AppCore
+      - package: ScrimPackage
+        product: AppUI
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: app.scrim.mac
@@ -35,6 +37,10 @@ targets:
         # with `xcodebuild DEVELOPMENT_TEAM=$TEAM_ID`); empty = unsigned local
         # build. Never commit a real Team ID here.
         DEVELOPMENT_TEAM: ${DEVELOPMENT_TEAM}
+        # SCR-0002 R2 — the Google OAuth client id, injected the same way and landing in
+        # Info.plist as SCRIMGoogleClientID. Unset is a supported state: sign-in reports
+        # .notConfigured with a named remedy rather than failing generically.
+        SCRIM_GOOGLE_CLIENT_ID: ${SCRIM_GOOGLE_CLIENT_ID}
         ENABLE_HARDENED_RUNTIME: YES
         LSUIElement: YES                # menu-bar agent — no Dock icon
       configs:

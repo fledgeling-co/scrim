@@ -37,6 +37,11 @@ public struct OAuthClientConfig: Sendable, Equatable {
     public let refreshSkew: TimeInterval
     public let backoffCap: TimeInterval
     public let backoffBase: TimeInterval
+    /// A chosen default in the spirit of Assumption 6. R21 caps the *delay* at 64 s but names
+    /// no attempt limit; an unbounded loop would keep a caller suspended forever on a network
+    /// that never comes back, so the retry gives up and reports the transient failure to a
+    /// caller that can decide.
+    public let maxRefreshAttempts: Int
 
     public let keychainAccessGroup: String
     public let keychainService: String
@@ -52,6 +57,7 @@ public struct OAuthClientConfig: Sendable, Equatable {
         refreshSkew: TimeInterval = 300,
         backoffCap: TimeInterval = 64,
         backoffBase: TimeInterval = 1,
+        maxRefreshAttempts: Int = 8,
         keychainAccessGroup: String = SharedIdentifiers.keychainAccessGroup,
         keychainService: String = SharedIdentifiers.keychainService,
         appGroupIdentifier: String = SharedIdentifiers.appGroup
@@ -65,6 +71,7 @@ public struct OAuthClientConfig: Sendable, Equatable {
         self.refreshSkew = refreshSkew
         self.backoffCap = backoffCap
         self.backoffBase = backoffBase
+        self.maxRefreshAttempts = maxRefreshAttempts
         self.keychainAccessGroup = keychainAccessGroup
         self.keychainService = keychainService
         self.appGroupIdentifier = appGroupIdentifier

@@ -1,6 +1,6 @@
 # spec-SCR-0002 — Google sign-in and shared token storage
 
-**Status:** Ready for Plan (two owner decisions parked — see Open questions)
+**Status:** In Review (built on `worktree-wf_1e547e2a-014-1`; two owner decisions still parked — see Open questions)
 **Brief:** `docs/features-to-triage/consumed/SCR-drive-oauth-keychain.md`
 **Mocks:** `design/mocks/html/onboarding-connect.html` (matched), `auth-repair.html`, `menubar-signed-out.html`
 **Depends on:** none. **Depended on by:** SCR-0004 (domain lifecycle), SCR-0005, SCR-0007.
@@ -297,3 +297,26 @@ none in this flow.
 - **Data-protection Keychain drift.** A credential written without `kSecUseDataProtectionKeychain`
   lands in the file-based keychain, where the access group does not apply and the extension cannot
   read it. R11 makes the flag unconditional; the residual risk is a future call site that omits it.
+
+## Progress — 2026-08-15
+
+Built in `apps/macos`. Gate: `cd apps/macos && swift build && swift test` exits 0 — 58 tests,
+3 skipped, 0 failures.
+
+Delivered under the gate: A1–A13, plus A11b against a real lock file with a second OS process
+(`Sources/ScrimLockProbe`). A1 is asserted twice — over the `allEntryPoints` registry and by a
+source guard that fails if a second file assembles an authorization URL.
+
+Parked, present and skipped with the reason in the skip message
+(`Tests/AppCoreTests/Auth/DeviceLaneTests.swift`):
+
+- **A14, A15** — device-verified. They need a reboot, a signed build with a real
+  `$(AppIdentifierPrefix)`, and a real Google account; see the plan's manual checklist.
+- **Live loopback round trip** — opt in with `SCRIM_LOOPBACK_LIVE_TEST=1`. Verified passing
+  once by hand on 2026-08-15; off by default because binding a listening socket can raise a
+  firewall prompt.
+
+Deviation from the plan: `FileProviderAuthSignal.swift` was not written. The plan listed a
+pure map onto `NSFileProviderError.notAuthenticated`, and R23 and Out of scope both place that
+mapping with SCR-0006 / SCR-0007. R23's own requirement — that `needsReauthorization` is
+readable from the account record before a token request — is delivered and asserted (A9).

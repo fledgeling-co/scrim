@@ -36,7 +36,7 @@ public enum PKCE {
         random: RandomBytesProviding = SecureRandomBytes()
     ) -> PKCEVerifier {
         let clamped = min(max(length, minimumVerifierLength), maximumVerifierLength)
-        PKCEVerifier(randomString(length: clamped, random: random))
+        return PKCEVerifier(randomString(length: clamped, random: random))
     }
 
     /// Spec R4 — a per-attempt CSPRNG `state`.

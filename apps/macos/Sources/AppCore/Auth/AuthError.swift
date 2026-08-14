@@ -28,7 +28,13 @@ public enum AuthError: Error, Equatable, CustomStringConvertible {
     case malformedTokenResponse
     /// The token response carried no `id_token`, so the account cannot be identified.
     case accountIdentityUnavailable
+    /// Spec R24 — a repair signed in as a different Google account, so the credential item
+    /// must not be replaced in place.
+    case accountMismatch(expected: String)
     case loopbackListenerFailed(String)
+    /// Spec R18 — the cross-process refresh lock could not be taken at all. Distinct from
+    /// "another process holds it", which is waited for rather than reported.
+    case refreshLockUnavailable(String)
 
     public var description: String {
         switch self {
@@ -44,7 +50,9 @@ public enum AuthError: Error, Equatable, CustomStringConvertible {
         case .keychain(let status): return "keychain(\(status))"
         case .malformedTokenResponse: return "malformedTokenResponse"
         case .accountIdentityUnavailable: return "accountIdentityUnavailable"
+        case .accountMismatch(let expected): return "accountMismatch(expected: \(expected))"
         case .loopbackListenerFailed(let reason): return "loopbackListenerFailed(\(reason))"
+        case .refreshLockUnavailable(let reason): return "refreshLockUnavailable(\(reason))"
         }
     }
 }
