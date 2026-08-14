@@ -1,0 +1,68 @@
+#!/usr/bin/env bash
+# merge-item.sh <ITEM-ID> <BRANCH> — land one fleet item, serially and safely.
+#
+# ship-fleet's rule: runners stop before merge and the orchestrator finalizes ONE
+# branch at a time. Two merges into one integration branch is how a fleet corrupts
+# a repo. This script exists so that step is a command with an exit code rather
+# than something improvised per item.
+#
+# It refuses rather than proceeding on: a dirty main, a branch with no commits, a
+# failing gate after rebase, or a rebase conflict. A parked item with a reason is
+# worth more than a merge nobody checked.
+set -uo pipefail
+
+ID="${1:-}"; BRANCH="${2:-}"
+[ -n "$ID" ] && [ -n "$BRANCH" ] || { echo "usage: merge-item.sh <ITEM-ID> <BRANCH>" >&2; exit 2; }
+cd "$(dirname "$0")/.." || exit 2
+ROOT="$PWD"
+
+die() { echo "REFUSED ($ID): $*" >&2; exit 1; }
+
+# 1. main must be clean — a merge on top of uncommitted work is unreviewable
+[ -z "$(git status --porcelain)" ] || die "main has uncommitted changes; commit or stash first"
+git rev-parse --verify "$BRANCH" >/dev/null 2>&1 || die "no such branch: $BRANCH"
+
+# 2. the branch must actually contain work (workflow-resume §6: reconcile against git,
+#    never trust a cached 'merged' claim)
+BASE="$(git merge-base main "$BRANCH")"
+AHEAD="$(git rev-list --count "$BASE".."$BRANCH")"
+[ "$AHEAD" -gt 0 ] || die "branch is at the merge-base — the agent died before committing. Nothing to merge."
+echo "── $ID: $AHEAD commit(s) on $BRANCH"
+
+# 3. rebase onto current main. Specs moved twice under these branches, so a branch
+#    built against an older spec must be brought forward before it is judged.
+WT="$(git worktree list --porcelain | awk -v b="$BRANCH" '/^worktree /{w=$2} /^branch /{if ($2=="refs/heads/"b) print w}')"
+if [ -n "$WT" ] && [ -d "$WT" ]; then
+  echo "── rebasing in its worktree: $WT"
+  git -C "$WT" rebase main || { git -C "$WT" rebase --abort 2>/dev/null; die "rebase conflict — resolve by hand, do not force"; }
+else
+  die "no worktree found for $BRANCH; rebase it manually before merging"
+fi
+
+# 4. the gate must pass AFTER the rebase, in the worktree, on the merged content
+echo "── gate (post-rebase, in worktree)"
+( cd "$WT" && pnpm typecheck >/tmp/mi-tc.log 2>&1 ) || { tail -20 /tmp/mi-tc.log; die "typecheck failed after rebase"; }
+( cd "$WT" && pnpm build     >/tmp/mi-b.log  2>&1 ) || { tail -20 /tmp/mi-b.log;  die "build failed after rebase"; }
+if [ -f "$WT/apps/macos/Package.swift" ]; then
+  ( cd "$WT/apps/macos" && swift build >/tmp/mi-sw.log 2>&1 ) || { tail -20 /tmp/mi-sw.log; die "swift build failed after rebase"; }
+  ( cd "$WT/apps/macos" && swift test  >/tmp/mi-st.log 2>&1 ) || { tail -30 /tmp/mi-st.log; die "swift test failed after rebase"; }
+fi
+echo "   gate green"
+
+# 5. merge — no fast-forward, so the item is one identifiable landing
+git merge --no-ff "$BRANCH" -m "Merge $ID
+
+$(git log --format='  %s' "$BASE".."$BRANCH")
+
+Gate verified post-rebase in the item's own worktree: typecheck, build, and
+swift build+test where a Swift package is present.
+
+Co-Authored-By: Claude Opus 5 (1M context) <noreply@anthropic.com>" \
+  || die "merge failed — main is unchanged"
+
+# 6. clean up only after the merge is proven
+git worktree remove --force "$WT" 2>/dev/null
+git branch -d "$BRANCH" 2>/dev/null || git branch -D "$BRANCH"
+python3 scripts/ledger.py "$ID=Merged" || die "MERGED but the ledger write failed — fix the ledger before the next item"
+
+echo "── $ID merged and ledger updated. main is now $(git rev-parse --short HEAD)"
