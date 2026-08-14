@@ -45,7 +45,7 @@ purgeable-space accounting correct; that lives at the item-construction site (cl
   Reporting `isUploaded` dishonestly silently breaks purgeable-space accounting.
 - **Pinned means non-evictable.** `.downloadEagerlyAndKeepDownloaded` (macOS 13+) is the per-item content policy
   (`claude-local.md` §2.2 primitives table; `openai-gpt56.md` recommends it for pinned items and `downloadLazily`
-  for ordinary cloud-only content). SCR-0015 owns setting it; this spec depends on it.
+  for ordinary cloud-only content). **SCR-0019** owns setting it; this spec depends on it. (An earlier draft said SCR-0015, which is a spike and ships nothing.)
 - **A custom action cannot show a result.** `claude-local.md` §3.3: `NSFileProviderCustomAction.performAction`
   is the fire-and-forget lane — "your extension performs the action without presenting any additional UI
   elements". So the run's outcome has to reach the host to be shown at all.
@@ -198,7 +198,7 @@ purgeable-space accounting correct; that lives at the item-construction site (cl
 ## Out of scope
 
 - Declaring the context-menu actions, their identifiers and their activation predicates (SCR-0010).
-- The pin set, `contentPolicy` assignment and recursive download (SCR-0015).
+- The pin set, `contentPolicy` assignment and recursive download (**SCR-0019**; SCR-0015 only measures which arm to build).
 - The storage panel's own layout and the Drive-quota half of it (SCR-0008).
 - The Settings → Offline controls as UI; this spec owns only the ceiling's enforcement semantics.
 - Error classification, `signalErrorResolved` and the attention list (SCR-0018) — eviction blockers are

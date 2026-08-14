@@ -34,7 +34,7 @@ must obey — see the pricing bullet below.
   copies of Google Docs" is therefore a capped, lossy, read-only conversion and must be worded as
   one. SYNTHESIS.md also records that there is **no bulk download primitive** while `evictItem` on
   a directory recurses natively — how recursive offline actually behaves is an open P0 spike
-  (SCR-0015), so the how-it-works panel 3 promise ("downloads in the background, resumes after a
+  (**SCR-0019**), so the how-it-works panel 3 promise ("downloads in the background, resumes after a
   restart, and is never removed to save space") is currently unproven.
 - **Pricing is prohibited copy, not an open question.** Two authored repo documents settle it in the
   same direction. `docs/MARKETING-FEATURES.md` § Pricing: "There is no pricing recommendation yet,
@@ -174,8 +174,8 @@ canonical / Open Graph tags admitted by the last Out-of-scope bullet.
   not ship, this bullet does not ship either and the constraint moves to wherever export is named.
 - **R17.** Claims whose mechanism is not yet settled are marked as forward-looking or cut. The
   how-it-works panel 3 sentence about background download, restart-resume and never being evicted
-  depends on SCR-0015; ship it only if it is stated as what Scrim does when the folder is kept
-  offline, and cut "never removed to save space" if SCR-0015 has not landed.
+  depends on **SCR-0019** (not SCR-0015, which is a spike and ships nothing); ship it only if it is stated as what Scrim does when the folder is kept
+  offline, and cut "never removed to save space" if **SCR-0019** has not landed.
 - **R18.** Headings stay claims rather than labels (DESIGN.md, Writing). The hero headline "Your
   whole Drive, taking up nothing" and section headings are kept from the mocks. R15 does not
   conflict with this: a present-tense description of a `spec'd` row's behaviour is permitted; what

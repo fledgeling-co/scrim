@@ -198,7 +198,7 @@ answer.
     because the brief's second open question makes the host's write surface part of the ownership
     rule, and the `openai-gpt56.md` §1.2 ownership table places the command queue in shared SQLite.
     This spec owns the table, its schema and its enqueue/ack transitions; **it does not own the
-    semantics of any command**, which belong to the features that execute them (SCR-0008, SCR-0015).
+    semantics of any command**, which belong to the features that execute them (SCR-0008, SCR-0019).
 14. **Migrations.** Schema version is tracked in the database; migrations run forward only, in
     order, inside a transaction, from an empty database and from every previously released version.
     A migration that fails leaves the database at its prior version.
@@ -384,7 +384,7 @@ targets, not platform guarantees.
   (SCR-0004, SCR-0005). This feature ships the store and its access layer only.
 - OAuth, the Keychain access group, and token storage (SCR-0002) — this spec only forbids
   credentials landing here.
-- The recursive pin/offline mechanism and how materialization is driven (SCR-0015); this spec
+- The recursive pin/offline mechanism and how materialization is driven (**SCR-0019**; SCR-0015 only measures which arm it should use); this spec
   provides the durable pin set the mechanism reads and writes.
 - The menu-bar UI that renders this state (SCR-0008) and the error surfaces (SCR-0018).
 - Encryption at rest for the database. The store holds file metadata and no credentials; FileVault
