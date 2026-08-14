@@ -381,7 +381,12 @@ Both blockers were settled on 2026-08-15 by out-of-family review
   fires first, and the acceptance criteria already forbid depending on the band between the two
   values, so the constant can move later without rewriting a test.
 
-## Open questions
+## Open questions — none remain open
+
+Kept as the record of what was asked and why: all eight were decided by the out-of-family review; the two that blocked this spec are written out under **Decisions** above, and the rest are decided with their reasoning in `docs/reviews/review-SCR-0011.md` §Job 2. **Nothing below blocks planning or
+implementation.** Where a decision and the text beneath it disagree, the decision wins.
+
+### As originally asked
 
 1. Does `files.export` return a distinguishable error at the 10 MB boundary, or is the streamed byte guard
    the only reliable detector? `claude-local.md` lists this as an unresolved gap.

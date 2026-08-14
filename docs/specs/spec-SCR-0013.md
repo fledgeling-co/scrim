@@ -454,7 +454,12 @@ Reading 1 is the cheapest guess and the one I would take on a coin flip, but the
 into another spec. Resolvable empirically on this machine — register a domain, flip the flag, query
 — and that measurement should happen before planning rather than during it.
 
-## Open questions
+## Open questions — none remain open
+
+Kept as the record of what was asked and why: all were decided by the out-of-family review; the one that blocked this spec is written out under **Decisions** above, and the rest are decided with their reasoning in `docs/reviews/review-SCR-0013.md` §Job 2. **Nothing below blocks planning or
+implementation.** Where a decision and the text beneath it disagree, the decision wins.
+
+### As originally asked
 
 1. What is the rate-limit exposure in practice — how many `files.list` calls does one typing
    session actually produce once the system's own coalescing and our debounce both apply? Measure

@@ -421,7 +421,12 @@ three that blocked this spec:
   for nothing. If Q5's device check fails for pasteboard or `openURL`, SCR-0008 owns the fallback.
 - **Q9 — who productionises pinning. SCR-0019**, allocated the same day (see above).
 
-## Open questions
+## Open questions — none remain open
+
+Kept as the record of what was asked and why: all ten were decided by the out-of-family review; the three that blocked this spec are written out under **Decisions** above, and the remaining seven are decided with their reasoning in `docs/reviews/review-SCR-0010.md` §Job 2. **Nothing below blocks planning or
+implementation.** Where a decision and the text beneath it disagree, the decision wins.
+
+### As originally asked
 
 - **Q1** — What size threshold triggers the pre-flight alert (the brief's own question): the A3
   defaults, a fraction of free disk, or a user-visible setting? `settings-offline.html` has no
