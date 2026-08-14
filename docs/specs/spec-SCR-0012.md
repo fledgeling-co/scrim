@@ -151,8 +151,12 @@ undecidable form.
      issues no `files.get` for a 401.
    - **403 / 404** — the link itself has expired or the file moved. The provider refreshes the
      item's metadata (`files.get`, 5 units) once and retries the fetch at most once.
-   In both cases a second failure of the same class ends that item's attempt for this request:
-   at most two network attempts per item per batch, and at most one `files.get`. **[L]**
+   In both cases a second failure of the same class ends that item's attempt for this request.
+    **The bound is a hard cap, not a per-class one: at most two image GETs and at most one
+    `files.get` per item per batch, regardless of the sequence of classes.** Stated that way because
+    the class machine and the prose disagreed — a `401` followed by a `403` is two different classes,
+    so a literal reading allowed GET (401) → refresh → GET (403) → `files.get` → GET, which is three
+    image GETs against a cap that says two.
 7. Every fetched image is written to a disk cache in the shared App Group container, keyed by
    `{driveFileId, thumbnailVersion, requestedSize}`, never inside the File Provider replicated
    storage path. **[L]**
@@ -188,11 +192,22 @@ undecidable form.
     bandwidth sharing is not observable at the `AppCore` seam and so could not be asserted. **[L]**
 15. An item with no thumbnail available in Drive completes with `perThumbnailCompletionHandler(id,
     nil, nil)` — no substitute image, no placeholder render, no error. **[L]**
-16. A transient failure (429, 5xx, offline, timeout, oversize, invalid image, host rejection)
+16. A transient failure (429, 5xx, offline, timeout, invalid image, host rejection)
     completes that item with an `NSError`, not with `(nil, nil)`. The intent is to avoid handing
     the system a result it may read as "no thumbnail exists"; **whether the system caches a
     `(nil, nil)` result at all is unknown** (Open question 3), so this is the low-cost safer
     reading rather than an established mechanism. Rationale in A3. **[L]**
+
+    **`oversize` is deliberately not on this list, and an earlier draft had it there — contradicting
+    R11 outright.** R11 says an oversize response is abandoned mid-stream and the item is reported as
+    *no thumbnail*, which is the header's `(nil, nil)`; R16 said the same input completes with an
+    `NSError`. The same input cannot produce both, and AC16 could only ever assert one of them. A3's
+    reason for preferring an error — that `(nil, nil)` may be cached by the system until
+    `contentVersion` moves — is a good argument about a `429`, where a later attempt may succeed. It
+    is not an argument about oversize: the next attempt reads the same bytes and hits the same cap,
+    so reporting it as transient puts the system in the closed retry loop SCR-0006 already documents.
+    R11 and AC16 stand; oversize is `(nil, nil)`, the partial file is removed, and a declared
+    `Content-Length` over the cap does not open the body at all.
 17. A 429 or `userRateLimitExceeded` applies exponential backoff with jitter to the thumbnail
     scheduler only, does not pause content transfers, and raises no user-visible error state
     (`DESIGN.md`: rate limiting is normal operation). If Open question 2 resolves to "metered
