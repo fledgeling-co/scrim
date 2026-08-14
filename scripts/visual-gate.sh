@@ -110,3 +110,6 @@ PYEOF
 # Separate from the probe run above because it is static: it reads the markup, needs no
 # browser, and is therefore unaffected by the surfaces obscura cannot lay out.
 python3 "$(dirname "$0")/mock-tone-check.py" "$(dirname "$0")/../design/mocks/html" || exit 1
+
+# Every backticked mock path in code or docs must resolve. Static, like the tone check.
+python3 "$(dirname "$0")/mock-citation-check.py" || exit 1

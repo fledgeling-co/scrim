@@ -1,7 +1,7 @@
 # plan-SCR-0014 — When Finder looks wrong
 
 **Spec:** `docs/specs/spec-SCR-0014.md` · **Surface:** macos · **Mocks:** `settings-advanced.html`,
-`settings-diagnostics.html`
+`menubar-diagnostics.html`
 **Depends on:** SCR-0001 (rows the report reads), SCR-0004 (domain add/remove and the orphan row),
 SCR-0008 (the surfaces)
 
