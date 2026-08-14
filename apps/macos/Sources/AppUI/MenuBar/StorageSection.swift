@@ -12,18 +12,28 @@ import SwiftUI
 /// obtainable** from `about.get` and are not drawn; there is no third "Trash" line either, because
 /// `usageInDriveTrash` stays inside whichever side Drive assigned it to.
 ///
-/// This panel carries **no controls**. `Free up space…` belongs to SCR-0016, and a Keep Offline
-/// control must never sit beside it: eviction is instant and recursive, filling is a tracked
-/// commitment, and two buttons of equal weight are wrong about the product.
+/// This panel carries exactly one control — clause 10's `Free up space…`, wired to SCR-0016's
+/// engine through the `freeUpSpace` command row. **A Keep Offline control must never sit beside
+/// it:** eviction is instant and recursive, filling is a tracked commitment, and two buttons of
+/// equal weight are wrong about the product (`DESIGN.md`, `CopyLint`'s clause-25 rule).
 public struct StorageSection: View {
     private let model: StorageViewModel
     private let itemsNotDownloaded: Int
     private let now: Date
+    /// Nil where the panel has nothing to invoke — the affordance is absent rather than present
+    /// and inert, because a button that does nothing is worse than no button.
+    private let freeUpSpace: (() -> Void)?
 
-    public init(model: StorageViewModel, itemsNotDownloaded: Int, now: Date = Date()) {
+    public init(
+        model: StorageViewModel,
+        itemsNotDownloaded: Int,
+        now: Date = Date(),
+        freeUpSpace: (() -> Void)? = nil
+    ) {
         self.model = model
         self.itemsNotDownloaded = itemsNotDownloaded
         self.now = now
+        self.freeUpSpace = freeUpSpace
     }
 
     public var body: some View {
@@ -84,6 +94,13 @@ public struct StorageSection: View {
                 Text(MenuBarCopy.storageFootnote(itemsNotDownloaded: itemsNotDownloaded))
                     .font(.system(size: MenuBarMetrics.smallestType))
                     .foregroundStyle(ScrimColor.muted)
+                if let freeUpSpace {
+                    HStack {
+                        Spacer(minLength: 0)
+                        Button(EvictionCopy.freeUpSpaceAction, action: freeUpSpace)
+                            .buttonStyle(MenuBarButtonStyle())
+                    }
+                }
             }
         }
     }

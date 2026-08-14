@@ -433,6 +433,82 @@
       "extractionState" : "manual",
       "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "about %lld minutes left" } } }
     },
+    "eviction.action.freeUpSpace" : {
+      "extractionState" : "manual",
+      "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Free up space\u2026" } } }
+    },
+    "eviction.blocker.unnamed" : {
+      "extractionState" : "manual",
+      "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "An item in this folder" } } }
+    },
+    "eviction.ceiling.pinnedExceeds" : {
+      "extractionState" : "manual",
+      "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Your kept-offline folders use %1$@, which is over the %2$@ limit you set. Scrim removed nothing." } } }
+    },
+    "eviction.ceiling.pinnedExceedsAction" : {
+      "extractionState" : "manual",
+      "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Choose which folders to keep" } } }
+    },
+    "eviction.reason.hardLinked" : {
+      "extractionState" : "manual",
+      "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "linked from elsewhere on this Mac" } } }
+    },
+    "eviction.reason.keptOffline" : {
+      "extractionState" : "manual",
+      "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "kept offline" } } }
+    },
+    "eviction.reason.localChanges" : {
+      "extractionState" : "manual",
+      "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "has changes not saved to Drive" } } }
+    },
+    "eviction.reason.notUploaded" : {
+      "extractionState" : "manual",
+      "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "not uploaded yet" } } }
+    },
+    "eviction.reason.openElsewhere" : {
+      "extractionState" : "manual",
+      "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "open in another app" } } }
+    },
+    "eviction.reason.unknown" : {
+      "extractionState" : "manual",
+      "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "could not be removed" } } }
+    },
+    "eviction.result.blockersHeading" : {
+      "extractionState" : "manual",
+      "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Kept, and why" } } }
+    },
+    "eviction.result.capped" : {
+      "extractionState" : "manual",
+      "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Scrim stopped after checking %lld items. Run it again to carry on." } } }
+    },
+    "eviction.result.footnote" : {
+      "extractionState" : "manual",
+      "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Removing these would lose changes or interrupt an app. Try again once they finish." } } }
+    },
+    "eviction.result.freed" : {
+      "extractionState" : "manual",
+      "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Freed %1$@ of %2$@" } } }
+    },
+    "eviction.result.freedAll" : {
+      "extractionState" : "manual",
+      "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Freed %@" } } }
+    },
+    "eviction.result.leftAlone" : {
+      "extractionState" : "manual",
+      "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "%lld files were left alone" } } }
+    },
+    "eviction.result.nothingToRemove" : {
+      "extractionState" : "manual",
+      "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Nothing here was using space on this Mac." } } }
+    },
+    "eviction.result.title" : {
+      "extractionState" : "manual",
+      "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Free Up Space, partly done" } } }
+    },
+    "eviction.result.unpinned" : {
+      "extractionState" : "manual",
+      "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "This folder is no longer kept offline. Its files stay in Drive and download again when you open them." } } }
+    },
     "extension.unreachable" : {
       "extractionState" : "manual",
       "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Scrim has recorded this and will run it the moment the Finder extension is awake." } } }

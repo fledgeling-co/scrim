@@ -100,6 +100,14 @@ public struct Redaction: Sendable {
         "fileId",
         // A1 — the truncation record.
         "truncated", "truncatedEntries", "byteSize", "fileName",
+        // SCR-0016 clause 20 — the eviction runs. Every one is a fact about Scrim's own work or
+        // about the *shape* of what it could not remove, never about a file's content. The
+        // blocker names are hashed before they get here (R7); the reason codes are ours and are
+        // the diagnostic value — "eleven items, all openElsewhere" is a support answer where
+        // "eleven items" is not.
+        "runId", "trigger", "bytesConsidered", "bytesFreed", "itemsEvicted", "itemsExamined",
+        "passCount", "terminationReason", "startedAt", "completedAt", "blockerReason",
+        "blockerCount",
     ]
 
     /// R8 — drops every pair whose key is not on the allowlist, and scans the value of every pair

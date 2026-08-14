@@ -84,7 +84,7 @@ public final class FileProviderExtension: NSObject, NSFileProviderReplicatedExte
         self.thumbnails = thumbnails
         self.actionHandlers =
             actionHandlers
-            ?? services.map(FileProviderExtension.handlers(for:))
+            ?? services.map { FileProviderExtension.handlers(for: $0, domain: domain) }
             ?? FileProviderExtension.unavailableHandlers
         // SCR-0019 R26 — vended only where an account is resolved, because the bounded listing it
         // performs needs the Drive client that comes with one. With no services the FPUI side's
@@ -311,19 +311,47 @@ public final class FileProviderExtension: NSObject, NSFileProviderReplicatedExte
 
     /// The composition root for the three fire-and-forget actions.
     ///
-    /// Two of the three have callees that do not exist — eviction is SCR-0016's and the retry
-    /// *executor* is SCR-0007's — so those report an unimplemented error rather than a silent
-    /// success. Retry itself is complete here: R13's whole point is that it enqueues the same
-    /// host-legal `retryTransfer` row SCR-0007 already reads, so a menu handler never grows a
-    /// second retry implementation.
-    static func handlers(for services: EnumerationServices) -> ActionHandlers {
+    /// Retry's *executor* is SCR-0007's, so this enqueues the same host-legal `retryTransfer` row
+    /// SCR-0007 already reads rather than growing a second retry implementation. Eviction is
+    /// SCR-0016's engine, assembled here with the domain's own manager-backed seams: `evictItem`,
+    /// the materialized-set enumerator, and the URL → identifier translation clause 4's unwrap
+    /// needs. The pin clear (clause 11) is deliberately **not** wired in from here — assembling a
+    /// `PinEngine` needs the Drive client and the pre-flight sizing, and this handler runs on a
+    /// selection that may not be pinned at all; SCR-0019's engine is the caller that owns that
+    /// composition. A pinned target reached from Finder therefore reports its descendants as
+    /// `keptOffline` blockers, which is the honest report rather than a silent unpin.
+    static func handlers(for services: EnumerationServices, domain: NSFileProviderDomain)
+        -> ActionHandlers
+    {
         let store = services.store
         let domainId = services.domainId
         let pasteboard = GeneralPasteboard()
+        let eviction = EvictionEntryPoints(
+            domainId: domainId,
+            engine: EvictionEngine(
+                domainId: domainId,
+                domainIdentifier: services.domainIdentifier,
+                store: store,
+                evictor: FileProviderEvictor(domain: domain),
+                observer: FileProviderMaterializedSet(
+                    domain: domain,
+                    domainIdentifier: services.domainIdentifier
+                ),
+                resolver: FileProviderUserVisibleFiles(
+                    domainIdentifier: services.domainIdentifier
+                )
+            ),
+            store: store
+        )
 
         return ActionHandlers(
-            freeUpSpace: { _, completion in
-                completion(unavailable("Free Up Space"))
+            freeUpSpace: { identifiers, completion in
+                // Clause 9 — the completion reports only that the run *started*. The outcome is a
+                // row in the shared store and reaches the user through the host.
+                eviction.performFreeUpSpace(
+                    itemIdentifiers: identifiers.map(\.rawValue),
+                    completion: completion
+                )
             },
             retryFailed: { identifiers, completion in
                 do {
