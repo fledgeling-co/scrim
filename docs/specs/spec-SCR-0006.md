@@ -323,30 +323,36 @@ data.
    parameters for the files a normal user owns or has been shared.
 6. The macOS deployment target for the extension is macOS 14, per the project's stated floor.
 
-## Open questions
+## Decisions (formerly open questions)
 
-1. **Partial content fetching.** The protocol exists at `macos(12.3)`, but it only pays off when the
-   consumer issues POSIX reads for part of a file — cloning or reading through file coordination
-   requests the whole file (`openai-gpt56.md` §"Fetch partial blob"). Which MIME types in a real Drive
-   corpus are actually read partially, and does Drive's `alt=media` honour HTTP `Range` reliably
-   enough to satisfy the alignment contract? Needs the corpus audit before it is worth building.
-2. **Checksum verification.** Assumption 3 is a default, not a measurement. If field telemetry shows
-   corrupted materializations, revisit — including the option of a streaming hash computed during the
-   download rather than a second pass.
-3. **Pipeline depth.** No public benchmark exists for sustained `fetchContents` throughput
-   (`claude-local.md` §6.3 `<MISSING_DATA>`). 4 is a starting value to be measured against the
-   325,000 units/min/user ceiling on a real account.
-4. **QuickLook.** Whether a Space-bar preview forces materialization is unresolved
-   (`SYNTHESIS.md` "What nobody knows"). If it does, column-view browsing silently drives this code
-   path at volume; the finding belongs to SCR-0012 but changes this feature's load profile.
-5. **Terminal state for an unsatisfiable `requestedVersion`.** Clause 9 classifies a version
-   mismatch as transient, which is right for the ordinary race (the store catches up and the next
-   request succeeds) and wrong for a `requestedVersion` Drive can never produce again — that
-   retries forever. Every terminal alternative is worse today: `noSuchItem` deletes the local copy,
-   and `NSFileReadNoPermissionError` / `notAuthenticated` / `serverUnreachable` all misdescribe the
-   cause. Leaving it transient is deliberate and safe while `requestedVersion` is always nil
-   (L334); settle it before any code path starts passing a non-nil version, and revisit if Apple
-   begins populating it.
+Settled 2026-08-15 (`docs/reviews/decisions-SCR-0006.md`). **Four of the five were the wrong
+question**, and the pass answered the right one instead — the pattern is worth noticing, because
+each of them had been left open on the grounds that a measurement was missing when no measurement
+could have changed the architecture.
+
+- **Partial / incremental content fetching.** **Do not implement
+  `NSFileProviderPartialContentFetching` or `NSFileProviderIncrementalContentFetching`; both stay out
+  of scope, and no `Range` header goes on this path.** The question asked which Drive MIME types are
+  read partially and whether `alt=media` honours `Range` well enough for Apple's alignment contract.
+  The question that decides the architecture is whether `fetchContents` needs either optional
+  protocol to ship. It does not. **Cost if wrong:** a large file that a reader touches at one offset
+  is fetched whole — a bandwidth cost, not a correctness one, and reversible behind the same seam.
+- **`md5Checksum` verification stays off.** Assumption 3 is the decision, not a default waiting on
+  telemetry that nobody scheduled. No streaming hash on this path; clause 16's length check remains
+  the only in-band consistency gate. `fetchContents` does not need a content hash to be correct —
+  the system already re-fetches on a `contentVersion` change, which is the mechanism that catches a
+  stale or truncated copy.
+- **`NSExtensionFileProviderDownloadPipelineDepth` ships at 4.** Not a starting guess pending a
+  sustained-throughput benchmark: the benchmark cannot change the architecture, and this is the same
+  "do not block on an unmeasurable default" settlement SCR-0012 used for its scheduler.
+- **QuickLook on a dataless item.** Do not block. Already settled by SCR-0012 on the same day; this
+  spec's copy of the question is a leftover. A QuickLook-driven fetch storm would not require a
+  different `fetchContents`.
+- **The version-mismatch outcome.** Keep clause 9's row as written —
+  `NSCocoaErrorDomain` / `NSXPCConnectionReplyInvalid` with both versions under
+  `NSUnderlyingErrorKey`, treated as transient. The question treated the four non-retry outcomes as a
+  closed menu and asked which misdescription to pick for a version Drive can never produce; this
+  feature needs no terminal mapping for a version the system never asks for.
 
 ## Risks
 
