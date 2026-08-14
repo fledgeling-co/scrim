@@ -150,13 +150,24 @@ slot, so the item must resolve to a single winner before it returns anything, an
     (Q1), and add it to SCR-0005's request shape. If no field qualifies, or if the no-extra-cost
     inference in Context proves wrong, the `shared` decoration is dropped from the release rather than
     paying `files.get` per item, and clause 2 ships two decorations.
-13. A change in an item's decoration set shall be published as a metadata change: the item's
-    `itemVersion.metadataVersion` (the `NSFileProviderItemVersion` field, not a property on the item)
-    shall differ from the previously reported value, and the extension shall call
-    `signalEnumerator(for: .workingSet)` so Finder re-reads the item. Whether that is *sufficient* to
-    make Finder redraw a decoration is unmeasured (Q2) and unattested in the corpus; AC7 is the
-    measurement, and if it fails, the mechanism changes here rather than the requirement being dropped —
-    no build ships that needs a Finder relaunch, remount or domain re-add for a badge to update.
+13. A change in an item's decoration set is a metadata change. The extension shall return the new
+    `decorations` array from enumeration and from `item(for:request:completionHandler:)`, and shall
+    call `signalEnumerator(for:)` once per affected **parent container** *and* once for
+    `.workingSet` — SCR-0005 clause 19's rule, applied to a locally-originated change. Signalling
+    only `.workingSet`, as an earlier draft required, misses the folder the user is actually looking
+    at, which SCR-0005 already says in as many words.
+
+    It shall **not** change `itemVersion.contentVersion`: the header treats that as a content change
+    and the system will re-download the file to redraw a badge. It also need **not** change
+    `metadataVersion` — the header states metadata is applied even when that component is unchanged,
+    and SCR-0005 clause 5 derives `metadataVersion` from Drive fields that a local pin or a local
+    error does not move, so an earlier draft's requirement to bump it was both unnecessary and
+    impossible without forking that derivation.
+
+    Whether this signalling is *sufficient* for Finder to redraw is unmeasured (Q2); AC7 is the
+    measurement. If it fails, add a local component to SCR-0005's `metadataVersion` derivation — a
+    change to SCR-0005, not a silent fork here — and re-measure. No build ships that needs a Finder
+    relaunch, remount or domain re-add for a badge to update.
 14. Each decoration shall carry a `LocalizedTitle` that renders correctly on every item that can carry
     that decoration. A literal localized string satisfies this. `NSStringFormat` +
     `NSStringFormatValues` over `item.userInfo.*` keys may be used to make a title specific (for
