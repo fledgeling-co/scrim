@@ -165,10 +165,18 @@ slot, so the item must resolve to a single winner before it returns anything, an
     paying `files.get` per item, and clause 2 ships two decorations.
 13. A change in an item's decoration set is a metadata change. The extension shall return the new
     `decorations` array from enumeration and from `item(for:request:completionHandler:)`, and shall
-    call `signalEnumerator(for:)` once per affected **parent container** *and* once for
-    `.workingSet` — SCR-0005 clause 19's rule, applied to a locally-originated change. Signalling
-    only `.workingSet`, as an earlier draft required, misses the folder the user is actually looking
-    at, which SCR-0005 already says in as many words.
+    call `signalEnumerator(for:)` **once, with `NSFileProviderWorkingSetContainerItemIdentifier`,
+    and with nothing else.**
+
+    This clause has now been wrong in both directions and the header settles it: *"When using
+    `NSFileProviderReplicatedExtension`, only call this method with
+    `NSFileProviderWorkingSetContainerItemIdentifier`. Other container identifiers are ignored. The
+    system will automatically propagate working set changes to the UI, without explicitly signaling
+    the containers currently being viewed in the UI."* The original draft signalled only
+    `.workingSet` and was right by accident; a correction on 2026-08-15 added per-parent-container
+    signalling, citing SCR-0005 clause 19 — but clause 19 was itself wrong on the same point and has
+    since been corrected. Per-container calls are discarded, so the item must be in the working set
+    for its decoration change to reach the UI at all.
 
     It shall **not** change `itemVersion.contentVersion`: the header treats that as a content change
     and the system will re-download the file to redraw a badge. It also need **not** change

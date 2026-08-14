@@ -209,9 +209,24 @@ moves metadata only.
 
 **Signalling**
 
-19. After a delta batch, `signalEnumerator(for:)` is called once per distinct affected parent
-    container, then once for `.workingSet` when an affected item is a member. Unaffected
-    containers are never signalled.
+19. After a delta batch, `signalEnumerator(for:)` is called **once, with
+    `NSFileProviderWorkingSetContainerItemIdentifier`, and with nothing else.**
+
+    **Per-parent-container signalling does not work on this extension type and an earlier draft of
+    this clause required it.** Verbatim from `NSFileProviderManager.h`: *"When using
+    `NSFileProviderReplicatedExtension`, only call this method with
+    `NSFileProviderWorkingSetContainerItemIdentifier`. Other container identifiers are ignored. The
+    system will automatically propagate working set changes to the UI, without explicitly signaling
+    the containers currently being viewed in the UI."* SCR-0004 clause 1 requires a replicated
+    extension, so every per-folder call the old clause specified would have been silently discarded —
+    and its acceptance criterion asserted that those exact calls were made, so the suite would have
+    gone green over calls the system ignores.
+
+    **The consequence is that working-set membership is the delivery mechanism, not bookkeeping.**
+    A change reaches the folder the user is looking at only because the affected item is in the
+    working set and the system propagates from there. That makes clause 20's membership rules
+    load-bearing for correctness rather than for tidiness, and it means a change to an item that is
+    in no working set reaches the UI only when that folder is next enumerated.
 20. The working set contains every materialized item; membership carries a reason so an item is
     removed only when no reason remains (`openai-gpt56.md` §1.4). This feature writes and clears
     exactly one reason — `materialized` — because it is the only one it can produce: pinning is
@@ -291,12 +306,13 @@ moves metadata only.
   when it is first recorded, and later runs additionally assert within 15% of it — that second
   half is a regression guard that starts working after the first run, not a precondition for
   the first.
-- **AC7** Two cases, both asserted. (a) After a delta batch touching two folders in which at
-  least one affected item is a working-set member, `signalEnumerator` is called for exactly
-  those two container identifiers plus `.workingSet`, and no others. (b) After a delta batch
-  touching two folders in which no affected item is a working-set member, it is called for
-  exactly those two identifiers and `.workingSet` is **not** signalled. (b) is what makes this
-  a test of clause 19's membership rule rather than of unconditional working-set signalling.
+- **AC7** After a delta batch, `signalEnumerator(for:)` is called **exactly once**, with
+  `NSFileProviderWorkingSetContainerItemIdentifier`, and with **no other container identifier** —
+  asserted as a positive check on the one call *and* a negative check that no per-folder identifier
+  was passed. The earlier form asserted one call per affected parent container plus the working set,
+  which would have passed over calls the system documents as ignored. Working-set membership is
+  asserted separately (clause 20): an affected item that is a member is in the set when the signal
+  fires, and one that is not a member does not become one.
 - **AC8** A materialized item's remote content change is delivered through the working-set
   enumerator with no enumerator created for, and no `files.list` issued against, the containing
   folder.

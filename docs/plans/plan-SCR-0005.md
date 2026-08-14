@@ -124,10 +124,12 @@ Everything except AC6 runs under `swift test` against `RecordingDriveClient` and
   naming the token, and a dropped connection: each leaves the stored token **byte-identical** and
   raises no `syncAnchorExpired`. Only the two token-naming bodies discard. Assert byte equality, not
   "the token is still set".
-- **AC7** both ways — (a) two affected folders with a working-set member signals exactly those two
-  plus `.workingSet`; (b) two affected folders with no member signals exactly those two and **not**
-  `.workingSet`. (b) is what makes it a test of the membership rule rather than of unconditional
-  signalling.
+- **AC7** asserts one signal, working-set only: exactly one `signalEnumerator(for:)` call carrying
+  `NSFileProviderWorkingSetContainerItemIdentifier`, and **no** call carrying a folder identifier.
+  The header says other container identifiers are ignored on a replicated extension, so a per-folder
+  call is not merely redundant — it does nothing, and asserting it would have made the suite green
+  over discarded calls. Membership is asserted separately, and it is what actually delivers the
+  change to the folder on screen.
 - **AC9** determinism: the same corpus enumerated twice, and on a second store, yields an identical
   name→`fileId` assignment. Distinctness alone would pass a non-deterministic scheme.
 - **AC12** trash is `didUpdate` with `parentItemIdentifier == .trashContainer` and the item leaves its
