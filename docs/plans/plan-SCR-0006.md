@@ -87,3 +87,38 @@ get reported on files that never diverged.
 The pie is drawn because `fetchContents` is open, not because of `isDownloaded` / `isDownloading` —
 those are ignored on a replicated extension (`NSFileProviderItem.h`), which SCR-0009, SCR-0012 and
 SCR-0013 each had to be corrected for. Do not set them expecting an effect.
+
+## Built — 2026-08-15
+
+Shipped as planned, with three deviations worth naming:
+
+1. **`FetchErrorClassifier` takes a `FetchCondition`, not `(status, body, transportError)`.** The
+   table has rows a triple cannot express — a Workspace MIME, a length mismatch, a version
+   mismatch, a throwing staging directory — and modelling them as a value type is what makes the
+   whole table enumerable in one test rather than reachable only through the call site.
+2. **`ContentDownloading` is a new seam.** The plan's "injected transport" could not be
+   `HTTPPerforming`: it returns `Data`, which is exactly what clause 4 forbids. The new protocol
+   streams to disk and the shipping implementation is a `URLSessionDownloadTask`.
+3. **The extension's services initialiser takes an optional staging-directory resolver.** Without
+   it acceptance 10 could only be asserted against `StagingSweeper` directly, which is not a claim
+   about construction at all.
+
+No SCR-0001 migration was required — the prerequisite named above is satisfied by the head schema
+SCR-0005 shipped, and `contentVersion` is read from the row rather than re-derived.
+
+Full outcome, per-criterion states and the decisions taken are in `spec-SCR-0006.md`'s Progress
+section. Two criteria are parked with named reasons: acceptance 1's three-reader half and
+acceptance 11's pipeline-depth clause are device-gated, and acceptance 4 is an on-demand
+measurement (`SCRIM_FETCH_MEMORY=1`) needing ~16 GB free disk.
+
+### Manual checklist — what a device pass must record
+
+- Open a cloud-only file from Finder, from `cat`, and from a sandboxed app; each blocks and returns
+  bytes byte-identical to the Drive blob. Record the file id and a `shasum` of both sides.
+- Confirm the pie *fills* rather than spins on a file large enough to watch.
+- Cancel a large download from Finder and confirm the HTTP request stops and no `fetch-*.partial`
+  is left in the domain's temporary directory.
+- Kill the extension mid-transfer, relaunch, and confirm the stranded staging file is swept.
+- Run `SCRIM_FETCH_MEMORY=1 swift test --filter FetchDeviceLaneTests` on a machine with the disk
+  for it, and record the two printed figures here — both bounds in acceptance 4 are declared
+  starting values, to be retuned on that first measurement.
