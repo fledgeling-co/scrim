@@ -414,11 +414,18 @@ public struct ErrorRecord: Codable, FetchableRecord, MutablePersistableRecord, E
 /// The names this store can represent. Semantics belong to the features that execute them
 /// (SCR-0008, SCR-0015); this spec owns only the table and its transitions (R13).
 public enum CommandName: String, Codable, CaseIterable, Sendable {
+    /// Stale: SCR-0008's out-of-family review (Finding 1) moved pause and resume onto
+    /// `NSFileProviderManager.disconnect(reason:options:)` / `reconnect()`, which are host → system
+    /// and need no running extension. No feature may enqueue these two; SCR-0001's own next edit
+    /// removes them.
     case pauseDomain
     case resumeDomain
     case pinRoot
     case unpinRoot
     case retryTransfer
+    /// SCR-0008 clause 11 / AC5a. Per-row cancel is a queue mutation plus `Progress.cancel()` for
+    /// an in-flight item; there is no framework call to cancel an arbitrary queued transfer.
+    case cancelTransfer
 }
 
 public enum CommandState: String, Codable, CaseIterable, Sendable {
@@ -473,6 +480,10 @@ public struct PinOccupancy: Codable, FetchableRecord, Equatable, Sendable {
     public var pinRootId: String
     public var domainId: String
     public var itemCount: Int
+    /// Members that are materialized right now — the *counted* numerator behind SCR-0008 clause
+    /// 17's "items done over items known". Download does not recurse, so `itemCount` grows as
+    /// enumeration proceeds and the denominator is allowed to move; neither figure is predicted.
+    public var residentCount: Int
     /// Summed `local_bytes` over resident (materialized) members only. This reads a cache macOS
     /// owns; it is a best-effort figure, not an authoritative disk measurement.
     public var residentBytes: Int64
