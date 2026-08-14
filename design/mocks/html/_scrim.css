@@ -314,3 +314,12 @@ figure.specimen { margin: 0; }
 .ctx .kbd { float: right; color: var(--muted); font-family: var(--mono); font-size: 10.5px; }
 
 @media (prefers-reduced-motion: reduce) { * { transition-duration: .001ms !important; } }
+
+/* The badge cell for a state that has no badge. `finder-item-states.html` used to draw a filled
+   lamp disc for "On this Mac", which invented a glyph macOS does not draw — its own header says
+   macOS draws two of the six and the table attributed three. A materialized file carries no badge
+   at all; the absence is the signal, and showing a placeholder rather than a shape is what keeps
+   the sheet teaching the truth. It also removed a real similarity: that invented disc and the
+   kept-offline rounded square were both `--lamp` at 14px. */
+.sg-none { width: 14px; height: 14px; flex: none; display: grid; place-items: center;
+           color: var(--muted); font: 400 11px/1 ui-monospace, "SF Mono", Menlo, monospace; }
