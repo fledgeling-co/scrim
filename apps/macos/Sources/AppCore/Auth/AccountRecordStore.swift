@@ -11,12 +11,28 @@ public enum AccountConnectionState: String, Sendable, Equatable, Codable {
 /// This is the shape that goes to the SCR-0001 shared store and that SCR-0008 renders. It
 /// carries no token material of any kind — deliberately, because the shared store is not the
 /// Keychain and has neither its access control nor its accessibility class.
+///
+/// **Amended by SCR-0004's out-of-family review:** `domainIdentifier` is a required field, and
+/// sign-out no longer clears the record (see `AuthCoordinator.signOut`). SCR-0004 clause 2 needs
+/// somewhere to persist the per-account domain UUID, and SCR-0001's tables — `items`,
+/// `sync_anchors`, `transfers`, `pins`, `conflicts`, `errors`, `commands` — carry no account
+/// identity at all, so an earlier reading of that clause pointed at a column that does not exist.
+/// The account record is where it lives.
 public struct AccountRecord: Sendable, Equatable, Codable {
     public var accountID: String
     public var email: String
     public var displayName: String?
+    /// SCR-0004 R2 — the identity of this account's Finder sidebar entry, minted at first
+    /// sign-in and stable thereafter. Required, not optional: an account without one cannot be
+    /// reconciled against the registered domains, and a default would let a caller create that
+    /// state by omission.
+    public var domainIdentifier: DomainIdentifier
     public var connectionState: AccountConnectionState
     public var lastErrorClass: AuthErrorClass
+    /// SCR-0004 R16/R21 — how this account's *domain registration* stands, which is a different
+    /// axis from `connectionState`: an account can be connected and unregisterable, or signed out
+    /// and perfectly registered.
+    public var domainState: AccountDomainState
     /// When the connection ended, for R27's "Google ended the connection 2 hours ago".
     public var connectionEndedAt: Date?
 
@@ -24,15 +40,19 @@ public struct AccountRecord: Sendable, Equatable, Codable {
         accountID: String,
         email: String,
         displayName: String? = nil,
+        domainIdentifier: DomainIdentifier,
         connectionState: AccountConnectionState = .connected,
         lastErrorClass: AuthErrorClass = .none,
+        domainState: AccountDomainState = .healthy,
         connectionEndedAt: Date? = nil
     ) {
         self.accountID = accountID
         self.email = email
         self.displayName = displayName
+        self.domainIdentifier = domainIdentifier
         self.connectionState = connectionState
         self.lastErrorClass = lastErrorClass
+        self.domainState = domainState
         self.connectionEndedAt = connectionEndedAt
     }
 

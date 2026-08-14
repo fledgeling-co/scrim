@@ -64,7 +64,13 @@ final class RefreshLockCrossProcessTests: XCTestCase {
             seed: [TestSupport.credential(expiresIn: -60, now: clock.now())]
         )
         let records = InMemoryAccountRecordStore(
-            seed: [AccountRecord(accountID: TokenFixtures.accountID, email: TokenFixtures.email)]
+            seed: [
+                AccountRecord(
+                    accountID: TokenFixtures.accountID,
+                    email: TokenFixtures.email,
+                    domainIdentifier: TokenFixtures.domainIdentifier
+                )
+            ]
         )
         let config = TestSupport.config()
         let provider = TokenProvider(

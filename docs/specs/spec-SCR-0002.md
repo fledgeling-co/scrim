@@ -119,8 +119,11 @@ Drive API call beyond the token endpoints.
     first sign-in and registers its `NSFileProviderDomain` under; it lives here because SCR-0001's
     tables (`items`, `sync_anchors`, `transfers`, `pins`, `conflicts`, `errors`, `commands`) carry no
     account identity, so SCR-0004 clause 2 had nowhere else to put it and its AC1 nothing to assert
-    against. **Added 2026-08-15 by SCR-0004's out-of-family review, after this item merged — the
-    field is SCR-0004's to deliver.**
+    against. **Added 2026-08-15 by SCR-0004's out-of-family review, after this item merged.
+    Delivered by SCR-0004's build:** `AccountRecord.domainIdentifier` is a required
+    `DomainIdentifier`, minted by `AuthCoordinator` at first sign-in and never re-minted for an
+    account that still has a record — which is what makes signing back in reconnect the same
+    sidebar entry rather than create a second one.
 
 **Refresh and repair**
 
@@ -164,9 +167,10 @@ Drive API call beyond the token endpoints.
     Clearing the row while the domain is registered would make it an orphan under SCR-0004 clause 8;
     clearing both would delete the Settings row the mocks require. Deleting the account record is
     what *removal* does (SCR-0004 clauses 12–16), and sign-out is not removal. Corrected 2026-08-15
-    by SCR-0004's out-of-family review, after this item merged — **the behaviour change is SCR-0004's
-    to deliver**, and until it does, sign-out clearing the record is a known divergence rather than
-    an undiscovered bug.
+    by SCR-0004's out-of-family review, after this item merged. **Delivered by SCR-0004's build:**
+    `AuthCoordinator.signOut` now marks the record `signedOut` instead of deleting it, and
+    `AuthCoordinatorTests` asserts the survivor and its `domainIdentifier`. The divergence between
+    shipped code and amended spec is closed.
 
 **Surfaces**
 

@@ -79,6 +79,7 @@ final class AuthCoordinatorTests: XCTestCase {
                 AccountRecord(
                     accountID: TokenFixtures.accountID,
                     email: TokenFixtures.email,
+                    domainIdentifier: TokenFixtures.domainIdentifier,
                     connectionState: .needsReauthorization,
                     lastErrorClass: .terminal,
                     connectionEndedAt: Date(timeIntervalSince1970: 1_759_000_000)
@@ -143,14 +144,23 @@ final class AuthCoordinatorTests: XCTestCase {
 
     // MARK: - A12
 
-    /// A12 — sign-out revokes, then deletes the item and clears the record, in that order.
+    /// A12 — sign-out revokes, then deletes the credential, then marks the record signed out.
+    ///
+    /// The last step is the amendment: R25 as originally written cleared the account record here,
+    /// and this feature shipped that way. SCR-0004 clause 16a overrides that half.
     func testSignOutRevokesThenDeletes() async throws {
         let http = StubHTTPClient([.response(status: 200, body: Data())])
         let credentials = InMemoryCredentialStore(
             seed: [TestSupport.credential(expiresIn: 3600, now: Date())]
         )
         let records = InMemoryAccountRecordStore(
-            seed: [AccountRecord(accountID: TokenFixtures.accountID, email: TokenFixtures.email)]
+            seed: [
+                AccountRecord(
+                    accountID: TokenFixtures.accountID,
+                    email: TokenFixtures.email,
+                    domainIdentifier: TokenFixtures.domainIdentifier
+                )
+            ]
         )
         let broadcast = RecordingAuthStateBroadcast()
         let coordinator = makeCoordinator(
@@ -171,7 +181,19 @@ final class AuthCoordinatorTests: XCTestCase {
         XCTAssertTrue(body.hasPrefix("token="))
 
         XCTAssertNil(try credentials.load(account: TokenFixtures.accountID))
-        XCTAssertNil(try records.record(for: TokenFixtures.accountID))
+        // R25 as amended by SCR-0004 clause 16a: credential teardown is unchanged, but the
+        // account record **survives**, marked signed out. It used to be deleted here. Deleting
+        // it while the domain is registered makes the domain an orphan under SCR-0004 clause 8,
+        // and deleting both erases the "signed out · local files kept" row that
+        // settings-accounts.html and menubar-accounts.html both draw. Removing an account, which
+        // does delete the record, is SCR-0004's removal sequence and not this method.
+        let survivor = try XCTUnwrap(records.record(for: TokenFixtures.accountID))
+        XCTAssertEqual(survivor.connectionState, .signedOut)
+        XCTAssertEqual(
+            survivor.domainIdentifier,
+            TokenFixtures.domainIdentifier,
+            "the identifier must survive, or signing back in creates a second sidebar entry"
+        )
         XCTAssertEqual(broadcast.signals, [.signedOut])
     }
 
@@ -183,7 +205,13 @@ final class AuthCoordinatorTests: XCTestCase {
             seed: [TestSupport.credential(expiresIn: 3600, now: Date())]
         )
         let records = InMemoryAccountRecordStore(
-            seed: [AccountRecord(accountID: TokenFixtures.accountID, email: TokenFixtures.email)]
+            seed: [
+                AccountRecord(
+                    accountID: TokenFixtures.accountID,
+                    email: TokenFixtures.email,
+                    domainIdentifier: TokenFixtures.domainIdentifier
+                )
+            ]
         )
         let sink = CapturingLogSink()
         let coordinator = makeCoordinator(
@@ -198,7 +226,11 @@ final class AuthCoordinatorTests: XCTestCase {
 
         XCTAssertEqual(http.requestCount, 1, "revocation was never attempted")
         XCTAssertNil(try credentials.load(account: TokenFixtures.accountID))
-        XCTAssertNil(try records.record(for: TokenFixtures.accountID))
+        XCTAssertEqual(
+            try records.record(for: TokenFixtures.accountID)?.connectionState,
+            .signedOut,
+            "R25 as amended (SCR-0004 clause 16a) — the record is marked, not deleted"
+        )
         XCTAssertTrue(sink.joined.contains("revocation failed"), "the failure was not recorded")
     }
 

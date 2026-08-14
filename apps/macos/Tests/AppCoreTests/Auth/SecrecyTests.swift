@@ -125,6 +125,7 @@ final class SecrecyTests: XCTestCase {
         let record = AccountRecord(
             accountID: TokenFixtures.accountID,
             email: TokenFixtures.email,
+            domainIdentifier: TokenFixtures.domainIdentifier,
             connectionState: .needsReauthorization,
             lastErrorClass: .terminal,
             connectionEndedAt: Date()
