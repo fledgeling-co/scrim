@@ -23,8 +23,29 @@
 (function () {
   var THEME = '__THEME__';
   var SELFTEST = __SELFTEST__;
+
+  // Assert the theme attribute actually does something before measuring in it.
+  // `Emulation.setEmulatedMedia` is accepted and inert on this engine, so the only
+  // lever is `:root[data-theme=...]`. If a page ever stops carrying that block, the
+  // dark pass silently becomes a second light pass and still reports "both themes
+  // clean" — a gate that cannot fail, on the axis most likely to hide a defect.
+  // Measured here rather than assumed: forcing the two themes must move the body
+  // background, and this page moves rgb(250,249,247) to rgb(19,20,23).
+  var other = THEME === 'dark' ? 'light' : 'dark';
+  document.documentElement.setAttribute('data-theme', other);
+  void document.documentElement.offsetHeight;
+  var otherBg = getComputedStyle(document.body).backgroundColor;
   document.documentElement.setAttribute('data-theme', THEME);
-  void document.documentElement.offsetHeight; // force recalc before reading
+  void document.documentElement.offsetHeight;
+  var themeBg = getComputedStyle(document.body).backgroundColor;
+  if (otherBg === themeBg) {
+    return JSON.stringify({
+      theme: THEME, examined: 0,
+      error: 'theme inert — forcing data-theme did not change the body background (' +
+             themeBg + '), so this run measured the same palette twice',
+      contrast: [], contrastCount: 0, overflow: [], overflowCount: 0, escape: [], escapeCount: 0,
+    });
+  }
 
   // Self-test mode injects one known defect of each class and asserts the detectors
   // fire. A gate that has only ever returned zero is indistinguishable from a gate
