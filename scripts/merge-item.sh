@@ -18,8 +18,15 @@ ROOT="$PWD"
 
 die() { echo "REFUSED ($ID): $*" >&2; exit 1; }
 
-# 1. main must be clean — a merge on top of uncommitted work is unreviewable
-[ -z "$(git status --porcelain)" ] || die "main has uncommitted changes; commit or stash first"
+# 1. main must be clean — a merge on top of uncommitted work is unreviewable.
+#    Only TRACKED changes block. Untracked files are reported but allowed: background
+#    review jobs drop new files into docs/reviews/ at unpredictable times, and letting
+#    an unrelated new file block an unrelated merge is a stall with no safety value.
+#    A genuine collision still fails at merge time, which is where it should.
+git diff --quiet && git diff --cached --quiet \
+  || die "main has uncommitted changes to tracked files; commit or stash first"
+UNTRACKED="$(git ls-files --others --exclude-standard)"
+[ -z "$UNTRACKED" ] || echo "── note: untracked files present (not blocking): $(echo "$UNTRACKED" | tr '\n' ' ')"
 git rev-parse --verify "$BRANCH" >/dev/null 2>&1 || die "no such branch: $BRANCH"
 
 # 2. the branch must actually contain work (workflow-resume §6: reconcile against git,
