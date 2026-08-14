@@ -52,11 +52,17 @@
             let inputs =
                 (try? StoreDecorationSource(store: store).inputs(domainId: domainId, rows: rows))
                 ?? [:]
+            // SCR-0019 R5 — one statement per page, like the decoration reads beside it, and a
+            // read of `pins` rather than of `pin_membership`: the eager content policy belongs to
+            // the root and every descendant answers `.inherited`.
+            let roots =
+                (try? store.pinRoots(domainId: domainId, fileIds: rows.map(\.fileId))) ?? []
             return rows.map { row in
                 EnumeratedItem(
                     row: row,
                     domainIdentifier: domainIdentifier,
-                    decorations: inputs[row.fileId].map(DecorationResolver.decorations(for:)) ?? []
+                    decorations: inputs[row.fileId].map(DecorationResolver.decorations(for:)) ?? [],
+                    isPinRoot: roots.contains(row.fileId)
                 )
             }
         }

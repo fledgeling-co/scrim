@@ -409,6 +409,16 @@ public struct Pin: Codable, FetchableRecord, PersistableRecord, Equatable, Senda
 
 /// Attributes a descendant to the pin root that put it there (R10). A pin root is a member of
 /// itself so occupancy counts it.
+///
+/// SCR-0019 R11 added the fill columns. They are on this row rather than in a queue table beside it
+/// because two representations of one fact can disagree, and disagreement here means either a
+/// pinned file that never downloads or a "Complete" that isn't. Resume is then a query over the
+/// non-terminal rows and nothing else.
+///
+/// The key is composite — `(domain_id, pin_root_id, file_id)` — and overlapping pins are
+/// independent: an item covered by two roots holds two rows and leaves the pin set only when both
+/// are cleared (R9). Folding a child pin into a covering ancestor would lose the user's separate
+/// choice the moment the ancestor was unpinned.
 public struct PinMembership: Codable, FetchableRecord, PersistableRecord, Equatable, Sendable {
     public static let databaseTableName = "pin_membership"
 
@@ -418,11 +428,29 @@ public struct PinMembership: Codable, FetchableRecord, PersistableRecord, Equata
     public var pinRootId: String
     public var fileId: String
     public var domainId: String
+    /// R11 — where this member got to. Defaulted rather than optional: a member with no state is
+    /// not representable, and `pendingEnumeration` is what a brand-new row means.
+    public var state: PinMembershipState
+    /// The item's known byte size, where one is known. **Nil is not zero**: an unknown size that
+    /// summed as zero would make a pre-flight floor read as a total (R24).
+    public var byteSize: Int64?
+    /// When `state` last moved. Nil on a row that predates v6 or has never transitioned.
+    public var stateChangedAt: Date?
 
-    public init(pinRootId: String, fileId: String, domainId: String) {
+    public init(
+        pinRootId: String,
+        fileId: String,
+        domainId: String,
+        state: PinMembershipState = .pendingEnumeration,
+        byteSize: Int64? = nil,
+        stateChangedAt: Date? = nil
+    ) {
         self.pinRootId = pinRootId
         self.fileId = fileId
         self.domainId = domainId
+        self.state = state
+        self.byteSize = byteSize
+        self.stateChangedAt = stateChangedAt
     }
 }
 

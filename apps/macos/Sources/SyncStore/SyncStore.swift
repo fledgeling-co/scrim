@@ -26,6 +26,12 @@ public enum StoreError: Error, CustomStringConvertible, Equatable {
     /// by the schema trigger and translated here, so a late write from a dying extension instance
     /// is rejected rather than resurrecting rows the purge deleted.
     case domainTombstoned(operation: String)
+    /// SCR-0019 R13 — a `pin_membership` transition the origin is not allowed to make.
+    ///
+    /// The one that matters is `fill → materialized`: what the system holds is the authority for
+    /// what is kept offline, and a transfer we believe succeeded is a belief. A caller attempting
+    /// it has a bug, so it raises rather than silently leaving the row where it was.
+    case illegalPinTransition(from: String, to: String, origin: String)
 
     public var description: String {
         switch self {
@@ -41,6 +47,8 @@ public enum StoreError: Error, CustomStringConvertible, Equatable {
             return "transfer \(id) is not leased by \(owner)"
         case let .domainTombstoned(operation):
             return "\(operation) targets a domain that has been purged"
+        case let .illegalPinTransition(from, to, origin):
+            return "\(origin) may not move a pin member from \(from) to \(to)"
         }
     }
 }

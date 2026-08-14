@@ -20,6 +20,19 @@ public protocol StoreReading: StoreBacked {
         -> [Transfer]
     func pinPage(domainId: String, after: String?, limit: Int) throws -> [Pin]
     func pinOccupancy(domainId: String) throws -> [PinOccupancy]
+    /// SCR-0019 — the fill's queue *is* these rows, so resume is this read (R11, D4).
+    func pinMembershipPage(
+        domainId: String,
+        pinRootId: String?,
+        states: [PinMembershipState],
+        after: PinMembershipCursor?,
+        limit: Int
+    ) throws -> [PinMembership]
+    func pinMembership(domainId: String, pinRootId: String, fileId: String) throws -> PinMembership?
+    func pinRootProgress(domainId: String, pinRootId: String) throws -> PinRootProgress
+    func pinRootsCovering(domainId: String, fileIds: [String]) throws -> [String: Set<String>]
+    /// The pin **roots** among these items — what the eager content policy belongs to (R5).
+    func pinRoots(domainId: String, fileIds: [String]) throws -> Set<String>
     func conflictPage(domainId: String, after: Int64?, limit: Int) throws -> [Conflict]
     /// SCR-0017 clauses 15 and 20 — the conflict rows naming any of these files on **either** side.
     ///

@@ -3,7 +3,7 @@ import GRDB
 
 public enum SchemaVersion {
     /// The version the head schema produces. Recorded in `PRAGMA user_version` by each migration.
-    public static let head: Int = 6
+    public static let head: Int = 7
 
     /// Versions that have shipped in a released build. A fixture database must exist for each
     /// (AC2). Empty at SCR-0001's completion — nothing has shipped — which is why the
@@ -33,6 +33,7 @@ public enum Migrations {
         registerV4(&migrator)
         registerV5(&migrator)
         registerV6(&migrator)
+        registerV7(&migrator)
         return migrator
     }
 
@@ -355,6 +356,64 @@ public enum Migrations {
             try setSchemaVersion(db, 6)
         }
     }
+
+    /// v7 — SCR-0019 R11's fill state on `pin_membership`.
+    ///
+    /// Until now the table carried membership and nothing else: which items a pin root put in the
+    /// pin set. A pin is a *commitment* whose execution outlives the process that made it, so the
+    /// fill needs somewhere durable to say where each member got to. These three columns are that
+    /// place, and there is deliberately **no queue table beside them** — non-terminal rows *are*
+    /// the queue, so resume is a query and there is one representation that cannot disagree with
+    /// itself (SCR-0019 D4).
+    ///
+    /// Three properties of this migration are load-bearing:
+    ///
+    /// - **The vocabulary is a literal**, `v7PinMembershipStates`, never `PinMembershipState`
+    ///   `.allCases`. A migration written against a live constant stops being a migration: v1
+    ///   derived its working-set CHECK that way and a v1 database silently already accepted
+    ///   SCR-0009's `attention`, which made v2 a provable no-op. Adding a state after this ships is
+    ///   a v7, not an edit here.
+    /// - **Every column is defaulted or nullable**, because an existing pin's rows are already on
+    ///   disk and a migration cannot invent a state for them. They land `pendingEnumeration`, which
+    ///   is the honest "we do not know what this needs yet" — `FillClassifier` moves a row whose
+    ///   item turns out to be a blob straight to `pendingDownload` on the first pass.
+    /// - **`state_changed_at` is nullable** rather than defaulted to the empty string, so a row
+    ///   carried forward reads as "never transitioned" instead of decoding a sentinel date.
+    private static func registerV7(_ migrator: inout DatabaseMigrator) {
+        migrator.registerMigration(SchemaVersion.migrationIdentifier(7)) { db in
+            let states = v7PinMembershipStates.map { "'\($0)'" }.joined(separator: ", ")
+            try db.alter(table: "pin_membership") { t in
+                t.add(column: "state", .text)
+                    .notNull()
+                    .defaults(to: PinMembershipState.pendingEnumeration.rawValue)
+                    .check(sql: "state IN (\(states))")
+                // Nullable: the size of an item nobody has enumerated yet is not zero, it is
+                // unknown, and a zero here would make a pre-flight floor read as a total.
+                t.add(column: "byte_size", .integer)
+                t.add(column: "state_changed_at", .text)
+            }
+            // The fill's own read: "the non-terminal rows for this domain", ordered so the scan is
+            // bounded and resumable (SCR-0001 R19). The primary key already serves the per-root
+            // reads, which are prefixed by `(domain_id, pin_root_id)`.
+            try db.create(
+                index: "pin_membership_on_domain_state",
+                on: "pin_membership",
+                columns: ["domain_id", "state", "pin_root_id", "file_id"]
+            )
+            try setSchemaVersion(db, 7)
+        }
+    }
+
+    /// The fill-state vocabulary **as v7 shipped it**, frozen as literals for the reason
+    /// `v1WorkingSetReasons` is frozen: a migration identifier has to mean exactly one schema.
+    ///
+    /// `PinMembershipStateVocabularyTests` asserts this list and `PinMembershipState.allCases`
+    /// still agree, so a seventh case cannot be added without either a v7 migration or a failing
+    /// test — which is the difference between a frozen literal and a stale one.
+    static let v7PinMembershipStates = [
+        "pendingEnumeration", "pendingDownload", "requested", "materialized",
+        "skippedWorkspaceDoc", "failed",
+    ]
 
     private static func createExportFormats(_ db: Database) throws {
         try db.create(table: "export_formats") { t in

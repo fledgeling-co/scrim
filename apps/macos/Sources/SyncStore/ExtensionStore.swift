@@ -60,6 +60,24 @@ public protocol ExtensionStoring: StoreReading {
     @discardableResult func reclaimExpiredLeases(leaseTimeout: TimeInterval) throws -> Int
     func addPin(_ pin: Pin, members: [String]) throws
     func removePin(domainId: String, fileId: String) throws
+    /// SCR-0019 R6 — the pin, its root membership row and the `pinned` working-set reason, in one
+    /// transaction. The signal that publishes the policy change is the engine's, not the store's.
+    func applyPinRoot(_ pin: Pin, rootState: PinMembershipState, rootByteSize: Int64?) throws
+    /// SCR-0019 R29 — the commitment ends. Local bytes are not touched (D8).
+    @discardableResult
+    func clearPinRoot(domainId: String, pinRootId: String) throws -> PinClearOutcome
+    /// SCR-0019 R15 — members discovered under a root, with their `pinned` reason.
+    @discardableResult func addPinMembers(_ members: [PinMembership]) throws -> Int
+    /// SCR-0019 R12/R13 — one transition, legality enforced by origin.
+    @discardableResult
+    func advancePinMembership(
+        domainId: String,
+        pinRootId: String,
+        fileId: String,
+        to state: PinMembershipState,
+        origin: PinTransitionOrigin,
+        byteSize: Int64?
+    ) throws -> Bool
     @discardableResult func recordConflict(_ conflict: Conflict) throws -> Conflict
     func resolveConflict(id: Int64, resolution: ConflictResolution) throws
     /// SCR-0017 clauses 17, 18 and 20 — close a record, stamping when.

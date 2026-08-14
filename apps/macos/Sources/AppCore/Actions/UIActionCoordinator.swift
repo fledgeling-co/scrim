@@ -96,6 +96,15 @@
             self.terminator = terminator
         }
 
+        /// Whether the request has already ended. Read by a caller that wants to replace the
+        /// screen with better figures (SCR-0019 R26) and must not redraw a sheet the user has
+        /// already answered.
+        public var isFinished: Bool {
+            lock.lock()
+            defer { lock.unlock() }
+            return hasTerminated
+        }
+
         /// The screen to present. Never terminates on its own: the header asks for feedback on
         /// every action, so even the paths with nothing to decide show something first.
         public func prepare(
