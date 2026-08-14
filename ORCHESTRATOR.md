@@ -1,7 +1,7 @@
 # ORCHESTRATOR — Scrim remaining-work plan & ledger
 
-**Status:** Paused — inference gateway exhausted (second time)
-**Updated:** 2026-08-15 02:03 — all three builds killed by gateway exhaustion; work salvaged to branches.
+**Status:** Building — wave 1 running, first item merged
+**Updated:** 2026-08-15 02:35 — SCR-0002 merged (gate green post-rebase); SCR-0001 and SCR-0003 still building.
 
 ## How to resume
 You are the fleet orchestrator (ship-fleet skill). Read this file top to bottom, reconcile
@@ -67,7 +67,7 @@ stalling the fleet.
 | ID | Title | Category | Depends on | Deep research | Mock | Lane | Worktree/branch | Status | Notes / outcome |
 |---|---|---|---|---|---|---|---|---|---|
 | SCR-0001 | The durable store both processes share | ready-for-work | — | openai-gpt56.md, claude-local.md | — | opus | wf_907b51c1-a4f (worktree) | Running | spec: `docs/features-to-triage/SCR-sync-state-store.md` |
-| SCR-0002 | Google sign-in and shared token storage | ready-for-work | — | claude-local.md, openai-gpt56.md | design/mocks/html/onboarding-connect.html | opus | wf_907b51c1-a4f (worktree) | Running | spec: `docs/features-to-triage/SCR-drive-oauth-keychain.md` |
+| SCR-0002 | Google sign-in and shared token storage | ready-for-work | — | claude-local.md, openai-gpt56.md | design/mocks/html/onboarding-connect.html | opus | wf_907b51c1-a4f (worktree) | Merged | spec: `docs/features-to-triage/SCR-drive-oauth-keychain.md` |
 | SCR-0003 | Port the marketing page into apps/web | ready-for-work | — | — | design/mocks/html/marketing-hero.html | opus | wf_907b51c1-a4f (worktree) | Running | spec: `docs/features-to-triage/SCR-marketing-site.md` |
 | SCR-0004 | Finder location per Google account | ready-for-work | SCR-0002 | claude-local.md, openai-gpt56.md | design/mocks/html/finder-sidebar-location.html | opus | — | Ready for work | spec: `docs/features-to-triage/SCR-fileprovider-domain-lifecycle.md` |
 | SCR-0005 | Listing Drive and tracking changes | ready-for-work | SCR-0004, SCR-0001 | claude-local.md, openai-gpt56.md | — | opus | — | Ready for work | spec: `docs/features-to-triage/SCR-enumeration-and-sync-anchor.md` |
@@ -88,7 +88,15 @@ stalling the fleet.
 ## Deferred children discovered mid-fleet
 | Child | Parent | Where it runs | Status |
 |---|---|---|---|
-| _(none yet)_ | | | |
+| `domainIdentifier` field on `AccountRecordStore` (SCR-0002 R16) | SCR-0004 review | SCR-0004's build | Open — spec amended, code not yet written |
+| Sign-out must stop clearing the account record (SCR-0002 R25) | SCR-0004 review | SCR-0004's build | Open — spec amended, **shipped code diverges** |
+| Host-role `purgeDomain(_:)` on the store (SCR-0001 R4 exception) | SCR-0004 review | SCR-0001's build if it lands in time, else SCR-0004's | Open — SCR-0001 is mid-build; findings held for merge |
+| `signalErrorResolved` / `signalEnumerator` ownership → SCR-0018 / SCR-0006 | SCR-0004 review | SCR-0018 and SCR-0006 | Open — spec amended, no code affected yet |
+
+All four came out of one out-of-family review of SCR-0004. The second is the one to watch: SCR-0002
+has already merged with the old behaviour, so this is a live divergence between shipped code and
+amended spec rather than an unwritten feature, and it is recorded here so it is found deliberately
+rather than as a bug report.
 
 ## Needs input (consolidated for the user)
 - **SCR-0002** — which Google OAuth scopes: narrow per-file, or full Drive? Full Drive is
@@ -99,6 +107,22 @@ stalling the fleet.
   baseline, which a File Provider extension needs either way, so nothing is blocked.
 
 ## Event log (append-only, newest first)
+- 2026-08-15 02:35 **SCR-0002 merged — the first item to land.** 2 commits, gate green post-rebase in
+  its own worktree (pnpm typecheck + build, swift build + test: 58 tests, 3 skipped, 0 failures, run
+  twice). The salvaged commit turned out never to have compiled — `PKCE.makeVerifier` was missing its
+  `return` and `Package.swift` named three targets that did not exist — which is exactly why the
+  resume brief told each agent to treat salvaged work as an unreviewed draft rather than a baseline.
+  **The merge gate had a defect of its own and it was fixed rather than skipped:** a fresh worktree
+  has no `node_modules`, so `pnpm typecheck` died with `turbo: command not found` — the gate could
+  not run at all, which is not the same as the item failing. `merge-item.sh` now installs deps first
+  and fails loudly if the install fails, because a gate that silently does not run is
+  indistinguishable from one that passed.
+  Three device-lane items are parked with reasons and skipped tests present: A14/A15 and the live
+  loopback bind, all of which need a signed build. Two judgement calls the agent flagged and I am
+  letting stand: `maxRefreshAttempts = 8` (R21 names no bound, and unbounded retry suspends a caller
+  forever), and `openid`/`email` added to the scope set because the id_token is the only in-scope way
+  to get the account identifier R10 keys storage by — that one widens the consent screen and is
+  listed under Needs input.
 - 2026-08-15 02:30 **Out-of-family reviews are the work that fits alongside a build wave.** They run
   on xAI via the grok CLI, so they cost the exhausted Anthropic gateway nothing and cannot starve the
   three build agents — which is why this is the right parallel work rather than more builders.

@@ -113,8 +113,14 @@ Drive API call beyond the token endpoints.
     in that process and no shared in-memory state.
 15. A `nil` read is distinguished from an OSStatus failure; the latter is surfaced, never silently
     treated as "signed out".
-16. Non-secret account facts (id, email, display name, connection state, last error class) go to the
-    SCR-0001 shared store behind an `AccountRecordStore` protocol. No token material is written there.
+16. Non-secret account facts (id, email, display name, **`domainIdentifier`**, connection state, last
+    error class) go to the SCR-0001 shared store behind an `AccountRecordStore` protocol. No token
+    material is written there. `domainIdentifier` is the stable per-account UUID SCR-0004 mints at
+    first sign-in and registers its `NSFileProviderDomain` under; it lives here because SCR-0001's
+    tables (`items`, `sync_anchors`, `transfers`, `pins`, `conflicts`, `errors`, `commands`) carry no
+    account identity, so SCR-0004 clause 2 had nowhere else to put it and its AC1 nothing to assert
+    against. **Added 2026-08-15 by SCR-0004's out-of-family review, after this item merged — the
+    field is SCR-0004's to deliver.**
 
 **Refresh and repair**
 
@@ -142,11 +148,25 @@ Drive API call beyond the token endpoints.
 24. A successful repair reuses the same account identifier, replaces the credential item in place,
     clears `needsReauthorization`, and publishes the cleared state over the same Darwin notification
     and account record as R22, so a domain owner can resume sync without a restart. This feature
-    registers no domain and so makes no `NSFileProviderManager` call; consuming the cleared state
-    (`signalErrorResolved` / `signalEnumerator`) is SCR-0004's.
-25. Sign-out POSTs the refresh token to Google's revocation endpoint, then deletes the Keychain item
-    and clears the account record, in that order. A failed revocation still deletes the local
-    credential and is recorded; it never blocks sign-out.
+    registers no domain and so makes no `NSFileProviderManager` call. **Consuming the cleared state
+    (`signalErrorResolved` / `signalEnumerator`) is SCR-0018's (recovery) and SCR-0006's (the
+    `notAuthenticated` reporting half), not SCR-0004's.** This sentence previously assigned it to
+    SCR-0004, which never accepted it while SCR-0006 clause 18 assigned it to SCR-0018 — so nobody
+    owned it, and a domain would have stayed `notAuthenticated` after a successful Sign in until
+    something unrelated happened to signal. Corrected 2026-08-15 by SCR-0004's out-of-family review.
+25. Sign-out POSTs the refresh token to Google's revocation endpoint, then deletes the Keychain item,
+    in that order. A failed revocation still deletes the local credential and is recorded; it never
+    blocks sign-out.
+
+    **It does not clear the account record.** SCR-0004 clause 16a owns the row's lifetime and keeps
+    it with connection state `signed-out`, because the domain stays registered and browsable
+    ("signed out · local files kept" in `settings-accounts.html` and `menubar-accounts.html`).
+    Clearing the row while the domain is registered would make it an orphan under SCR-0004 clause 8;
+    clearing both would delete the Settings row the mocks require. Deleting the account record is
+    what *removal* does (SCR-0004 clauses 12–16), and sign-out is not removal. Corrected 2026-08-15
+    by SCR-0004's out-of-family review, after this item merged — **the behaviour change is SCR-0004's
+    to deliver**, and until it does, sign-out clearing the record is a known divergence rather than
+    an undiscovered bug.
 
 **Surfaces**
 
