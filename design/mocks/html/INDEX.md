@@ -246,7 +246,7 @@ The rule all three cases teach: **when a capture looks wrong, measure the comput
 changing the CSS.** Changing correct code to satisfy a broken renderer is the more expensive error, because
 the result is then wrong in every real browser.
 
-## Judged looking pass — 2026-08-15 (20 of 40)
+## Judged looking pass — 2026-08-15 (22 of 40)
 
 The gates check what is computable. This records what was checked by *looking*, and at what
 denominator, because a review that does not state its sample reads exactly like one that covered
@@ -256,7 +256,8 @@ everything.
 `menubar-icon-states`, `menubar-conflicts`, `menubar-signed-out`, `auth-repair`,
 `onboarding-welcome`, `onboarding-scopes`, `onboarding-connect`, `finder-item-states`,
 `finder-context-menu`, `marketing-hero`, `marketing-pricing`, `settings-accounts`,
-`settings-workspace-docs`, `state-rate-limited`, `state-offline`, `finder-sidebar-location`. Sampling basis: the primary task path, then the surfaces most likely to
+`settings-workspace-docs`, `state-rate-limited`, `state-offline`, `finder-sidebar-location`, `settings-advanced`,
+`settings-sync` — the last two **read from the markup**, because obscura draws none of their controls and a capture of them shows labels beside empty space. Sampling basis: the primary task path, then the surfaces most likely to
 carry a public claim, avoiding the four a live runner owned.
 
 **Fixed:** the status column on the syncing popover (a row with nothing to cancel was letting its
@@ -275,6 +276,11 @@ colour (a red-tinted card made one look different); "Keep theirs" is blue becaus
 defined token meaning "informational, never success"; the pricing card's text passes at 8.14:1 and
 only looks like 1.6:1 because obscura paints its ring as a fill.
 
+**Verified against shipped code, and exact:** `settings-sync` offers four polling intervals with
+30 seconds selected; `SyncSettings.offeredPollIntervalsSeconds` is `[15, 30, 120, 600]` and
+`defaultPollIntervalSeconds` is `30`. The Swift cites this mock by path and the two genuinely agree
+— which is the pattern the marketing surfaces do not follow, and the reason those needed annotating.
+
 **Confirmed still fixed:** `finder-item-states` draws "On this Mac" as nothing, with the row
 saying so — it once invented a filled lamp disc for a state macOS does not badge. Its framework
 facts hold too: `isDownloaded`/`isDownloading` marked ignored on a replicated extension, and Sharing
@@ -286,6 +292,6 @@ calls it a badge image.
 cancel a queued upload while offline — but the two surfaces answer it differently, and only a
 product decision settles which is right.
 
-**Not looked at:** the other 20, including most of `settings-*` and every `finder-*` surface bar
+**Not looked at:** the other 18, including most of `settings-*` and every `finder-*` surface bar
 two.
 
