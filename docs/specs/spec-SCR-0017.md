@@ -77,17 +77,25 @@ discard the local copy.
   5 MB in 256 KB multiples, and any 4xx mid-session restarts the whole upload.
 - `docs/deep-research/claude-local.md` §5.4 for version identity: `headRevisionId` (or `md5Checksum`) →
   `contentVersion`, Drive's monotonic `version` → `metadataVersion`.
-- **B1 — BLOCKER: three specs define `contentVersion` three different ways, and clause 1 cannot be
-  implemented until one wins.** An earlier draft asserted here that "this spec compares the same fields
-  SCR-0007 already stores"; that is false. `spec-SCR-0005.md` clause 5: `contentVersion` derives from
-  `fileId + version` **plus** `md5Checksum` where Drive supplies one. `spec-SCR-0007.md` clause 15:
-  `contentVersion` derived from `headRevisionId`, **falling back to** `md5Checksum`. This spec's clause 9:
-  derived from `headRevisionId`. These are not the same value. Clause 1 reads `headRevisionId` and compares
-  it against the `baseVersion` the system supplied — but `baseVersion` is whatever *we* previously returned,
-  which under SCR-0005's formula contains no `headRevisionId` at all. As written, clause 1's comparison is
-  a category error and would either never match (opening a conflict on every save) or never differ. One
-  canonical `contentVersion` derivation must be fixed across SCR-0005 / SCR-0007 / SCR-0017 before this
-  spec is planned. Clause 1 and clause 9 are written against a placeholder until it is.
+- **B1 — BLOCKER: two specs order the same two fields differently, and clause 1 cannot be implemented
+  until one order wins.** An earlier draft asserted here that "this spec compares the same fields
+  SCR-0007 already stores"; that is false. A second draft then misquoted the sibling: it claimed
+  `spec-SCR-0005.md` clause 5 derives `contentVersion` from `fileId + version` plus `md5Checksum`.
+  It does not. Verbatim, SCR-0005 clause 5: "`contentVersion` derives from `md5Checksum` where Drive
+  supplies one, else `headRevisionId`; for Workspace-native files, which have neither, from
+  `version + modifiedTime`", and it is explicit that "Drive's `version` does not appear in
+  `contentVersion`". The real divergence is narrower and still live: **SCR-0005 puts `md5Checksum`
+  first and `headRevisionId` second; `spec-SCR-0007.md` clause 16 inverts that — "`contentVersion`
+  derived from Drive `headRevisionId` (falling back to `md5Checksum`)".** For any binary file that
+  carries both fields those two rules emit different bytes for the same file, so a `baseVersion`
+  minted by the enumerator and a `contentVersion` minted by the upload path are not comparable.
+  Clause 1 compares a value we previously returned against one we compute now; that comparison is
+  only meaningful once one precedence order is canonical. It is not a category error — both formulas
+  do contain `headRevisionId` — but it is an ordering mismatch that would make clause 1 report a
+  conflict on files that have not diverged. One canonical `contentVersion` derivation must be fixed
+  across SCR-0005 / SCR-0007 / SCR-0017 before this spec is planned; **the fix belongs in SCR-0005
+  and SCR-0007, not here**, and this spec adopts whichever order they settle on. Clause 1 and
+  clause 9 are written against that placeholder until then.
 - `DESIGN.md`, "What the interface must never imply": "That a conflict was resolved by choosing. Both
   versions survive; the user deletes one." Plus: never blame the user, name the fix, buttons say the
   outcome; copy is about Drive and this Mac, never our sync engine; `--lamp` is reserved for
@@ -130,7 +138,12 @@ discard the local copy.
    shall run.
 4. Where a remote change is observed for an item with a local upload already in flight, a conflict record
    shall be opened and the in-flight upload shall not overwrite the remote file; the local bytes take the
-   conflict path instead. **AC13** is the guard.
+   conflict path instead. **The mechanism is SCR-0007 clause 22** — cancelling the `Progress` returned by
+   the callback cancels the underlying `URLSessionTask`, marks the queue row terminal and "leaves no
+   partially-created Drive file beyond an abandoned resumable session, which expires on its own". The
+   cancel is issued before the conflict copy is uploaded. Where the upload has *already* been confirmed by
+   Drive it is by definition no longer in flight, this clause does not apply, and the remote divergence it
+   created is detected on the next save by clauses 1–3. **AC13** is the guard.
 
 ### The conflict copy
 

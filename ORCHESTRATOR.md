@@ -66,7 +66,7 @@ stalling the fleet.
 ## Ledger
 | ID | Title | Category | Depends on | Deep research | Mock | Lane | Worktree/branch | Status | Notes / outcome |
 |---|---|---|---|---|---|---|---|---|---|
-| SCR-0001 | The durable store both processes share | ready-for-work | — | openai-gpt56.md, claude-local.md | — | opus | wf_907b51c1-a4f (worktree) | Ready for work | spec: `docs/features-to-triage/SCR-sync-state-store.md` |
+| SCR-0001 | The durable store both processes share | ready-for-work | — | openai-gpt56.md, claude-local.md | — | opus | wf_907b51c1-a4f (worktree) | Running | spec: `docs/features-to-triage/SCR-sync-state-store.md` |
 | SCR-0002 | Google sign-in and shared token storage | ready-for-work | — | claude-local.md, openai-gpt56.md | design/mocks/html/onboarding-connect.html | opus | wf_907b51c1-a4f (worktree) | Ready for work | spec: `docs/features-to-triage/SCR-drive-oauth-keychain.md` |
 | SCR-0003 | Port the marketing page into apps/web | ready-for-work | — | — | design/mocks/html/marketing-hero.html | opus | wf_907b51c1-a4f (worktree) | Ready for work | spec: `docs/features-to-triage/SCR-marketing-site.md` |
 | SCR-0004 | Finder location per Google account | ready-for-work | SCR-0002 | claude-local.md, openai-gpt56.md | design/mocks/html/finder-sidebar-location.html | opus | — | Ready for work | spec: `docs/features-to-triage/SCR-fileprovider-domain-lifecycle.md` |
@@ -99,6 +99,14 @@ stalling the fleet.
   baseline, which a File Provider extension needs either way, so nothing is blocked.
 
 ## Event log (append-only, newest first)
+- 2026-08-15 00:47 SCR-0001 build started (`wf_4cedf42e-376`) in parallel with the spec-fix run. It is
+  the only item both fully unblocked and NOT in the fix set — its review completed in-family,
+  so its spec is settled while nine others are still being corrected — and it blocks three
+  items. Code and specs are disjoint paths, so the two runs cannot collide.
+  The runner is told explicitly that R1's WAL spike CANNOT be answered by an unsandboxed SPM
+  helper, per the spec's own warning that faking it is "the most likely way the feature ships
+  broken", and that a parked spike with a written reason beats a green tick. Its verifier
+  checks that specific substitution first.
 - 2026-08-15 00:45 gateway RECOVERED — a one-agent probe returned in 2.5s. Wave 1 can be rebuilt, but
   not yet: the nine out-of-family reviews recorded ~35 defects and building from a defective
   spec propagates it. `wf_a11c1384-026` fans the fixes out, one agent per spec, each given
