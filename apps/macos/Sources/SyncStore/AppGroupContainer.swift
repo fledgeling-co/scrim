@@ -137,4 +137,37 @@ public enum StoreLayout {
     public static func migrationLockURL(in directory: URL) -> URL {
         directory.appendingPathComponent(databaseFileName + ".migrate.lock", isDirectory: false)
     }
+
+    /// The R4 sync-state tables, in the order `purgeDomain(_:)` empties them. `pin_membership`
+    /// precedes `pins` so the cascade never has to fire, and `commands` is last because it is the
+    /// one host-writable domain-scoped table (R13) rather than sync state.
+    ///
+    /// Every table here carries a `domain_id`, which is what makes a domain-scoped purge a
+    /// `WHERE domain_id = ?` on each of them and nothing else.
+    public static let domainScopedTables = [
+        "items", "sync_anchors", "transfers", "pin_membership", "pins", "conflicts", "errors",
+        "commands",
+    ]
+
+    /// The tables whose inserts and updates the tombstone rejects (R4a).
+    ///
+    /// This is the R4 sync-state list plus `pin_membership`, and deliberately **not** `commands`:
+    /// the command queue is the host's record of intent (R13), the host is the process running the
+    /// purge, and rejecting an enqueue would turn a teardown race into a thrown error on a path
+    /// that has nothing to resurrect. `commands` is still purged.
+    public static let tombstoneGuardedTables = [
+        "items", "sync_anchors", "transfers", "pins", "pin_membership", "conflicts", "errors",
+    ]
+
+    /// The text the tombstone triggers raise. `SyncStore.performWrite` matches on it to translate
+    /// a SQLite constraint failure into `StoreError.domainTombstoned`.
+    public static let tombstoneRejectionMessage = "domain tombstoned"
+
+    /// How many rows one purge transaction deletes (R4a, R15).
+    ///
+    /// One `DELETE FROM items WHERE domain_id = ?` over a 100,000-item account is the "very large
+    /// write transaction" WAL growth mode R15 exists to prevent — it would produce the multi-GB
+    /// `-wal` this store is built to avoid. Purge is the documented exception to R15 in one
+    /// direction only: many short transactions in sequence, never one long one.
+    public static let purgeChunkSize = 500
 }

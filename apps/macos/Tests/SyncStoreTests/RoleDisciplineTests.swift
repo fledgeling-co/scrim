@@ -21,6 +21,13 @@ final class RoleDisciplineTests: StoreTestCase {
         "acknowledgeCommand",
     ]
 
+    /// R4a's carve-out, and the *only* one. `purgeDomain` is exempt from the mutating-prefix scan
+    /// below because it is the documented host-role exception: after `removeDomain` there is no
+    /// extension instance left to delete the domain's rows, so no extension-role write can express
+    /// it. Every other name that reads as a mutation still fails the scan, and `purgeDomain` stays
+    /// on the forbidden list for `StoreReading`, which has no exception.
+    private static let hostRoleExceptions: Set<String> = ["purgeDomain"]
+
     /// Verbs that read as mutation. Catches a *newly added* write member that nobody thought to
     /// put on the list above — which is the failure mode a hand-maintained denylist has.
     /// `enqueue` is the host's one permitted write: the command queue (R13).
@@ -38,9 +45,13 @@ final class RoleDisciplineTests: StoreTestCase {
             inFile: "apps/macos/Sources/SyncStore/HostStore.swift"
         )
         XCTAssertFalse(members.isEmpty, "the surface scan found nothing — the scan itself is broken")
-        XCTAssertEqual(members, ["enqueue"], "the host role writes intent and nothing else (R4)")
+        XCTAssertEqual(
+            members,
+            ["enqueue", "purgeDomain"],
+            "the host role writes intent, plus R4a's one documented purge exception, and nothing else"
+        )
 
-        for member in members {
+        for member in members where !Self.hostRoleExceptions.contains(member) {
             XCTAssertFalse(
                 Self.forbiddenMembers.contains(member),
                 "HostStoring declares the sync-state write member '\(member)' (AC9)"
@@ -48,6 +59,15 @@ final class RoleDisciplineTests: StoreTestCase {
             XCTAssertFalse(
                 Self.mutatingPrefixes.contains { member.lowercased().hasPrefix($0) },
                 "HostStoring declares '\(member)', which reads as a sync-state mutation (AC9)"
+            )
+        }
+
+        // The exception is exempt by name, so the scan must still be able to see it as a
+        // mutation — otherwise the exemption is hiding nothing and a rename would slip past.
+        for exception in Self.hostRoleExceptions {
+            XCTAssertTrue(
+                Self.mutatingPrefixes.contains { exception.lowercased().hasPrefix($0) },
+                "'\(exception)' is exempted from a scan that would not have caught it anyway"
             )
         }
     }

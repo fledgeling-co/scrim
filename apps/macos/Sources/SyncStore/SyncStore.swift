@@ -22,6 +22,10 @@ public enum StoreError: Error, CustomStringConvertible, Equatable {
     case pageSizeOutOfRange(requested: Int, maximum: Int)
     case transferNotFound(id: Int64)
     case leaseNotHeld(id: Int64, owner: String)
+    /// A sync-state write landed on a domain that `purgeDomain(_:)` has tombstoned (R4a). Raised
+    /// by the schema trigger and translated here, so a late write from a dying extension instance
+    /// is rejected rather than resurrecting rows the purge deleted.
+    case domainTombstoned(operation: String)
 
     public var description: String {
         switch self {
@@ -35,6 +39,8 @@ public enum StoreError: Error, CustomStringConvertible, Equatable {
             return "no transfer with id \(id)"
         case let .leaseNotHeld(id, owner):
             return "transfer \(id) is not leased by \(owner)"
+        case let .domainTombstoned(operation):
+            return "\(operation) targets a domain that has been purged"
         }
     }
 }
@@ -174,6 +180,26 @@ public final class SyncStore: @unchecked Sendable {
         try performWrite(operation, body)
     }
 
+    /// R4a — the documented host-role exception to R4, and the only one.
+    ///
+    /// `purgeDomain(_:)` is the one host write that reaches the sync-state tables, because after
+    /// `removeDomain` there is no extension instance left to delete that domain's rows and
+    /// SCR-0004 clause 2 mints a fresh UUID at the next sign-in — so without it a
+    /// removed-and-re-added 100,000-item account leaves a permanent 100,000-row corpse.
+    ///
+    /// It is confined to the host role rather than merely permitted there: an extension instance
+    /// has `writeSyncState` for its own domain and has no business purging one.
+    @discardableResult
+    func writeDomainPurge<T>(
+        _ operation: String,
+        _ body: (Database) throws -> T
+    ) throws -> T {
+        guard role == .host else {
+            throw StoreError.roleNotPermitted(role: role, operation: operation)
+        }
+        return try performWrite(operation, body)
+    }
+
     private func performWrite<T>(
         _ operation: String,
         _ body: (Database) throws -> T
@@ -185,6 +211,13 @@ public final class SyncStore: @unchecked Sendable {
                 walMaintainer.didCommitWrite()
                 notifier.postCoalesced()
                 return result
+            } catch let error as DatabaseError
+                where error.message?.contains(StoreLayout.tombstoneRejectionMessage) == true
+            {
+                // R4a — the schema trigger fired. Surfaced as a typed store error rather than a
+                // raw SQLite constraint failure, because a late write from a dying extension
+                // instance is a known, expected state and not a corruption signal.
+                throw StoreError.domainTombstoned(operation: operation)
             } catch let error as DatabaseError where error.resultCode == .SQLITE_BUSY {
                 attempt += 1
                 guard attempt < StoreTuning.busyRetryLimit else {
