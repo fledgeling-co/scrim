@@ -82,19 +82,24 @@ Drive's 10 MB export ceiling. Drive shortcuts (`vnd.google-apps.shortcut`) resol
 
 **Versioning and conflict exclusion**
 
-10. `contentVersion` for a Workspace-native item is derived only from the stub-bearing fields — the exact
-    set of keys clause 3 writes into the stub, so the version changes when and only when the stub bytes do.
-    It must not incorporate `modifiedTime` or Drive `version`, so editing the document in the browser does
-    not invalidate every local stub.
+10. `contentVersion` for a Workspace-native item is a **fixed-width digest** — SHA-256 truncated to
+    32 bytes, or equivalent — over the exact stub bytes clause 3 writes, **plus `thumbnailVersion`**.
+    It changes when and only when those inputs change.
 
-    **It does, however, include `thumbnailVersion`** (added 2026-08-15 after SCR-0012's review). Without
-    it, a Doc's `contentVersion` never moves when the document is edited in the browser — and the
+    **Fixed-width is a hard requirement, not a style choice.** `NSFileProviderItemVersion` states
+    that "components are limited to 128 bytes in size", and a `webViewLink` carrying a resource key
+    is frequently past 128 bytes of UTF-8 on its own — so concatenating `url` + `doc_id` as the
+    version data, as an earlier draft implied, produces an oversized component for which the header
+    documents no recovery behaviour. The version must never be the raw stub or the raw `webViewLink`.
+
+    `modifiedTime` and Drive `version` stay excluded, which is what this clause was written to
+    prevent: they move on every server-side change and would invalidate every local stub. But
+    `thumbnailVersion` **is** included (added 2026-08-15 after SCR-0012's review), because without it
+    a Doc's `contentVersion` never moves when the document is edited in the browser — and the
     system's thumbnail cache invalidates on `contentVersion` alone, so macOS would hold the *first*
-    preview of every Google Doc forever and never ask us for another, even while our own cache held
-    the correct new bytes. Including `thumbnailVersion` moves `contentVersion` exactly when the
-    preview goes stale, and the `fetchContents` that follows is clause 9 — the local stub, no
-    network, no progress pie. `modifiedTime` and Drive `version` stay excluded on their own, which is
-    the invalidation storm this clause was written to prevent.
+    preview of every Google Doc forever and never ask for another, even while our own cache held the
+    correct new bytes. Including it moves `contentVersion` exactly when the preview goes stale, and
+    the `fetchContents` that follows is clause 9: the local stub, no network, no progress pie.
 11. `metadataVersion` is derived from Drive `version` plus `modifiedTime`.
 12. Workspace-native items never enter the conflict path (SCR-0017). The prevention is **two gates
     then a restore, never an auth error**:
@@ -274,6 +279,26 @@ Drive's 10 MB export ceiling. Drive shortcuts (`vnd.google-apps.shortcut`) resol
   the promise, which is the distinction that matters here: what must never appear is copy claiming the
   doc *is* available offline or editable locally. The denylist and the file set are named in the plan;
   "no string anywhere in this feature" is not assertable and is not the criterion.
+
+## Schema this feature needs, which SCR-0001 does not have
+
+Named here rather than assumed, because three clauses currently write state with nowhere to put it —
+the same gap that produced SCR-0004's missing `domainIdentifier` and SCR-0012's missing
+`thumbnailLink`. **These are SCR-0001 schema changes; this spec states what the rows are.**
+
+- **`export_formats`** — account-scoped, holding the MIME-type set from `about.get` (clause 16).
+- **A shortcut-resolution cache** keyed `(domain_id, shortcutFileId)`, holding target id, resolved
+  MIME type, resolved `webViewLink`, `targetResourceKey`, and a resolved-at timestamp (clause 22).
+- **`resourceKey` and `webViewLink` on `items`** (clauses 18 and 22; `webViewLink` is also
+  SCR-0010 R9's). Both are in `files.list`'s default field set, so capturing them costs no quota —
+  see `docs/plans/plan-SCR-0005.md`, which carries the consolidated field-mask contract.
+
+Export provenance (clause 20) needs **no** column: the decision that the export copy lands outside
+the domain (see Decisions) means there is no in-domain item to carry a flag.
+
+**`WorkspaceContentProviding` is this feature's `fetchContents` implementation.** SCR-0006 clause 15
+reserves that seam and says "SCR-0011 supplies the real one"; this spec had never named the type, so
+SCR-0006's AC12 had no implementer. Clause 9 is that implementation.
 
 ## Out of scope
 
