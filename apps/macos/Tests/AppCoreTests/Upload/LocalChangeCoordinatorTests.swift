@@ -458,7 +458,42 @@ final class LocalChangeCoordinatorTests: XCTestCase {
             baseVersion: NSFileProviderItemVersion(),
             options: []
         )
-        XCTAssertNotNil(error, "the writer double raised; the real client absorbs a 404 itself")
+        XCTAssertNil(error, "the outcome the caller asked for holds (clause 18)")
+        XCTAssertEqual(try rows([.completed]).count, 1)
+        XCTAssertNil(try store.item(domainId: UploadFixtures.domainId, fileId: "vanished"))
+    }
+
+    /// A rejection that is **not** a 404 is a failure, and the row keeps the raw response. The
+    /// test above would pass over an implementation that swallowed every delete failure.
+    func testARefusedDeleteIsRejectedAndTheRowKeepsTheResponse() async throws {
+        try seed(storedItem(fileId: "not-mine"))
+        writer.deleteFailures = [
+            DriveWriteFailure(
+                status: 403,
+                reason: "insufficientfilepermissions",
+                message: "The user does not have sufficient permissions for this file."
+            )
+        ]
+
+        let coordinator = makeCoordinator()
+        let error = await coordinator.performDelete(
+            identifier: UploadFixtures.identifier("not-mine"),
+            baseVersion: NSFileProviderItemVersion(),
+            options: []
+        )
+
+        XCTAssertEqual(
+            (error as NSError?)?.code,
+            NSFileProviderError.deletionRejected.rawValue,
+            "the system re-creates the item on disk, which is right — it still exists on Drive"
+        )
+        XCTAssertNotNil(
+            try store.item(domainId: UploadFixtures.domainId, fileId: "not-mine"),
+            "and the local row survives, because nothing was deleted"
+        )
+        let row = try XCTUnwrap(rows([.failed]).first)
+        XCTAssertEqual(row.failureStatus, 403)
+        XCTAssertEqual(row.failureReason, "insufficientfilepermissions")
     }
 
     // MARK: - AC18 / R25

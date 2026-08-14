@@ -77,6 +77,10 @@
         /// cancel it.
         var transferJournal: TransferJournal { journal }
 
+        func discardClone(atPath path: String?) {
+            path.map(services.clones.discard(atPath:))
+        }
+
         public init(services: LocalChangeServices) {
             self.services = services
             self.journal = TransferJournal(
@@ -96,6 +100,14 @@
             options: NSFileProviderCreateItemOptions
         ) async -> WriteOutcome {
             let itemIdentifier = template.itemIdentifier.rawValue
+            // `options` is read for its meaning rather than branched on, and the reason is worth
+            // stating. `MayAlreadyExist` asks the extension to assess whether the item is a disk
+            // representation of one already on the server, "cheapest to most expensive" — and the
+            // cheapest assessment available is the completed-row lookup by item identifier that
+            // `attach` performs unconditionally, so the flag changes nothing here.
+            // `DeletionConflicted` (the create that follows a remote delete of a locally edited
+            // file) has no clause in this spec and its ownership is shared with SCR-0017; it is
+            // recorded as an open gap rather than given invented semantics.
             do {
                 switch try journal.attach(itemIdentifier: itemIdentifier) {
                 case let .alreadyCompleted(fileId, _):
@@ -109,6 +121,7 @@
                 case .none:
                     return await beginCreate(
                         template: template,
+                        fields: fields,
                         contents: contents,
                         itemIdentifier: itemIdentifier
                     )
@@ -120,12 +133,20 @@
 
         private func beginCreate(
             template: NSFileProviderItem,
+            fields: NSFileProviderItemFields,
             contents: URL?,
             itemIdentifier: String
         ) async -> WriteOutcome {
             let totalBytes = contents.flatMap(Self.byteCount)
+            // `fields` names which of the template's fields are meaningful; the bytes are only
+            // really present when the system also handed over a URL, so the two are intersected
+            // rather than either being trusted alone.
+            let changedFields =
+                contents == nil
+                ? fields.subtracting(.contents)
+                : fields.union(.contents)
             let facts = UploadRequestFacts(
-                changedFields: contents == nil ? [] : [.contents],
+                changedFields: changedFields,
                 totalBytes: totalBytes,
                 isWorkspaceStub: false,
                 isCreate: true
@@ -500,6 +521,24 @@
                     try journal.complete(row: row)
                     return nil
                 } catch let failure as DriveWriteFailure {
+                    // Already absent is success, per the header's already-deleted-remotely
+                    // guidance: the outcome the caller asked for holds. The shipping client
+                    // absorbs a 404 itself; this repeats the rule at the callback because it is
+                    // the callback's answer that Finder acts on, and a second `DriveWriting`
+                    // implementation must not be able to turn a 404 into a failed delete.
+                    //
+                    // This is also exactly the path clause 11a warns about: without
+                    // `supportsAllDrives` every Shared Drive delete 404s, and this rule would read
+                    // each one as "already gone". That parameter is asserted on the composed
+                    // request rather than trusted here.
+                    if failure.status == 404 {
+                        try? services.store.deleteItems(
+                            domainId: services.domainId,
+                            fileIds: [parsed.fileId]
+                        )
+                        try? journal.complete(row: row)
+                        return nil
+                    }
                     try? journal.fail(row: row, failure: failure)
                     return WriteErrorMapper.error(
                         for: failure,

@@ -231,6 +231,32 @@ final class DriveWriteRequestTests: XCTestCase {
         XCTAssertEqual(request.method, "POST", "a create with no fileId is a POST")
     }
 
+    /// The shipping client's own half of clause 18's already-gone rule: a `404` on a delete is not
+    /// raised at all, so the coordinator never has to decide about it.
+    func testTheClientAbsorbsAFourOhFourOnDelete() async throws {
+        transport.responses = [
+            UploadResponse(status: 404, body: Data("{\"error\":{\"message\":\"not found\"}}".utf8))
+        ]
+        try await writer.deleteFile(fileId: "gone")
+
+        // The positive control: a 403 on the same verb does raise.
+        transport.responses = [
+            UploadResponse(
+                status: 403,
+                body: Data(
+                    "{\"error\":{\"errors\":[{\"reason\":\"insufficientFilePermissions\"}]}}".utf8
+                )
+            )
+        ]
+        do {
+            try await writer.deleteFile(fileId: "not-mine")
+            XCTFail("a permission refusal must not read as a delete that happened")
+        } catch let failure as DriveWriteFailure {
+            XCTAssertEqual(failure.status, 403)
+            XCTAssertTrue(failure.isPermissionRefused)
+        }
+    }
+
     /// A `409` on a create is the answer clause 12 depends on, so it must survive as a `409`
     /// rather than being flattened into a generic failure.
     func testAConflictSurvivesAsAConflict() async throws {

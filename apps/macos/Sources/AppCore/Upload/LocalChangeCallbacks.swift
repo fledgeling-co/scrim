@@ -149,13 +149,17 @@
             return progress
         }
 
-        /// Marks the live row for this item `cancelled`, if there is one. Never issues a Drive
-        /// request of any kind.
+        /// Marks the live row for this item `cancelled`, if there is one, and drops its clone.
+        /// Never issues a Drive request of any kind.
+        ///
+        /// The clone goes because a cancelled row is terminal — nothing will resume from it. A
+        /// `failed` row keeps its clone, because that one is waiting for the user to retry it.
         func markCancelled(itemIdentifier: String) {
             guard
                 let row = try? transferJournal.nonTerminalRow(itemIdentifier: itemIdentifier)
             else { return }
             try? transferJournal.cancel(row: row)
+            discardClone(atPath: row.clonePath)
         }
     }
 #endif
