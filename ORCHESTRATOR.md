@@ -596,6 +596,8 @@ is a finished-looking item rather than a fragment:
   `EvictionReporter.swift`, `DiagnosticsReport.swift`, `Redaction.swift`, plus
   `ARCHITECTURE.md`, `MARKETING-FEATURES.md`, `TESTING.md` and its own spec.
 
+**Read-only review of what is there, so far so good.** `registerV8` freezes its three vocabularies as literals — `v8EvictionReasons`, `v8EvictionTerminationReasons`, `v8EvictionTriggers` — rather than deriving them from live `allCases`, and `EvictionVocabularyTests` carries `testTheFrozenReasonListAndTheEnumStillAgree()`, which is the pattern SCR-0019 established and the thing that stops a frozen literal going stale. It also has a negative control (`testTheSchemaRejectsNonEvictableChildrenAsAReason`) and a tombstone-trigger test. Both were lessons written into its dispatch brief, and both landed — which is evidence the brief-writing is doing work rather than only costing tokens.
+
 **Recovery if it is confirmed dead:** commit in place on that branch and run the gate here — do not
 re-dispatch, which would discard the work. **Expected merge conflicts either way:**
 `ORCHESTRATOR.md`, `docs/MARKETING-FEATURES.md` and `docs/TESTING.md`, all three because main edited
