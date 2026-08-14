@@ -199,9 +199,19 @@ treated as mock decoration — see Out of scope.
     otherwise materialize the item.
 15. `app.scrim.action.openInDrive` — "Open in Google Drive". Rule is `TRUEPREDICATE`. Opens the
     stored `webViewLink` (R9) in the default browser; must not materialize the item.
-16. `app.scrim.action.exportCopy` — "Export Copy…". Rule matches
-    `app.scrim.isWorkspaceDoc == YES`. UI-bearing (format choice) — declared in the FileProviderUI
-    extension; delegates the export itself to SCR-0011.
+16. `app.scrim.action.exportCopy` — "Export Copy…". Rule matches **`app.scrim.canExport == YES`**,
+    which is `isWorkspaceDoc` ANDed with the account's cached `about.get exportFormats` reporting at
+    least one target for that MIME type (SCR-0011 clause 16 already fetches and caches that set).
+    UI-bearing (format choice) — declared in the FileProviderUI extension, which also presents the
+    sheet; SCR-0011 supplies the sheet's contents and performs the export.
+
+    **The predicate was `isWorkspaceDoc` and that could not satisfy SCR-0011's own criterion**: a
+    Workspace type with an empty `exportFormats` row still matches `isWorkspaceDoc`, so Export Copy
+    would appear on an item Drive cannot export and SCR-0011's assertion that it is "absent from the
+    menu for an item whose `canExport` key is false" could never pass. The two specs also disagreed
+    on the namespace (`app.scrim.*` vs `app.scrim.mac.*` — only the former is quotable by A5's
+    predicate rule) and on the process (FileProviderUI vs "signals the host app", which is not a File
+    Provider action path at all). All three are settled here, and SCR-0011 clause 16 follows.
 17. `app.scrim.action.resolveConflict` — "Resolve Conflict…". Rule matches
     `app.scrim.hasConflict == YES`. UI-bearing — FileProviderUI extension; delegates to SCR-0017.
     Its copy must not imply that choosing deletes the other version (`DESIGN.md` §"What the
