@@ -52,6 +52,17 @@ public protocol StoreReading: StoreBacked {
         -> [ErrorRecord]
     func commandPage(domainId: String, states: [CommandState], after: Int64?, limit: Int) throws
         -> [Command]
+    /// SCR-0020 R1/R2 — the durable account records, read by **both** roles.
+    ///
+    /// The extension's read is the one that matters: it is a separate process, so this is how it
+    /// learns which account the domain it was constructed for belongs to. Paged like every other
+    /// member here (R19) even though a person has a handful of accounts, because "this one is
+    /// small" is how an unbounded read gets written.
+    func accountRecordPage(after: String?, limit: Int) throws -> [AccountRecordRow]
+    func accountRecordRow(accountId: String) throws -> AccountRecordRow?
+    /// The record that owns a registered domain. `accounts.domain_identifier` is UNIQUE, so this
+    /// is a lookup rather than a choice between candidates.
+    func accountRecordRow(domainIdentifier: String) throws -> AccountRecordRow?
     func workingSetReasons(domainId: String, fileId: String) throws -> Set<WorkingSetReason>
     func workingSetPage(domainId: String, after: String?, limit: Int) throws -> [String]
     /// The members holding **one** reason — the sweep clause 20's index exists for. A feature that
@@ -363,6 +374,45 @@ extension StoreReading {
             }
             sql += " ORDER BY id LIMIT \(limit)"
             return try Command.fetchAll(db, sql: sql, arguments: StatementArguments(arguments))
+        }
+    }
+
+    // MARK: - Accounts (SCR-0020 R1)
+
+    public func accountRecordPage(
+        after: String? = nil,
+        limit: Int = StoreTuning.defaultPageSize
+    ) throws -> [AccountRecordRow] {
+        let limit = try Paging.validate(limit)
+        return try store.read { db in
+            var sql = "SELECT * FROM accounts"
+            var arguments: [DatabaseValueConvertible?] = []
+            if let after {
+                sql += " WHERE account_id > ?"
+                arguments.append(after)
+            }
+            sql += " ORDER BY account_id LIMIT \(limit)"
+            return try AccountRecordRow.fetchAll(db, sql: sql, arguments: StatementArguments(arguments))
+        }
+    }
+
+    public func accountRecordRow(accountId: String) throws -> AccountRecordRow? {
+        try store.read { db in
+            try AccountRecordRow.fetchOne(
+                db,
+                sql: "SELECT * FROM accounts WHERE account_id = ?",
+                arguments: [accountId]
+            )
+        }
+    }
+
+    public func accountRecordRow(domainIdentifier: String) throws -> AccountRecordRow? {
+        try store.read { db in
+            try AccountRecordRow.fetchOne(
+                db,
+                sql: "SELECT * FROM accounts WHERE domain_identifier = ?",
+                arguments: [domainIdentifier]
+            )
         }
     }
 

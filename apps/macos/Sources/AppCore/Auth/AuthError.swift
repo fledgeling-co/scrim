@@ -84,7 +84,7 @@ public enum TransientTokenError: Sendable, Equatable, CustomStringConvertible {
 
 /// The non-secret error class published to the shared store and rendered by SCR-0008
 /// (spec R16, R29). Deliberately coarse — it names a class, never a token or a message body.
-public enum AuthErrorClass: String, Sendable, Equatable, Codable {
+public enum AuthErrorClass: String, Sendable, Equatable, Codable, CaseIterable {
     case none
     case notConfigured
     case cancelled

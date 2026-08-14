@@ -20,7 +20,11 @@ public protocol HostStoring: StoreReading {
 
 /// The host's handle on the shared store. Opened with `StoreRole.host`, so even a caller that
 /// reaches `store.writeSyncState` directly is rejected at runtime (AC9's positive half).
-public final class HostStore: HostStoring {
+///
+/// `AccountRecordWriting` (SCR-0020 R2) is declared here rather than on the extension in
+/// `AccountRecordTable.swift` only because a `Sendable`-refining protocol has to be adopted in the
+/// class's own file. What it means lives with the protocol.
+public final class HostStore: HostStoring, AccountRecordWriting {
     public let store: SyncStore
 
     public init(store: SyncStore) {

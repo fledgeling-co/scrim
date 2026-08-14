@@ -3,7 +3,7 @@ import GRDB
 
 public enum SchemaVersion {
     /// The version the head schema produces. Recorded in `PRAGMA user_version` by each migration.
-    public static let head: Int = 8
+    public static let head: Int = 9
 
     /// Versions that have shipped in a released build. A fixture database must exist for each
     /// (AC2). Empty at SCR-0001's completion — nothing has shipped — which is why the
@@ -35,6 +35,7 @@ public enum Migrations {
         registerV6(&migrator)
         registerV7(&migrator)
         registerV8(&migrator)
+        registerV9(&migrator)
         return migrator
     }
 
@@ -515,6 +516,93 @@ public enum Migrations {
             try setSchemaVersion(db, 8)
         }
     }
+
+    /// v9 — SCR-0020's `accounts` table: the durable account record.
+    ///
+    /// This is the table whose absence made nineteen merged items unreachable. SCR-0002 R16
+    /// depended on the `AccountRecordStore` *protocol* so the credential layer could be built
+    /// ahead of a concrete store; SCR-0001 shipped without ever conforming to it, so the only
+    /// conformance in `Sources/` was an in-memory dictionary. Two consequences followed, and this
+    /// migration is what removes both: sign in, quit, relaunch and you were signed out, and the
+    /// File Provider extension could never see the account **even within one launch**, because a
+    /// dictionary in the host's address space does not cross a process boundary.
+    ///
+    /// Four properties are load-bearing.
+    ///
+    /// - **The column set and all three CHECK vocabularies are frozen literals**, never
+    ///   `AccountConnectionState.allCases` or `AuthErrorClass.allCases`. `registerV1` derived its
+    ///   working-set CHECK from a live enum, so a v1 database already accepted a reason v1 never
+    ///   shipped and the migration that widened it was a provable no-op. A migration identifier
+    ///   has to mean exactly one schema; a case added after this ships arrives in a v10.
+    /// - **`domain_state` is split across two columns.** `AccountDomainState` carries an
+    ///   associated value in one case (`removalInterrupted(lastCompletedStep:)`), and encoding
+    ///   the whole enum as JSON would make "which accounts are mid-teardown" a string scan
+    ///   instead of a query. The tag is the constrained column and the step rides beside it,
+    ///   nullable because SCR-0004 R21c's step is genuinely `nil` when the sequence failed on its
+    ///   very first step.
+    /// - **`domain_identifier` is UNIQUE.** Every identifier is minted per account
+    ///   (`DomainIdentifier.mint`), and the extension resolves *its* account by asking this table
+    ///   which record owns the domain it was constructed for. Two records claiming one domain
+    ///   would make that lookup ambiguous, and the wrong answer mounts one account's Drive under
+    ///   another's Finder location — so it fails at the boundary rather than resolving to
+    ///   whichever row happened to sort first.
+    /// - **No tombstone trigger, and the table is not in `StoreLayout.domainScopedTables`** — a
+    ///   deliberate divergence from "every new table carries its own guard", for the reason
+    ///   `commands` and `sync_settings` are already exempt: this is durable *identity*, not domain
+    ///   sync state. SCR-0004's removal sequence writes the tombstone at step one and deletes the
+    ///   account record at step six, and marks the record with the step it reached whenever any
+    ///   step in between throws. A guard here would reject that bookkeeping write and replace the
+    ///   real failure with a tombstone rejection; a purge here would delete the record five steps
+    ///   before the sequence means to, leaving nothing to mark.
+    private static func registerV9(_ migrator: inout DatabaseMigrator) {
+        migrator.registerMigration(SchemaVersion.migrationIdentifier(9)) { db in
+            let connectionStates = v9ConnectionStates.map { "'\($0)'" }.joined(separator: ", ")
+            let errorClasses = v9ErrorClasses.map { "'\($0)'" }.joined(separator: ", ")
+            let domainStates = v9DomainStateTags.map { "'\($0)'" }.joined(separator: ", ")
+
+            try db.create(table: "accounts") { t in
+                // The Google account identifier (the `sub` claim), never the email: an email can
+                // be reassigned and the identifier cannot.
+                t.primaryKey("account_id", .text).notNull()
+                t.column("email", .text).notNull()
+                // Nullable: an ID token need not carry a name, and an empty string would read as
+                // "the user is called nothing" rather than "we were not told".
+                t.column("display_name", .text)
+                t.column("domain_identifier", .text).notNull()
+                t.column("connection_state", .text).notNull()
+                    .check(sql: "connection_state IN (\(connectionStates))")
+                t.column("last_error_class", .text).notNull()
+                    .check(sql: "last_error_class IN (\(errorClasses))")
+                t.column("domain_state", .text).notNull()
+                    .check(sql: "domain_state IN (\(domainStates))")
+                // Only meaningful while `domain_state` is `removalInterrupted`, and nullable even
+                // then (SCR-0004 R21c).
+                t.column("domain_state_step", .text)
+                t.column("connection_ended_at", .text)
+            }
+            try db.create(
+                index: "accounts_on_domain_identifier",
+                on: "accounts",
+                columns: ["domain_identifier"],
+                unique: true
+            )
+            try setSchemaVersion(db, 9)
+        }
+    }
+
+    /// `AccountConnectionState` **as v9 shipped it**, frozen as literals.
+    ///
+    /// `AccountVocabularyTests` asserts this list and `AccountConnectionState.allCases` still
+    /// agree, so a fourth case cannot be added without either a v10 migration or a failing test —
+    /// which is the difference between a frozen literal and a stale one.
+    static let v9ConnectionStates = ["connected", "needsReauthorization", "signedOut"]
+
+    /// `AuthErrorClass` as v9 shipped it, frozen for the same reason.
+    static let v9ErrorClasses = ["none", "notConfigured", "cancelled", "transient", "terminal"]
+
+    /// The `AccountDomainState` **tags** as v9 shipped them, frozen for the same reason. The
+    /// associated value of `removalInterrupted` lives in `domain_state_step`, not here.
+    static let v9DomainStateTags = ["healthy", "unregisterable", "removalInterrupted"]
 
     /// The eviction reason vocabulary **as v8 shipped it**, frozen as literals.
     ///
