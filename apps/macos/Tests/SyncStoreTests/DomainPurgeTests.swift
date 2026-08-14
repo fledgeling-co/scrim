@@ -85,6 +85,21 @@ final class DomainPurgeTests: StoreTestCase {
         // SCR-0013's counters table. A counter that outlived its domain would report search
         // activity for an account the user removed.
         try store.incrementCounter(domainId: domainId, key: .searchQueries, by: 2)
+        // SCR-0011's two tables. Both are domain-scoped sync state, so both are purged and both
+        // are tombstone-guarded — an export matrix or a shortcut resolution landing after a purge
+        // is a corpse that survives the teardown.
+        try store.replaceExportFormats(
+            domainId: domainId,
+            formats: ["application/vnd.google-apps.document": ["application/pdf"]]
+        )
+        try store.upsertShortcutResolution(
+            ShortcutResolution(
+                domainId: domainId,
+                shortcutFileId: "\(domainId)-sc0",
+                targetFileId: "\(domainId)-f0",
+                targetMimeType: "application/pdf"
+            )
+        )
     }
 
     /// Every domain-scoped table, counted straight out of SQLite rather than through the paged

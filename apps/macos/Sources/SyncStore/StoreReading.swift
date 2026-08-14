@@ -52,6 +52,12 @@ public protocol StoreReading: StoreBacked {
     func itemAttributes(domainId: String, fileId: String) throws -> [String: Data]
     func counter(domainId: String, key: CounterKey) throws -> Int64
     func counterPage(domainId: String, after: String?, limit: Int) throws -> [CounterRecord]
+    /// SCR-0011 clause 16 — the account's export matrix, as source MIME → export MIME types.
+    /// Read by both roles: the extension publishes the boolean onto items, the host renders the
+    /// Settings pane and the export sheet from the same rows.
+    func exportFormats(domainId: String) throws -> [String: [String]]
+    /// SCR-0011 clause 22 — one cached shortcut resolution, or nil when nothing has resolved it.
+    func shortcutResolution(domainId: String, shortcutFileId: String) throws -> ShortcutResolution?
 }
 
 extension StoreReading {
@@ -437,8 +443,7 @@ extension StoreReading {
         }
     }
 
-    public func pageCursor(domainId: String, cursorKey: String) throws -> PageCursorRecord? {
-        try store.read { db in
+    public func pageCursor(domainId: String, cursorKey: String) throws -> PageCursorRecord? {        try store.read { db in
             try PageCursorRecord.fetchOne(
                 db,
                 sql: "SELECT * FROM page_cursors WHERE domain_id = ? AND cursor_key = ?",
@@ -510,6 +515,44 @@ extension StoreReading {
             }
             sql += " ORDER BY key LIMIT \(limit)"
             return try CounterRecord.fetchAll(db, sql: sql, arguments: StatementArguments(arguments))
+        }
+    }
+
+    // MARK: - SCR-0011
+
+    /// The whole export matrix for a domain, in one read.
+    ///
+    /// Unpaged, deliberately, and it is the exception R19 tolerates rather than a lapse: the row
+    /// count is bounded by Google's own matrix — a handful of source MIME types by a handful of
+    /// targets each — and it is not a function of the user's Drive. A paged read would hand the
+    /// caller a partial matrix, which is a wrong answer to "can this be exported" rather than a
+    /// slow one.
+    public func exportFormats(domainId: String) throws -> [String: [String]] {
+        let rows = try store.read { db in
+            try ExportFormatRow.fetchAll(
+                db,
+                sql: """
+                    SELECT * FROM export_formats WHERE domain_id = ?
+                    ORDER BY source_mime_type, export_mime_type
+                    """,
+                arguments: [domainId]
+            )
+        }
+        return rows.reduce(into: [String: [String]]()) { formats, row in
+            formats[row.sourceMimeType, default: []].append(row.exportMimeType)
+        }
+    }
+
+    public func shortcutResolution(
+        domainId: String,
+        shortcutFileId: String
+    ) throws -> ShortcutResolution? {
+        try store.read { db in
+            try ShortcutResolution.fetchOne(
+                db,
+                sql: "SELECT * FROM shortcut_resolutions WHERE domain_id = ? AND shortcut_file_id = ?",
+                arguments: [domainId, shortcutFileId]
+            )
         }
     }
 }

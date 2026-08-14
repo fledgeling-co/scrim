@@ -105,6 +105,23 @@ public protocol ExtensionStoring: StoreReading {
     func setItemAttributes(domainId: String, fileId: String, attributes: [String: Data]) throws
     func incrementCounter(domainId: String, key: CounterKey, by amount: Int64) throws
     @discardableResult func insertItemsIfAbsent(_ items: [Item]) throws -> Int
+    /// SCR-0011 clause 16 — replaces the domain's whole export matrix in one transaction.
+    ///
+    /// **A replace, not a merge.** `about.get` answers with the complete matrix, so a target
+    /// Google has withdrawn has to disappear; merging would leave Export Copy offering a format
+    /// that now fails at the end of the operation, after the export has been paid for.
+    ///
+    /// It is an extension-role write even though clause 16 says the host makes the call. The role
+    /// discipline (SCR-0001 R4) is the shipped invariant and it wins: sync state is written by the
+    /// extension, `writeSyncState` enforces it at runtime, and nothing observable in the clause
+    /// depends on which process issued the HTTP request.
+    func replaceExportFormats(domainId: String, formats: [String: [String]]) throws
+    /// SCR-0011 clause 22 — one resolution, written after a `files.get`.
+    func upsertShortcutResolution(_ resolution: ShortcutResolution) throws
+    /// Clause 22's first two invalidation triggers: a `changes.list` delta naming the shortcut, or
+    /// naming its target. Both are expressed as a delete, so the next enumeration re-resolves.
+    @discardableResult
+    func invalidateShortcutResolutions(domainId: String, fileIds: [String]) throws -> Int
 }
 
 /// One committed delta batch, in the shape the store can apply in a single transaction.
@@ -1065,6 +1082,68 @@ public final class ExtensionStore: ExtensionStoring {
                 inserted += db.changesCount
             }
             return inserted
+        }
+    }
+
+    // MARK: - SCR-0011 — Workspace documents
+
+    public func replaceExportFormats(domainId: String, formats: [String: [String]]) throws {
+        try store.writeSyncState("replaceExportFormats") { db in
+            let now = store.clock.now()
+            try db.execute(
+                sql: "DELETE FROM export_formats WHERE domain_id = ?",
+                arguments: [domainId]
+            )
+            // Sorted so the rows land in a deterministic order — the read that rebuilds the
+            // matrix orders by the same columns, and a diff of two stores should be a diff of
+            // their contents rather than of their insertion history.
+            for sourceMimeType in formats.keys.sorted() {
+                for exportMimeType in (formats[sourceMimeType] ?? []).sorted() {
+                    try ExportFormatRow(
+                        domainId: domainId,
+                        sourceMimeType: sourceMimeType,
+                        exportMimeType: exportMimeType,
+                        readAt: now
+                    )
+                    .upsert(db)
+                }
+            }
+        }
+    }
+
+    /// **`resolvedAt` is written exactly as the caller set it**, unlike every other timestamp in
+    /// this file. It is not a bookkeeping stamp: it is the input to the 24-hour freshness rule the
+    /// resolver reads, so stamping it with the store's clock would compare two different clocks
+    /// and make the cache either permanently stale or permanently fresh depending on which was
+    /// ahead. The resolver owns the time it resolved at.
+    public func upsertShortcutResolution(_ resolution: ShortcutResolution) throws {
+        try store.writeSyncState("upsertShortcutResolution") { db in
+            try resolution.upsert(db)
+        }
+    }
+
+    /// A delta naming either the shortcut **or** its target invalidates the row, which is why the
+    /// match is on both columns. Dropping the target half would leave a shortcut pointing at a
+    /// document whose type changed showing the old class for up to 24 hours.
+    @discardableResult
+    public func invalidateShortcutResolutions(domainId: String, fileIds: [String]) throws -> Int {
+        guard !fileIds.isEmpty else { return 0 }
+        return try store.writeSyncState("invalidateShortcutResolutions") { db in
+            var deleted = 0
+            for chunk in Paging.chunked(fileIds) {
+                let placeholders = chunk.map { _ in "?" }.joined(separator: ", ")
+                try db.execute(
+                    sql: """
+                        DELETE FROM shortcut_resolutions
+                        WHERE domain_id = ?
+                          AND (shortcut_file_id IN (\(placeholders))
+                               OR target_file_id IN (\(placeholders)))
+                        """,
+                    arguments: StatementArguments([domainId] + chunk + chunk)
+                )
+                deleted += db.changesCount
+            }
+            return deleted
         }
     }
 }

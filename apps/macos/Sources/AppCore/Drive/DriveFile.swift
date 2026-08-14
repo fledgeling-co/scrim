@@ -53,6 +53,16 @@ public enum DriveFieldMask {
 
     /// `fields` for `drives.list` — the shared drives whose change logs the loop must also read.
     public static var drivesList: String { "nextPageToken,drives(id,name)" }
+
+    /// `fields` for a single `files.get` (SCR-0011 clause 22). The same per-file group, so a
+    /// shortcut's resolved target is described exactly as a listed file would be — anything less
+    /// would give the resolution a narrower row than the enumeration writes for everything else.
+    public static var filesGet: String { fileGroup }
+
+    /// `fields` for `about.get` (SCR-0011 clause 16). Only the export matrix: `about.get` will
+    /// otherwise return a large object, and every other field on it belongs to a feature that has
+    /// not asked for one.
+    public static let aboutExportFormats = "exportFormats"
 }
 
 /// One Drive file as this product reads it. A boundary type: every field is exactly what the API

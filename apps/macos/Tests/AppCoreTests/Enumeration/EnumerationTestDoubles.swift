@@ -67,6 +67,12 @@ final class RecordingDriveClient: DriveListing, @unchecked Sendable {
         var changeListRequests: [DriveChangeListRequest] = []
         var startPageTokenScopes: [ChangeLogScope] = []
         var sharedDriveRequests = 0
+        /// SCR-0011 clause 22 — every `files.get` this feature issues, with the resource key it
+        /// carried. The pair is what the resource-key criterion asserts: the header is easy to
+        /// omit and the omission hides, because `webViewLink` embeds the key so open-in-browser
+        /// keeps working while resolution fails.
+        var fileGetRequests: [(id: String, resourceKey: String?)] = []
+        var exportFormatsRequests = 0
     }
 
     private let lock = NSLock()
@@ -99,6 +105,12 @@ final class RecordingDriveClient: DriveListing, @unchecked Sendable {
     /// Failures to raise instead of answering, per call kind. Each is taken once, in order.
     var changeListFailures: [DriveFailure] = []
     var sharedDriveFailure: DriveFailure?
+    /// SCR-0011 — `files.get` answers keyed by file id, and failures taken in order.
+    var files: [String: DriveFile] = [:]
+    var fileGetFailures: [String: DriveFailure] = [:]
+    /// SCR-0011 clause 16 — what `about.get` returns, and a failure to raise instead.
+    var exportFormats: [String: [String]] = [:]
+    var exportFormatsFailure: DriveFailure?
 
     func snapshot() -> Recorded {
         lock.lock()
@@ -196,6 +208,31 @@ final class RecordingDriveClient: DriveListing, @unchecked Sendable {
         lock.unlock()
         if let failure { throw failure }
         return page ?? DriveChangePage(changes: [], newStartPageToken: request.pageToken)
+    }
+
+    func file(id: String, resourceKey: String?) async throws -> DriveFile {
+        lock.lock()
+        recorded.fileGetRequests.append((id: id, resourceKey: resourceKey))
+        let failure = fileGetFailures[id]
+        let file = files[id]
+        lock.unlock()
+        if let failure { throw failure }
+        guard let file else {
+            // An unscripted id is a 404, which is clause 24's own door rather than a harness
+            // convenience — a test that forgets to seed a target gets the fallback it asked for.
+            throw DriveFailure.transient(status: 404, detail: "no such file: \(id)")
+        }
+        return file
+    }
+
+    func exportFormats() async throws -> [String: [String]] {
+        lock.lock()
+        recorded.exportFormatsRequests += 1
+        let failure = exportFormatsFailure
+        let formats = exportFormats
+        lock.unlock()
+        if let failure { throw failure }
+        return formats
     }
 }
 

@@ -708,6 +708,42 @@
     "transfers.window.title" : {
       "extractionState" : "manual",
       "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Transfers" } } }
+    },
+    "workspace.action.exportCopy" : {
+      "extractionState" : "manual",
+      "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Export Copy\u2026" } } }
+    },
+    "workspace.export.tooLarge" : {
+      "extractionState" : "manual",
+      "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "This document is over Google\u2019s 10 MB conversion limit, so there is no copy to save. The browser link still works." } } }
+    },
+    "workspace.keepOffline.body" : {
+      "extractionState" : "manual",
+      "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Docs, Sheets and Slides live in Drive, not on this Mac \u2014 there are no bytes here to keep. They open in your browser and are always current. To hold a version on this Mac, use Export Copy." } } }
+    },
+    "workspace.keepOffline.title" : {
+      "extractionState" : "manual",
+      "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "A Google Doc has no file to download" } } }
+    },
+    "workspace.kind.document" : {
+      "extractionState" : "manual",
+      "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Google Doc" } } }
+    },
+    "workspace.kind.drawing" : {
+      "extractionState" : "manual",
+      "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Google Drawing" } } }
+    },
+    "workspace.kind.other" : {
+      "extractionState" : "manual",
+      "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Google Drive Link" } } }
+    },
+    "workspace.kind.presentation" : {
+      "extractionState" : "manual",
+      "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Google Slides" } } }
+    },
+    "workspace.kind.spreadsheet" : {
+      "extractionState" : "manual",
+      "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Google Sheet" } } }
     }
   },
   "version" : "1.0"

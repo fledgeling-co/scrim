@@ -3,7 +3,7 @@ import GRDB
 
 public enum SchemaVersion {
     /// The version the head schema produces. Recorded in `PRAGMA user_version` by each migration.
-    public static let head: Int = 4
+    public static let head: Int = 5
 
     /// Versions that have shipped in a released build. A fixture database must exist for each
     /// (AC2). Empty at SCR-0001's completion — nothing has shipped — which is why the
@@ -31,6 +31,7 @@ public enum Migrations {
         registerV2(&migrator)
         registerV3(&migrator)
         registerV4(&migrator)
+        registerV5(&migrator)
         return migrator
     }
 
@@ -258,6 +259,63 @@ public enum Migrations {
             t.column("value", .integer).notNull().defaults(to: 0)
             t.column("updated_at", .text).notNull()
             t.primaryKey(["domain_id", "key"])
+        }
+    }
+
+    /// v5 — SCR-0011's two caches.
+    ///
+    /// `export_formats` holds the target types Drive offers for each Workspace source type, from
+    /// `about.get`; `shortcut_resolutions` caches what a `.shortcut` points at, because resolving
+    /// one per item during an enumeration is an N+1 the quota budget cannot absorb. `resolved_at`
+    /// is what the invalidation triggers read — a cache is also what makes a mis-resolution
+    /// persist across restarts.
+    ///
+    /// Both are additive `CREATE TABLE`s, so there is no data to carry forward and nothing an
+    /// existing row can violate. Both carry the tombstone triggers, because a row landing after a
+    /// purge is a corpse that survives the teardown.
+    ///
+    /// It is v5 rather than the v3 the branch wrote. Four items in this fleet each authored "the
+    /// next migration" against a number that was free when they started — SCR-0009, SCR-0007,
+    /// SCR-0013 and this one. The number is decided by landing order, not by authoring order.
+    private static func registerV5(_ migrator: inout DatabaseMigrator) {
+        migrator.registerMigration(SchemaVersion.migrationIdentifier(5)) { db in
+            try createExportFormats(db)
+            try createShortcutResolutions(db)
+            try createTombstoneTriggers(db, tables: ["export_formats", "shortcut_resolutions"])
+            try setSchemaVersion(db, 5)
+        }
+    }
+
+    private static func createExportFormats(_ db: Database) throws {
+        try db.create(table: "export_formats") { t in
+            t.column("domain_id", .text).notNull()
+            // The Drive `mimeType` of the document being exported.
+            t.column("source_mime_type", .text).notNull()
+            // One target Drive offers for it.
+            t.column("export_mime_type", .text).notNull()
+            t.column("read_at", .text).notNull()
+            t.primaryKey(["domain_id", "source_mime_type", "export_mime_type"])
+        }
+    }
+
+    private static func createShortcutResolutions(_ db: Database) throws {
+        try db.create(table: "shortcut_resolutions") { t in
+            t.column("domain_id", .text).notNull()
+            t.column("shortcut_file_id", .text).notNull()
+            t.primaryKey(["domain_id", "shortcut_file_id"])
+            // Null where the target could not be resolved at all — clause 24's `.glink` fallback
+            // is a *resolution*, and caching it is what stops a 404 target being re-requested on
+            // every enumeration.
+            t.column("target_file_id", .text)
+            // The **live** MIME type from `files.get`. `shortcutDetails.targetMimeType` is a
+            // create-time snapshot and is never written here.
+            t.column("target_mime_type", .text)
+            t.column("target_web_view_link", .text)
+            t.column("target_resource_key", .text)
+            // Clause 24 — true when the resolution failed and the shortcut presents as `.glink`.
+            t.column("is_unresolvable", .boolean).notNull().defaults(to: false)
+            // Clause 22's third invalidation trigger reads this.
+            t.column("resolved_at", .text).notNull()
         }
     }
 
@@ -548,31 +606,29 @@ public enum Migrations {
     /// and each owning feature clears only its own. One row per `(domain, file, reason)` is what
     /// makes that a delete of one row rather than a read-modify-write of a bitmask.
     ///
-    /// The reason vocabulary is `WorkingSetReason` and it is complete from the start —
+    /// The reason vocabulary is `WorkingSetReason`, frozen here at the set v1 shipped —
     /// SCR-0005 writes only `materialized`, but SCR-0015 (`pinned`), SCR-0007 (`pendingUpload`)
-    /// and SCR-0017 (`conflict`) must be able to write theirs without a schema change. Stored as
+    /// and SCR-0017 (`conflict`) must be able to write theirs without a schema change. A reason
+    /// added after v1 arrives in its own migration; see `v1WorkingSetReasons`. Stored as
     /// text so an unknown reason from a newer build is preserved rather than truncated to a
     /// neighbour, and constrained by a CHECK so a typo is rejected at the boundary.
     private static func createWorkingSetMembership(_ db: Database) throws {
-        let vocabulary = WorkingSetReason.allCases
-            .map { "'\($0.rawValue)'" }
-            .joined(separator: ", ")
-        try db.create(table: "working_set_membership") { t in
-            t.column("domain_id", .text).notNull()
-            t.column("file_id", .text).notNull()
-            t.column("reason", .text).notNull().check(sql: "reason IN (\(vocabulary))")
-            t.column("added_at", .text).notNull()
-            t.primaryKey(["domain_id", "file_id", "reason"])
-        }
-        // Membership questions are always "is this item in the set" and "what is in the set for
-        // this domain", both of which the primary key already orders; this index serves the
-        // reason-scoped sweep a feature does when it clears its own reason wholesale.
-        try db.create(
-            index: "working_set_on_domain_reason",
-            on: "working_set_membership",
-            columns: ["domain_id", "reason", "file_id"]
-        )
+        try createWorkingSetMembershipTable(db, vocabulary: v1WorkingSetReasons)
+        try createWorkingSetMembershipIndex(db)
     }
+
+    /// The reason vocabulary **as v1 shipped it**, frozen as literals.
+    ///
+    /// It was originally derived from `WorkingSetReason.allCases`, which made the v1 schema a
+    /// function of the current source: SCR-0009 added `attention`, and v1 then created a table
+    /// that already accepted it — so `registerV2`, whose entire job is to widen that CHECK, was a
+    /// no-op on every database and could not be shown to do anything. Worse, two databases both
+    /// recording `user_version = 1` could carry different CHECK constraints depending on which
+    /// build created them. A migration identifier has to mean one schema, so v1's list is a
+    /// snapshot and every later case arrives in a later migration.
+    static let v1WorkingSetReasons = [
+        "materialized", "pinned", "pending_upload", "conflict", "favorite", "recent",
+    ]
 
     /// SCR-0005 clause 22 — the poll interval, read from the store on every tick.
     ///

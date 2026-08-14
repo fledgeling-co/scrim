@@ -164,6 +164,19 @@ public protocol DriveListing: Sendable {
     /// per shared drive with that drive's id.
     func startPageToken(scope: ChangeLogScope) async throws -> String
     func listChanges(_ request: DriveChangeListRequest) async throws -> DriveChangePage
+    /// SCR-0011 clause 22 — one file by id, for resolving a shortcut's target.
+    ///
+    /// `resourceKey` is the **target's** key (`shortcutDetails.targetResourceKey`), sent as
+    /// `id/resourceKey`. Without it a link-shared target 404s and falls through to clause 24's
+    /// `.glink` fallback even though the user can open the same file in a browser — and it is
+    /// omitted entirely when absent, never sent as `id/`.
+    func file(id: String, resourceKey: String?) async throws -> DriveFile
+    /// SCR-0011 clause 16 — `about.get?fields=exportFormats`, source MIME → export MIME types.
+    ///
+    /// Called once per account per session. The result is what the stored `app.scrim.canExport`
+    /// boolean is derived from, because a File Provider activation rule is a static `NSPredicate`
+    /// and cannot ask Drive anything at menu time.
+    func exportFormats() async throws -> [String: [String]]
 }
 
 public enum DriveLimits {
