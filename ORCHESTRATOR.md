@@ -128,11 +128,22 @@ The remaining flags are SDK constants and the extension's target name, and are n
 | `purgeDomain` tombstone + batched deletes (SCR-0001 4a) | SCR-0001 review | SCR-0004's build | **DONE** — tombstone enforced by a BEFORE INSERT/UPDATE trigger rather than a Swift check, because several `ExtensionStoring` members carry no domain id |
 | Drop `CommandName.pauseDomain` / `.resumeDomain` | SCR-0008 review | SCR-0008's build | Open — stale once pause is `disconnect` |
 | Record `sqlite_version()` in the WAL spike; pin ≥ 3.51.3 if unpatched | SCR-0001 review | SCR-0001 follow-up | Open — this Mac ships 3.51.0 |
+| Cross-domain store writes: `deleteItems`, `setLocalState` | SCR-0005's build | main | **DONE 2026-08-15** (`6548ba3`) — both took a bare `fileId` against a composite key. No production caller, so 373 tests were green over it; fixed before wave 4 dispatched because SCR-0006/0007 are the first callers. `CrossDomainIsolationTests` gates it |
+| **SCR-0005 AC6 — the memory assertion is not met and was not moved** | SCR-0005's build | a follow-up on main | Open. Measured: the shipping enumerator holds 278 KB at 10k items and 557 KB at 100k, against a positive control that keeps every page and holds 6.9 MB then 65.7 MB. So it holds 0.85% of what an accumulating enumerator does — the property clause 11 is actually about — but the ratio across corpus sizes is 2.0, not the < 1.15 the criterion asks for, and the residual is SQLite's page cache quantised to 4 KiB pages. The agent left the 15% assertion where it is rather than relaxing it to pass, which is the right call; meeting it needs a fresh process per corpus size. Opt in with `SCRIM_MEMORY_CURVE=1` |
+| **SCR-0005 AC4 — the live-Drive soak is owed** | SCR-0005's build | release check | Open. The repeatable half runs 20x and asserts a change present at tick time is stored and signalled within that tick. The wall-clock "T+45s over 20 runs" half cannot be asserted here at all: the loop's sleep is injected, so no elapsed time exists to exceed. Edit a file in the Drive web UI and observe it within 60s |
+| `RootEnumerator` spends 100 quota units per root browse, and `DeltaLoop` the same per tick | SCR-0005's build | profiling follow-up | Open — quota-trivial per user at the default 30s interval, never profiled against the 1,000,000 units/min *project* ceiling the spec's Risks name |
+| SCR-0005's spec asks for the out-of-family review to be re-run before merge | SCR-0005's build | when the codex lane returns | Open — codex is rate-limited until 2026-08-20; the grok-4.6 substitution in `docs/reviews/review-SCR-0005.md` is what the spec was corrected against, and SCR-0005 merged on that basis |
 
-All four came out of one out-of-family review of SCR-0004. The second is the one to watch: SCR-0002
-has already merged with the old behaviour, so this is a live divergence between shipped code and
-amended spec rather than an unwritten feature, and it is recorded here so it is found deliberately
-rather than as a bug report.
+The first four came out of one out-of-family review of SCR-0004. The second is the one to watch:
+SCR-0002 has already merged with the old behaviour, so this is a live divergence between shipped
+code and amended spec rather than an unwritten feature, and it is recorded here so it is found
+deliberately rather than as a bug report.
+
+The last five came out of SCR-0005's build, and four of them are **open partials on a merged item**
+— which is the shape most likely to be lost, because the item reads as done. Two of those partials
+are honest limits of what can be asserted off a device, and one, AC6, is a criterion the build
+measured and did not meet: the assertion was left failing-as-written rather than relaxed to pass,
+which is why it needs to be here rather than in a commit message.
 
 ## Needs input (consolidated for the user)
 - **SCR-0002** — which Google OAuth scopes: narrow per-file, or full Drive? Full Drive is
