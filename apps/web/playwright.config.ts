@@ -1,5 +1,7 @@
 import { defineConfig } from '@playwright/test';
 
+import { E2E_DOWNLOAD_URL } from './e2e/download-target';
+
 // The project's own e2e harness — the acceptance-e2e skill builds suites in here.
 // Run: pnpm --filter web test:e2e
 //
@@ -12,11 +14,13 @@ import { defineConfig } from '@playwright/test';
 const useDev = process.env.E2E_DEV === '1';
 
 // OQ2 is settled: with nothing configured the page ships **no** CTA, because the
-// only href anyone had 404s (`docs/reviews/decisions-SCR-0003.md`). That default
-// is asserted by its own test. Every other CTA criterion — the beacon (AC5), the
-// contrast and focus checks (AC6, AC7), the one-constant rule (AC4) — needs a
-// button to exist, so the suite configures a URL rather than deleting them.
-const E2E_DOWNLOAD_URL = 'https://example.com/scrim-release';
+// only href anyone had 404s (`docs/reviews/decisions-SCR-0003.md`). Every CTA
+// criterion — the beacon (AC5), the contrast and focus checks (AC6, AC7), the
+// one-constant rule (AC4) — needs a button to exist, so the suite configures a
+// URL rather than deleting them. It is set on the server AND on the test process:
+// `webServer.env` reaches only the server, and a spec that cannot see the same
+// value asserts against a page it is not looking at.
+process.env.NEXT_PUBLIC_DOWNLOAD_URL = E2E_DOWNLOAD_URL;
 
 export default defineConfig({
   testDir: './e2e',

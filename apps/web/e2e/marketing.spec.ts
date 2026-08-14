@@ -1,16 +1,22 @@
 import { expect, test } from '@playwright/test';
 
+import { E2E_DOWNLOAD_MODE, E2E_DOWNLOAD_URL } from './download-target';
+
 // AC1, AC3, AC4, AC15, AC16, AC18, AC19 — spec-SCR-0003.
 //
 // The download constant lives in `lib/site.ts` behind `import 'server-only'`, so a
-// test process cannot import it. The two lines below re-derive it from the same
-// environment with the same defaulting, which is what keeps the mode, the label
-// and the compatibility line asserted as one thing (AC4).
-const DOWNLOAD_MODE =
-  process.env.NEXT_PUBLIC_DOWNLOAD_MODE?.trim() === 'artifact' ? 'artifact' : 'holding';
-const DOWNLOAD_URL =
-  process.env.NEXT_PUBLIC_DOWNLOAD_URL?.trim() ||
-  'https://github.com/fledgeling-co/scrim/releases/latest';
+// test process cannot import it. The suite therefore drives it from one shared
+// module that the Playwright config also passes to the server, which is what keeps
+// the mode, the label and the compatibility line asserted as one thing (AC4).
+//
+// The product has no fallback href after OQ2 was settled: unconfigured means no
+// CTA at all, not a CTA pointing somewhere dead. That default is NOT asserted
+// here, because this suite runs one server with a URL configured, so a branch for
+// it could never execute — an assertion that cannot fail is not a test.
+// `scripts/check-no-download-fallback.mjs` covers it instead, and it fails on
+// exactly the literal that used to ship.
+const DOWNLOAD_MODE = E2E_DOWNLOAD_MODE;
+const DOWNLOAD_URL = E2E_DOWNLOAD_URL;
 const COMPATIBILITY =
   DOWNLOAD_MODE === 'artifact'
     ? (process.env.NEXT_PUBLIC_DOWNLOAD_COMPATIBILITY?.trim() ?? '')
