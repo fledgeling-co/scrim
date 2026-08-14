@@ -16,7 +16,7 @@ Everything on the page is copy about a product that has not shipped yet. The spe
 therefore to fence the claims: every public sentence traces to `OVERVIEW.md` /
 `docs/MARKETING-FEATURES.md`. **Both are authored, not templates** — `OVERVIEW.md` carries the
 positioning, audience and a one-line claim, each research-cited; `docs/MARKETING-FEATURES.md`
-carries eleven feature rows, every one of them at status `spec'd` and none at `shipped`. The
+carries ten feature rows, every one of them at status `spec'd` and none at `shipped`. The
 grounding therefore exists and the constraint runs the other way: the page may not make a claim
 stronger than a `spec'd` row, and the two documents contain an explicit prohibition this feature
 must obey — see the pricing bullet below.
@@ -83,12 +83,20 @@ canonical / Open Graph tags admitted by the last Out-of-scope bullet.
 - **R1.** `/` renders, in order: nav, hero, how-it-works, pricing, footer. One route, one scroll —
   no separate `/pricing` or `/how-it-works` routes.
 - **R2.** Nav "How it works" and "Pricing" are same-page anchors to the corresponding section ids.
-- **R3.** The nav "Sign in" link in `marketing-hero.html` is **removed**. There is no account
-  system, and the pricing mock's own footnote says "No account needed to try it" — shipping a
-  sign-in affordance implies a product that does not exist (DESIGN.md, "what the interface must
-  never imply").
-- **R4.** Nav "Support" resolves to a `mailto:` on the monitored support address (see OQ4), not a
-  stub page. It is an `<a>`, not a `<Link>` (CP §3).
+- **R3.** The nav "Sign in" link in `marketing-hero.html` is **removed**. There is no web account to
+  sign into: accounts, auth and billing are Out of scope for this site, and the only sign-in Scrim
+  has is the Google OAuth flow that runs inside the macOS app after download (SCR-0002). The pricing
+  mock's own footnote agrees — "No account needed to try it" (`marketing-pricing.html:25`). A
+  sign-in affordance in the site header reads as a web account and promises a surface that does not
+  exist. DESIGN.md's "what the interface must never imply" list is **not** the ground for this: its
+  four entries are quitting-sync, a Google Doc as an offline-editable file, Free Up Space vs Keep
+  Offline, and conflict resolution (`DESIGN.md:102-108`). An earlier draft of this requirement cited
+  it here in error.
+- **R4.** Nav "Support" resolves to a `mailto:` on the monitored support address, sourced from a
+  single constant (an env var per BP §13, added to `.env.example`) — the same pattern R19 and R20
+  use. It is an `<a>`, not a `<Link>` (CP §3). **OQ4 has not named that address.** Until it does the
+  Support item is omitted rather than shipped pointing at an unmonitored placeholder, on the
+  principle R19 states: a missing line is honest, a wrong one is not.
 - **R5.** The footer links `/privacy` and `/terms` and is present on `/`, `/privacy` and `/terms`.
 - **R6.** `/privacy` and `/terms` are restyled onto the shared layout and footer. Their content is
   not rewritten in this feature (Out of scope; owner-owned per `docs/LAUNCH.md` § Legal).
@@ -98,7 +106,12 @@ canonical / Open Graph tags admitted by the last Out-of-scope bullet.
   addresses" and processes data "to sign you in", and `terms/page.tsx:11` has an `Accounts` section.
   Restyling that pair into a linked, indexed footer is the failure this spec's own Risks section
   calls "worse than shipping no page". Restyle now; publish for review only after the drafts and the
-  requested scopes agree.
+  requested scopes agree. The restyle preserves each draft's existing "Draft — not yet reviewed"
+  line (`privacy/page.tsx:9`, `terms/page.tsx:9`); that notice plus `noindex` is what makes linking a
+  contradictory draft from `/` survivable, and dropping it while restyling would be a content change
+  in the wrong direction. Reconciling the drafts with the scopes actually requested is **not this
+  feature's to make**: the text is owner-owned (`docs/LAUNCH.md` § Legal) and the scope decision is
+  SCR-0002's (OQ5).
 - **R7.** All page components are Server Components. `'use client'` appears only on a component
   with actual client reactivity (the theme toggle and the analytics click handler, if built).
 
@@ -144,11 +157,16 @@ canonical / Open Graph tags admitted by the last Out-of-scope bullet.
 
 - **R15.** Every product claim on the page maps to an **existing** row in
   `docs/MARKETING-FEATURES.md`, and no sentence claims more than that row's status supports. All
-  eleven rows are currently `spec'd`, meaning "a spec exists and nothing is built" — so no sentence
-  may be written in a tense that asserts shipped behaviour to a reader who has not downloaded
-  anything. No row is added, and **no row's status is advanced to `shipped` by this feature**, since
-  that vocabulary is reserved for a merged feature (`docs/MARKETING-FEATURES.md`, Status vocabulary).
-  A claim with no row is cut, not accommodated by writing a row for it.
+  ten rows are currently `spec'd`, meaning "a spec exists and nothing is built". Product copy still
+  describes what Scrim does once installed, in the present tense the mocks and the rows' own benefit
+  column already use ("Every file is there the moment you sign in") — that is a description of the
+  product, not an assertion about availability, and R18 keeps those headings on that basis. What a
+  `spec'd` row does **not** support is a claim about the world outside the binary: adoption or usage
+  ("trusted by", "thousands of users"), availability or timeline ("available today", "shipping now",
+  a date), third-party validation, or a mechanism no row states (R17 governs that last one). No row
+  is added, and **no row's status is advanced to `shipped` by this feature**, since that vocabulary
+  is reserved for a merged feature (`docs/MARKETING-FEATURES.md`, Status vocabulary). A claim with no
+  row is cut, not accommodated by writing a row for it.
 - **R16.** The Pro bullet "Exported copies of Google Docs" is reworded to name the limit: export is
   a separate read-only copy, capped at 10 MB per file (SYNTHESIS.md; matching the "Google Docs that
   don't lie" row in `docs/MARKETING-FEATURES.md`). It must not read as offline
@@ -159,7 +177,9 @@ canonical / Open Graph tags admitted by the last Out-of-scope bullet.
   depends on SCR-0015; ship it only if it is stated as what Scrim does when the folder is kept
   offline, and cut "never removed to save space" if SCR-0015 has not landed.
 - **R18.** Headings stay claims rather than labels (DESIGN.md, Writing). The hero headline "Your
-  whole Drive, taking up nothing" and section headings are kept from the mocks.
+  whole Drive, taking up nothing" and section headings are kept from the mocks. R15 does not
+  conflict with this: a present-tense description of a `spec'd` row's behaviour is permitted; what
+  R15 forbids is an availability, adoption or timeline claim, and these headings make none.
 - **R19.** The compatibility line is generated from one constant whose every field is read off the
   built artifact, not off the mock: the macOS floor from `apps/macos/project.yml` `deploymentTarget`,
   the architectures from `lipo -archs` on the signed binary, and the size from the notarized `.dmg`
@@ -172,9 +192,14 @@ canonical / Open Graph tags admitted by the last Out-of-scope bullet.
 **Download and analytics**
 
 - **R20.** The hero and free-tier download buttons point at a single download URL sourced from one
-  constant (an env var per BP §13, added to `.env.example`). If no signed artifact exists yet, the
-  button links to a documented holding target rather than `#` — a dead `#` CTA is the one thing the
-  page exists to avoid (see **OQ2**, which is the question that gates this — not OQ1).
+  constant (an env var per BP §13, added to `.env.example`). If no signed artifact exists yet, that
+  constant may hold a documented holding target rather than `#` — a dead `#` CTA is the one thing the
+  page exists to avoid (see **OQ2**, which is the question that gates this — not OQ1). A holding
+  target is not a download, so the constant carries its **mode** alongside the URL, and in holding
+  mode the control does not say "Download for macOS": it takes the holding label ("Get notified when
+  it ships", or equivalent) and the compatibility line is omitted with it (R19). A button labelled
+  Download that does not download is the same defect as `#` wearing a valid href, and OQ2 stays the
+  blocker either way.
 - **R21.** Each CTA click emits the `cta_click` event with the section as a property, via the
   `@vercel/analytics` instance already mounted in the root layout (`docs/LAUNCH.md` § Analytics
   events). No other events are added, and the `motion_variant` property `docs/LAUNCH.md` attaches to
@@ -217,7 +242,10 @@ it is listed here because it blocks merge, not because a test asserts it.
 3. `/privacy` and `/terms` each return 200, render an `<h1>`, are reachable by clicking a
    footer link from `/`, and each emit `<meta name="robots" content="noindex">` (R5, R6).
 4. The download control's `href` is an absolute `https://` URL, is not `#`, and is identical in the
-   hero and the pricing section (R20).
+   hero and the pricing section. In **artifact mode** the control's accessible name is the download
+   label and the `href` is byte-identical to the download constant; in **holding mode** the
+   accessible name does not match `/download/i` and no compatibility line renders on the page (R19,
+   R20). The mode is read from the constant, so the pair cannot drift.
 5. With the `@vercel/analytics` beacon endpoint (`/_vercel/insights/event`) intercepted via
    `page.route`, clicking each CTA produces exactly one request whose payload names `cta_click`
    with a non-empty section property (R21). Asserting on the network beacon rather than on library
@@ -232,7 +260,10 @@ it is listed here because it blocks merge, not because a test asserts it.
    with `data-theme="light"` and again with `data-theme="dark"`. Incompletes count: axe returns
    *incomplete*, not *violation*, for text over a gradient, an image or a semi-transparent stack
    (`--lamp-bg` is `rgba(...)`), so a run with zero violations can still be hiding unchecked text.
-   Any incomplete is resolved by a recorded manual measurement before this passes (R23).
+   The criterion **is** the zero and does not pass on a manual measurement: an incomplete is cleared
+   by changing the composite — flattening the stack behind the text to an opaque token — not argued
+   away. A composite that genuinely cannot be flattened is carried to criterion 20 with its measured
+   ratio, and this criterion is then recorded as failing for that node (R23).
 9. The primary button in dark mode, and in its light `:hover` state, computes a foreground/background
    ratio ≥ 4.5:1 measured from `getComputedStyle` (R11). Asserted directly because criterion 8 will
    not exercise `:hover`.
@@ -251,10 +282,17 @@ it is listed here because it blocks merge, not because a test asserts it.
 14. With `prefers-reduced-motion: reduce` emulated, `document.getAnimations()` on `/` returns an
     empty array when sampled 100 ms after `load` (R14). The sampling point is named so the assertion
     is deterministic.
-15. No element on `/` has accessible text matching `/sign ?in/i`, and no `<a>` resolves to a
-    sign-in route (R3).
-16. The nav's "How it works" and "Pricing" hrefs are `#`-anchors whose targets exist in the document;
-    "Support" is an `<a href="mailto:…">`, not a `<Link>` (R2, R4).
+15. No navigation link or button on `/` has an accessible name matching `/sign ?in/i`, and no `<a>`
+    resolves to a sign-in route (R3). The assertion is scoped to interactive elements deliberately:
+    the row-1 benefit column in `docs/MARKETING-FEATURES.md` reads "Every file is there the moment
+    you sign in" and the how-it-works mock carries that sentence
+    (`marketing-how-it-works.html:14`) — prose describing the Google sign-in that happens inside the
+    app is R15-compliant, and a document-wide regex would fail the page for shipping its own sourced
+    copy.
+16. The nav's "How it works" and "Pricing" hrefs are `#`-anchors whose targets exist in the document
+    (R2). If a "Support" item renders it is an `<a href="mailto:…">`, not a `<Link>`, and its href is
+    byte-identical to the value of the single support constant R4 defines; when that constant is
+    unset, no Support item appears in the nav (R4).
 17. No file under `apps/web/app/**` contains `'use client'` except an explicit allowlist recorded in
     the plan (R7).
 18. The hero, panel and pricing marks are `<svg>` elements; `/` requests zero raster images from the
@@ -264,8 +302,10 @@ it is listed here because it blocks merge, not because a test asserts it.
     (R19). No test can prove the constant matches reality — that is criterion 20's job.
 20. **Human gate, not a test.** At code review: every claim sentence rendered on `/` maps to an
     existing `docs/MARKETING-FEATURES.md` row and claims no more than that row's `spec'd` status
-    supports (R15, R17, R18); and the compatibility constant was read off the actual artifact
-    (R19).
+    supports (R15, R17, R18); the compatibility constant was read off the actual artifact (R19); the
+    support address in R4's constant is the monitored one OQ4 names; and any `color-contrast`
+    incomplete criterion 8 could not drive to zero is recorded here with a manual measurement at or
+    above the R23 threshold for that node.
 
 ## Out of scope
 
@@ -298,7 +338,8 @@ it is listed here because it blocks merge, not because a test asserts it.
   an earlier draft assumed the opposite on the false premise that
   `docs/MARKETING-FEATURES.md` § Pricing was an empty template. It is not — it names the split as a
   placeholder and lists three preconditions.
-- **A4.** No `/support` page is built; support routes to email (R4).
+- **A4.** No `/support` page is built; support routes to email, or the nav item is omitted while
+  OQ4 is unanswered (R4).
 - **A5.** The site is statically rendered — no `cookies()`, `headers()` or uncached `fetch` on any
   of the three routes, which keeps them static and is most of the LCP budget (CP §3, R22).
 - **A6.** A theme toggle is optional. If none ships, `prefers-color-scheme` alone drives the theme
@@ -327,7 +368,8 @@ it is listed here because it blocks merge, not because a test asserts it.
   research-cited. The premise of this question was wrong; the page grounds in it as CLAUDE.md
   intends.
 - **OQ4.** Which monitored addresses go on the site — support, and the privacy contact that both
-  legal drafts currently mark "replace with a monitored address before launch"?
+  legal drafts currently mark "replace with a monitored address before launch"? Until the support
+  one is named, R4 omits the Support nav item rather than shipping an unmonitored `mailto:`.
 - **OQ5.** The existing privacy draft describes account emails, sign-in and analytics; the pricing
   mock states "your files never touch our servers." Both cannot be the shipped story. Which is
   true, and which Drive scopes will be requested? Google's verification review compares the policy
@@ -336,7 +378,8 @@ it is listed here because it blocks merge, not because a test asserts it.
 ## Risks
 
 - **Marketing outruns the product.** Every claim on this page describes behaviour that has not
-  shipped — `docs/MARKETING-FEATURES.md` has zero rows. Publishing before SCR-0015 settles
+  shipped — all ten `docs/MARKETING-FEATURES.md` rows are `spec'd` and none is `shipped`.
+  Publishing before SCR-0015 settles
   recursive offline risks a public promise the engine cannot keep (R17), which is the exact failure
   DESIGN.md's writing rules exist to prevent.
 - **Google verification is a longer pole than the site.** Restricted Drive scopes carry an annual

@@ -45,18 +45,28 @@ question this spike exists to answer, and R6 gates the whole of Arm A on it.
 by grepping the framework headers (`SYNTHESIS.md` disagreement 2). With it gone the choice is
 forced to these two arms.
 
-**The asymmetry gives the spike a free reset.** `evictItem(identifier:)` on a directory
+**The asymmetry gives the spike a cheap reset.** `evictItem(identifier:)` on a directory
 "recursively evicts the directory's content" and reports `nonEvictableChildren`
-(`claude-local.md` §2.3, `openai-gpt56.md` line 22); there is no matching fill primitive.
-`DESIGN.md` builds the product on that asymmetry. It also means each run resets in one call.
+(`claude-local.md` §2.3 and line 22, quoting the `NSFileProviderManager.evictItem` reference);
+there is no matching fill primitive. `DESIGN.md` builds the product on that asymmetry. The reset is
+not quite one call, though: an eagerly-pinned root makes every descendant a `nonEvictable` blocker,
+so the pin must be cleared first (SCR-0016 clause 11 states the same ordering for Free Up Space).
+R5 carries that sequence.
 
-**Drive economics set a floor the spike should confirm.** 325,000 quota units/min/user;
-`files.list` = 100 units, download = 200, `files.get` = 5, `files.update` = 50
-(`SYNTHESIS.md`, `openai-gpt56.md` §quota table, both citing Drive's usage-limits guide).
-A 10,000-blob pin therefore costs ≥2,000,000 download units, so ≥~6.2 minutes of wall-clock at the
-per-user ceiling **before** transfer time, and enumeration at a documented 1,000-row page maximum
-(`openai-gpt56.md` line 28) adds only ~1,000 units. If either arm finishes materially faster than
-that floor it has not materialized the tree, and the run is invalid rather than fast.
+**Drive economics set a floor the spike should confirm.** The per-user ceiling is 325,000 quota
+units/min (`openai-gpt56.md` §quota table, citing Drive's usage-limits guide); the per-method costs
+— `files.list` = 100 units, download = 200, `files.get` = 5, `files.update` = 50 — come from
+`SYNTHESIS.md`, which lists all four; `claude-local.md` line 22 corroborates the list and download
+figures. That per-method table is not in `openai-gpt56.md`'s quota table, which carries the ceilings
+only. Pinning *B* blobs therefore costs
+*B* × 200 download units; at the corpus floor of *B* = 10,000 blob files (R3) that is ≥2,000,000
+units, so ≥~6.2 minutes of wall-clock at the per-user ceiling **before** transfer time. Folders cost
+enumeration, not download, which is why the floor is stated per blob rather than per item.
+Enumeration is cheap beside it — 100 units per `files.list` page, so ~1,000 units for a 10,000-item
+tree if Drive's 1,000-row page maximum applies. The corpus documents that maximum for `changes.list`
+(`openai-gpt56.md` line 28) and no source in it states `files.list`'s, so the enumeration number is
+an estimate, not a floor. If either arm finishes materially faster than the download floor it has not
+materialized the tree, and the run is invalid rather than fast.
 
 **Memory has no documented ceiling.** `SYNTHESIS.md` "What nobody knows": no documented macOS
 memory limit for extension processes; the widely-cited 20 MB is iOS-scoped and Apple's DTS declined
@@ -84,12 +94,20 @@ feed them, which is the brief's second open question.
 2. The harness uses `com.apple.developer.fileprovider.testing-mode` in that dev-only configuration
    only. Because testing mode is fixed at `add()` and changing it requires removing the domain
    (`SYNTHESIS.md`), the harness adds and removes its own domain rather than reusing a user domain.
-3. The corpus is a single tree of ≥10,000 items at ≥8 levels of depth in a dedicated Google
-   account, generated once by a repo-committed script and left in place between runs (A1, A2).
+3. The corpus is a single tree of ≥10,000 blob files at ≥8 levels of depth in a dedicated Google
+   account, generated once by a repo-committed script and left in place between runs (A1, A2). The
+   script emits a committed manifest recording the blob count *B*, the folder count, the per-file
+   byte sizes and the maximum depth; every downstream expectation is read from that manifest rather
+   than recomputed from a run's own output.
 4. Both arms run against the same corpus, the same account, the same host, and the same macOS
    build, with no other Scrim domain registered.
-5. Each run begins from a fully evicted tree: `evictItem` on the pinned root, confirmed by the
-   local store reporting zero materialized descendants before t0.
+5. Each run begins from a fully evicted tree. The reset clears the root's `contentPolicy` back to
+   `.downloadLazily` first — an eagerly-pinned root makes every descendant a `nonEvictable` blocker
+   and `evictItem` fails `nonEvictableChildren` (`claude-local.md` §2.3; SCR-0016 clause 11) — then
+   calls `evictItem` on the root, then confirms zero materialized descendants. The confirmation reads
+   the system's own materialization state (File Provider metrics export, A7), not only Scrim's store,
+   because a store the harness writes cannot witness a failed evict. A reset that reports a non-zero
+   materialized count, or an `evictItem` failure of any kind, aborts the run rather than starting it.
 6. **Gate zero for Arm A:** the harness first establishes whether setting the root's
    `contentPolicy` to `.downloadEagerlyAndKeepDownloaded` with descendants `.inherited` causes the
    system to materialize an already-enumerated subtree at all. If, after the observation window
@@ -105,15 +123,18 @@ feed them, which is the brief's second open question.
 10. Both arms skip Workspace-native items (no `md5Checksum`, no `sha256Checksum`, no
     `headRevisionId`; `files.export` capped at 10 MB — `SYNTHESIS.md`) and record them as a
     separate "not materializable" count rather than as failures.
-11. The harness records, per run: wall-clock from action acceptance to the last descendant blob
-    reporting downloaded; peak extension-process RSS sampled at ≥1 Hz; every HTTP 403 and 429 with
+11. The harness records, per run: wall-clock from action acceptance to run completion as A8 defines
+    it; peak extension-process RSS sampled at ≥1 Hz; every HTTP 403 and 429 with
     its Drive reason string; total Drive quota units spent by operation type; and counts of items
     materialized, skipped and errored.
-12. The harness kills the extension process with `SIGKILL` at 40–60% completion in one run per arm,
-    lets the system relaunch it, and counts duplicate transfers — defined as any byte transfer for a
+12. The harness kills the extension process with `SIGKILL` at 40–60% completion in one run per arm
+    that reaches the measurement phase, lets the system relaunch it, and counts duplicate transfers —
+    defined as any byte transfer for a
     `fileId` + content version already recorded terminal before the kill.
-13. Each arm runs three times to completion on the identical corpus; results are reported as median
-    and range, not a single figure.
+13. Each arm that reaches the measurement phase runs three times to completion on the identical
+    corpus; results are reported as median
+    and range, not a single figure. An arm recorded as failing gate zero (R6) never reaches the
+    measurement phase and produces no completion runs; that is a recorded outcome, not a shortfall.
 14. For each arm the harness records what progress signal is observable to the host app: whether
     per-item `isDownloading` / `isDownloaded` transitions are visible, whether a retained
     `globalProgress(for:)` advances, and whether a per-root completion fraction and pre-flight byte
@@ -141,19 +162,22 @@ feed them, which is the brief's second open question.
 
 ## Acceptance criteria
 
-- **AC1** — The corpus script produces a tree whose item count is ≥10,000 and whose maximum depth is
-  ≥8, asserted by an enumeration count and a depth walk before any run.
-- **AC2** — A run's start state asserts zero materialized descendants under the pinned root.
+- **AC1** — The corpus script produces a tree whose blob-file count is ≥10,000 and whose maximum depth
+  is ≥8, asserted by an enumeration count and a depth walk before any run, and writes the manifest
+  (R3) whose blob count, folder count and byte total match that enumeration.
+- **AC2** — A run's start state asserts zero materialized descendants under the pinned root, read from
+  the File Provider metrics export (A7), and asserts the reset's `evictItem` returned no error.
 - **AC3** — Arm A's gate-zero result is recorded as a boolean plus the materialized-descendant count
   over time; the decision document contains it.
 - **AC4** — Both arms produce three completed runs each, or Arm A is recorded as failing gate zero
   and Arm B produces three.
 - **AC5** — Each completed run reports a wall-clock figure, a peak RSS figure, a 403 count, a 429
   count and a quota-unit total, all non-null.
-- **AC6** — Each arm's total download quota spend for a completed run is ≥2,000,000 units
-  (10,000 blobs × 200), confirming the tree was actually materialized rather than short-circuited.
-- **AC7** — For the kill run in each arm, the duplicate-transfer count is reported; the target is
-  zero and any non-zero value is itemized by `fileId`.
+- **AC6** — Each arm's total download quota spend for a completed run is ≥ *B* × 200 units, where *B*
+  is the blob count read from the committed corpus manifest (R3) and not from the run's own tally,
+  confirming the tree was actually materialized rather than short-circuited.
+- **AC7** — For the kill run in each arm that reached the measurement phase, the duplicate-transfer
+  count is reported; the target is zero and any non-zero value is itemized by `fileId`.
 - **AC8** — After the kill run, every item terminal before the kill is still terminal afterwards —
   no item regresses to pending.
 - **AC9** — A query for the pin set's total byte size returns a value in both arms and completes
@@ -162,7 +186,11 @@ feed them, which is the brief's second open question.
   export is attempted.
 - **AC11** — A unit test asserts Arm B's enqueue-and-persist is atomic: a simulated failure between
   the two leaves the queue with neither a lost nor a duplicated item.
-- **AC12** — A test asserts no code path in either arm reads a whole file body into memory.
+- **AC12** — Arm B's materialization path streams: a test over `AppCore` downloads a 64 MB fixture
+  through it and asserts peak resident growth stays below 8 MB, and a repo check asserts neither arm's
+  sources call `Data(contentsOf:)` or `FileHandle.readDataToEndOfFile()` outside a `.mappedIfSafe`
+  read. Arm A has no in-process download path, so its memory evidence is the peak-RSS series in R11
+  rather than this test.
 - **AC13** — Peak RSS sampling produced ≥1 sample/second for the duration of each run, asserted from
   the sample count against the run duration.
 - **AC14** — Building and running the shipping (non-spike) configuration succeeds with no
@@ -208,9 +236,14 @@ feed them, which is the brief's second open question.
   provider metrics data") is used where it supplies materialized/dataless counts and pinned-resident
   percentages more cheaply than Scrim's own accounting; where the two disagree, Scrim's own store is
   the number reported and the disagreement is recorded.
-- **A8** — "Completion" for Arm A means the materialized-descendant count has been stable for the
-  stability window and equals the expected blob count; the system offers no completion callback for
-  a policy-driven materialization.
+- **A8** — Arm A has no completion callback for a policy-driven materialization, so completion is
+  observed rather than reported. A run is **complete** when the materialized-descendant count equals
+  the manifest blob count *B* and has held that value across a 10-minute stability window sampled at
+  the same ≥1 Hz as RSS. `t_end` for R11's wall-clock is the timestamp of the last observed increment
+  in that count, not the end of the stability window. A run whose count stalls below *B* for a full
+  stability window is recorded as **incomplete** at its observed count — it is not a completion run
+  for R13 or AC4, and its quota spend is reported but not measured against AC6. Arm B uses the same
+  definitions so the two arms' wall-clock figures are comparable.
 
 ## Open questions
 

@@ -6,22 +6,31 @@
 **Mocks:** `design/mocks/html/state-partial-eviction.html`, `state-disk-full.html`, `menubar-storage.html`, `settings-offline.html`
 **Depends on:** SCR-0001 (durable shared store), SCR-0004 (domain), SCR-0008 (menu bar + XPC control plane + storage panel), SCR-0010 (context-menu declaration and predicates), SCR-0015 (pin set and content policy)
 
+> **Review lane (2026-08-15).** The in-workflow review agent for this spec died on gateway exhaustion, so the
+> adversarial pass ran **out-of-family** via grok-4.6 (`docs/reviews/review-SCR-0016.md`) rather than the
+> fleet's designated codex `gpt-5.6-sol` lane, which is rate-limited until 2026-08-20. Recorded as a
+> substitution. Findings were worked through and are reflected in clauses 9, 13, 14 and AC2, AC5, AC9, AC10,
+> AC12; two findings were refuted rather than applied.
+
 ## Summary
 
 The eviction engine and everything it has to admit. `evictItem` on a directory recurses natively, but it
 **stops at the first child it cannot evict and may already have evicted others** — so the unit of work is a
 run that produces a count and a named blocker list, never a boolean. This spec owns: the run engine and its
-re-drive loop, the six-way failure taxonomy and its user-facing wording, the two entry points (Finder custom
-action, menu-bar storage panel), the honest `isUploaded` contract that keeps macOS's purgeable-space
-accounting correct, the explanation shown when macOS evicts on its own, and the optional cache ceiling.
+re-drive loop, the failure taxonomy and its user-facing wording, the two entry points (Finder custom
+action, menu-bar storage panel), the explanation shown when macOS evicts on its own, and the optional cache
+ceiling. It **depends on** — and does not implement — the honest `isUploaded` reporting that keeps macOS's
+purgeable-space accounting correct; that lives at the item-construction site (clause 13, R3).
 
 ## Context & evidence
 
 - **Recursive and partial, both from Apple.** `evictItem(identifier:)` on a directory "recursively evicts the
   directory's content"; and "If the system encounters a nonevictable child, eviction stops immediately… The
   system may have evicted other materialized items, based on the traversal order" — `claude-local.md` §2.3,
-  quoting the `NSFileProviderManager.evictItem` reference. Same section: "Your 'Free Up Space' UI must report
-  partial success, not a boolean."
+  quoting the `NSFileProviderManager.evictItem` reference. The conclusion drawn from it — "Your 'Free Up
+  Space' UI must report partial success, not a boolean" — is `claude-local.md`'s own recommendation in that
+  section, **not** Apple's wording. Clauses 3 and 5 rest on Apple's partial-failure semantics quoted above;
+  the corpus sentence is corroboration, not the citation.
 - **The taxonomy is documented, not invented.** `claude-local.md` §2.3 gives the table verbatim:
   `NSFileWriteNoPermissionError` (item has local changes), `unsyncedEdits` (non-uploaded changes),
   `nonEvictable` (user marked item non-evictable), `nonEvictableChildren` (descendant blocked it; **offenders
@@ -87,9 +96,11 @@ accounting correct, the explanation shown when macOS evicts on its own, and the 
    `bytesFreed` shall be the sum of recorded materialized sizes of the items the system confirmed evicted.
    Neither may be derived from a free-disk-space delta, which moves for unrelated reasons.
 9. The extension's `performAction` handler for the Free Up Space action identifier shall start a run and return
-   immediately without presenting UI. On completion it shall write the `EvictionRun` to the shared store and
-   post a Darwin notification; the host presents it. (SCR-0010 owns the action's `Info.plist` declaration and
-   activation predicate; this spec owns the handler.)
+   immediately without presenting UI. Its protocol-mandated `(Error?)` completion reports only whether the run
+   was *started* — it shall never encode the run's outcome, which reaches the user by another route: on
+   completion the handler writes the `EvictionRun` to the shared store and posts a Darwin notification, and the
+   host presents it. (SCR-0010 owns the action's `Info.plist` declaration and activation predicate; this spec
+   owns the handler.)
 10. The menu-bar storage panel's "Free up space…" shall invoke the same engine with the domain root as target
     and present the same result surface. No second implementation of eviction may exist in the host.
 11. Invoking Free Up Space on an item that is in the pin set shall first clear the pin for that subtree via
@@ -98,14 +109,21 @@ accounting correct, the explanation shown when macOS evicts on its own, and the 
 12. No pinned item shall be a target of automatic or proactive eviction. Pinned items carry
     `.downloadEagerlyAndKeepDownloaded` (SCR-0015); the cache-ceiling loop (clause 16) shall exclude them by
     construction, not by filtering after the fact.
-13. `isUploaded` shall be reported truthfully on every item: `false` whenever local changes exist that have not
-    been accepted by Drive. No code path may report `isUploaded = true` to make an item eligible for eviction or
-    to enlarge reported purgeable space.
-14. When the materialized set shrinks without an attributable local run — the system evicting under disk
-    pressure — the host shall present the automatic-eviction explanation: bytes freed, that macOS did it because
-    the Mac was low on space, that the files are still in Drive and download again on open, and that kept-offline
-    folders were not touched. It shall be presented as normal operation: not an error, not a badge (SCR-0009),
-    and not an entry in the attention list (SCR-0018).
+13. This feature depends on `isUploaded` being reported truthfully on every item — `false` whenever local
+    changes exist that have not been accepted by Drive — because the system evicts only what is reported as
+    uploaded. The property is set at the item-construction site, which this spec does not own (SCR-0005
+    enumeration items, SCR-0007 write path); no code path in *this* feature may report, override or infer
+    `isUploaded = true` to make an item eligible for eviction or to enlarge reported purgeable space. The
+    requirement that the owning specs report it honestly is escalated to them, not asserted here (R3).
+14. When the materialized set shrinks and the shrink is attributable to neither a local eviction run (clauses
+    2–10, 16) nor to the sync engine — a remote delete, trash or move applied by SCR-0005's delta loop, or a
+    local user delete through SCR-0007 — the shrink shall be attributed to the system evicting under disk
+    pressure, and the host shall present the automatic-eviction explanation: bytes freed, that macOS did it
+    because the Mac was low on space, that the files are still in Drive and download again on open, and that
+    kept-offline folders were not touched. Attribution requires that the sync engine's own removals are
+    excluded first; a shrink that cannot be excluded and cannot be attributed shall be recorded in diagnostics
+    (clause 20) and not presented. It shall be presented as normal operation: not an error, and the eviction
+    path shall emit no error-classification record (SCR-0018) and no decoration change (SCR-0009).
 15. The cache ceiling shall default to "Let macOS manage it", under which Scrim performs no proactive eviction
     whatsoever.
 16. When a ceiling is set, an enforcement pass shall evict least-recently-used non-pinned materialized items
@@ -128,14 +146,21 @@ accounting correct, the explanation shown when macOS evicts on its own, and the 
 - **AC1** — Unit, over a fake evictor: given a tree where the evictor fails on item C with `nonEvictableChildren`
   carrying `underlyingErrors` for C1 and C2, the run reports exactly two blockers (C1, C2), not one for C, and
   `itemsEvicted` includes every sibling the fake evicted before failing.
-- **AC2** — Unit: a table over all six taxonomy rows plus one unrecognised error asserts a distinct reason code,
-  distinct wording and the correct `isRetryable` for each, and that `unknown` preserves the raw error domain/code.
+- **AC2** — Unit: a table over the five named error codes in clause 5, plus one error code outside that set,
+  asserts a distinct reason code, distinct wording and the correct `isRetryable` for each of the six cases, and
+  that the out-of-set case maps to `unknown` while preserving the raw error domain/code. A seventh case feeds
+  `nonEvictableChildren` directly and asserts it never appears as a `reason` on any blocker (it is unwrapped
+  per clause 4, covered by AC1).
 - **AC3** — Unit: given an evictor that blocks on one new item per pass, the run terminates at the configured
   pass cap with `terminationReason == .capped`, and every item evicted before the cap is counted.
 - **AC4** — Unit: `bytesFreed` equals the summed recorded size of confirmed-evicted items and is unaffected when
   the test harness perturbs reported free disk space. `bytesConsidered` is fixed at run start.
-- **AC5** — Unit: no public entry point in the eviction module has a `Bool` return or a `Result<Void, Error>`
-  completion; every one yields an `EvictionRun`. Assertable as a signature test over the module's API surface.
+- **AC5** — Unit, over the eviction module's own API surface (the run engine and the XPC control-plane methods
+  it exposes; not the `NSFileProviderCustomAction.performAction` conformance, whose signature Apple fixes): no
+  public entry point has a `Bool` return or a `Result<Void, Error>` completion, and every one yields an
+  `EvictionRun`. Assertable as a signature test. Separately, the `performAction` handler is asserted to pass its
+  `(Error?)` completion only a start failure or `nil` — never a value derived from the run's blockers, counts or
+  termination reason (clause 9).
 - **AC6** — Unit: a second run request overlapping an in-flight run returns the in-flight run's handle and the
   fake evictor records exactly one traversal.
 - **AC7** — Unit: with a ceiling set and a fixture where pinned bytes exceed it, the enforcement pass issues zero
@@ -143,17 +168,32 @@ accounting correct, the explanation shown when macOS evicts on its own, and the 
   ascending last-access order and stops on the first pass that brings totals under the ceiling.
 - **AC8** — Unit: with the ceiling at its default, no enforcement pass issues any `evictItem` call regardless of
   materialized bytes.
-- **AC9** — Source-level: a grep gate over `apps/macos` asserts no `FileManager.removeItem`, `unlink` or
-  `truncate` call targets a path under the domain storage location (guards clause 1).
-- **AC10** — Integration on a live domain: materialize a folder containing one file open in another process and
-  one file with unsaved local edits, invoke Free Up Space from the Finder menu, and assert the host presents a
-  partial result naming exactly those two items with `openElsewhere` and `notUploaded`, that the remaining
-  descendants report `isDownloaded == false`, and that Finder was not relaunched.
+- **AC9** — Two gates for clause 1, neither of which asks a grep to resolve a path argument. (a) Unit: the run
+  engine is driven against a filesystem shim that fails the test if `removeItem`, `unlink`, `truncate` or
+  `ftruncate` is invoked at all during a run, on any path; the only reclamation call the engine may make is
+  `evictItem`. (b) Source-level: a grep gate over the eviction module's own source files asserts those four
+  symbols do not appear in them. The gate is deliberately scoped to that module — those APIs stay legitimate
+  elsewhere in `apps/macos` for user-initiated delete, temporary files and domain teardown.
+- **AC10** — Integration on a live domain: materialize a folder containing one file held open by another process
+  and one file modified locally whose upload has not been accepted by Drive, invoke Free Up Space from the Finder
+  menu, and assert the host presents a partial result naming exactly those two items and no others — which the
+  re-drive loop (clause 7) is what makes possible from a single invoke. The open file's blocker reason is
+  `openElsewhere`. The modified file's blocker reason is whichever of `notUploaded` / `localChanges` clause 5
+  maps the error the system actually raised to (`unsyncedEdits` / `NSFileWriteNoPermissionError`); the assertion
+  is that the mapping held, since Q3 is open on which one a modified descendant produces. Also assert the
+  remaining descendants report `isDownloaded == false` and that Finder was not relaunched.
 - **AC11** — Integration: pin a folder, then invoke Free Up Space on it; the pin is cleared, the subtree evicts,
   and the result states the folder is no longer kept offline.
-- **AC12** — Integration: fill the boot volume to trigger system eviction, and assert the automatic-eviction
-  explanation appears, pinned roots remain `isDownloaded == true`, and no error badge or attention entry is
-  created.
+- **AC12** — Two parts, because filling the boot volume does not deterministically evict *this* domain (macOS
+  reclaims the minimum LRU set across every purgeable source, which may be none of ours). (a) Automated, host
+  test over a synthesized shrink: present the observer with a materialized-set shrink that is attributable to
+  no eviction run and to no sync-engine removal, and assert the automatic-eviction explanation is produced with
+  the bytes freed and the four required statements (clause 14); that the same observer, fed a shrink caused by a
+  remote delete and one caused by a local delete, produces no explanation; that pinned roots are excluded from
+  the freed set; and that the run emits no error-classification record and no decoration change. (b) Manual,
+  recorded once against a real low-disk Mac: pinned roots still report `isDownloaded == true` after a system
+  eviction, and the surface the user sees is the explanation, not an error. (b) is a measured check with a
+  written result, not an automated gate — R5.
 
 ## Out of scope
 
@@ -185,12 +225,16 @@ accounting correct, the explanation shown when macOS evicts on its own, and the 
 
 ## Open questions
 
-- **Q1** — `settings-offline.html`'s hint reads "macOS removes the least recently used first", which implies the
-  OS enforces the cap. It does not — macOS evicts only under urgent disk need. The copy needs correcting to say
-  Scrim enforces the ceiling, or the control needs removing. Settle before the Settings surface ships.
+- **Q1** — *Copy only; the control's existence is settled by clauses 15–17.* `settings-offline.html`'s hint
+  reads "macOS removes the least recently used first", which implies the OS enforces the cap. It does not —
+  macOS evicts only under urgent disk need, and clause 16 makes Scrim the enforcer. The hint must be rewritten
+  to say so. The rewrite lands in the Settings surface's own spec, not here; this spec owns the semantics the
+  copy has to describe.
 - **Q2** — Does the system emit any observable signal when it evicts automatically, or must clause 14 infer it
   from a polled materialized-set delta? The corpus documents the behaviour but no notification. Measure; if
-  inference is the only route, define the poll cadence and the attribution window in planning.
+  inference is the only route, define the poll cadence, the attribution window, and — load-bearing for clause 14
+  — how a sync-engine removal (remote delete, trash, move) is excluded from the delta before what remains is
+  attributed to macOS. Without that exclusion the explanation fires on ordinary remote deletes.
 - **Q3** — Does `evictItem` on a directory whose descendants include unsynced edits fail with
   `nonEvictableChildren`, or with `unsyncedEdits` at the parent? Clause 4's unwrapping assumes the former.
 - **Q4** — Do the Finder pre-flight alerts (`claude-local.md` §3.3, WWDC21) fire on eviction, and should Free Up
@@ -208,14 +252,17 @@ accounting correct, the explanation shown when macOS evicts on its own, and the 
   context-menu mock, but it is destructive to a user commitment. Q4 should settle whether it needs a pre-flight
   alert before this ships.
 - **R3** — Dishonest `isUploaded` is a silent, cross-cutting failure: purgeable-space accounting drifts and
-  unsynced bytes can be discarded by the system. Clause 13 is enforced nowhere but at the item-construction site
-  owned by SCR-0005/SCR-0007, so a regression there breaks this feature invisibly.
+  unsynced bytes can be discarded by the system. Clause 13 states the dependency but cannot enforce it — the
+  property is set at the item-construction site owned by SCR-0005/SCR-0007, and **neither of those specs
+  currently mentions `isUploaded` at all**. Escalated: the honest-reporting requirement and its test belong in
+  SCR-0005 (enumeration item construction) with SCR-0007 covering the write path. Until that lands, a regression
+  there breaks this feature invisibly and nothing in this spec would catch it.
 - **R4** — Proactive ceiling enforcement (clauses 15–17) fights the OS's own policy if it runs too eagerly. The
   default-off posture in clause 15 and the 5-minute floor in clause 16 are the guards; shipping it on by default
   would be the wrong call.
 - **R5** — Automatic eviction presented as an error would generate support load for a system working correctly —
-  the exact failure `DESIGN.md` names. AC12 is the guard, and it needs a real disk-pressure fixture, which is
-  awkward to automate.
+  the exact failure `DESIGN.md` names. AC12(a) is the automated guard and needs no disk-pressure fixture; AC12(b)
+  is a one-off measured check, because filling a boot volume does not deterministically evict this domain.
 - **R6** — Blocker names come from item display names; a `nonEvictableChildren` unwrap that yields identifiers
   for items no longer in our store would surface a raw identifier to the user. Clause 4 needs a fallback the
   planner should define.

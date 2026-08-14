@@ -6,12 +6,22 @@
 
 ## Summary
 
-Two recovery affordances for a Finder location that is visibly wrong when the user has no way to
-say why. **Collect a report** assembles a Scrim-authored diagnostics bundle the user saves to disk
-and attaches to an email — nothing is transmitted. **Rebuild this location** removes and re-adds the
-File Provider domain while preserving downloaded content, the documented repair for stale/ghost
-domains left by an uninstalled app or an OS upgrade. An auto-expiring verbose-logging toggle feeds
-the first.
+Two user-invoked recovery affordances for a Finder location that is visibly wrong when the user has
+no way to say why, plus one launch-time sweep. **Collect a report** assembles a Scrim-authored
+diagnostics bundle the user saves to disk and attaches to an email — nothing is transmitted.
+**Rebuild this location** removes and re-adds the File Provider domain while preserving downloaded
+content. Third, at launch Scrim lists any of *its own* domains that no longer have an account row
+behind them and offers a Remove (R23) — not a repair the user reaches for, but residue it would
+otherwise never see. An auto-expiring verbose-logging toggle feeds the first.
+
+Rebuild is a composition, not a documented procedure, and the spec should not claim otherwise.
+Apple documents `reimportItems(below:)` as the non-destructive repair for an extension that "has
+lost track of its synchronisation state" (`NSFileProviderManager.h:405-444`), and documents
+remove-and-re-add for the case where the extension "is not interested in preserving the data cached
+on disk" (`:420-421`). Preserving the data across a remove-and-re-add — `removeDomain(mode:)`'s
+`preservedLocation` fed to `importDomain(fromDirectoryAtURL:)` — is ours to justify: `importDomain`
+is documented for data "previously managed without a file provider" (`:375-376`), not for a
+directory that a File Provider domain just relinquished. See the first open question.
 
 The brief assumed `requestDiagnosticCollection` produces our attachable file. The SDK says otherwise
 (`NSFileProviderManager.h:635-663`): it prompts the user, sends to **Apple**, returns nothing to us,
@@ -26,17 +36,30 @@ the diagnostics mechanism.
   whether local files survive".
 - `docs/deep-research/perplexity.md` §2 (eviction/purgeable subsection): macOS upgrades produce
   "ghost File Provider extensions from apps that were uninstalled long ago", requiring "removal of
-  old domain entries", and recommends "a 'reset integration' option that removes and readds domains
-  to clear erroneous state". Its §1 records that `DomainRemovalMode` lets macOS callers "retain
+  old domain entries", and suggests "possibly offering a 'reset integration' option that removes
+  and readds domains to clear erroneous state". **Both halves are about other applications'
+  leftovers and both are the author's suggestion, not documented Apple practice** — this feature
+  neither detects nor repairs another provider's domains (see Out of scope), so perplexity §2 is
+  motivation for Rebuild existing at all, and is not evidence that Rebuild is the sanctioned repair
+  for a ghost domain. Its §1 records that `DomainRemovalMode` lets macOS callers "retain
   already downloaded files or those with unsynchronized local changes";
-  `docs/deep-research/gemini.md` cites `.preserveDirtyUserData` for the same purpose.
+  `docs/deep-research/gemini.md` §"…DomainRemovalMode" recommends `.preserveDirtyUserData` as the
+  preservation mode, so that "files containing local, unsynced modifications are retained rather
+  than destructively purged" — see R18 for why this feature uses mode 2 instead.
 - **SDK verification** (`MacOSX26.5.sdk/…/FileProvider.framework/Headers/`, read 2026-08-15):
   - `NSFileProviderManager.h:20-31` — `RemoveAll`=0, `PreserveDirtyUserData`=1 ("keeps the at least
     all the dirty corresponding user data around"), `PreserveDownloadedUserData`=2 ("keeps all the
-    downloaded corresponding user data around"). macOS 12.0+.
+    downloaded corresponding user data around"). macOS 12.0+. **The header describes two different
+    sets and no containment between them**; `spec-SCR-0004.md` clause 14 relies on exactly that,
+    using mode 1 to drop downloaded copies while keeping dirty ones.
   - `:239` — `removeDomain:mode:completionHandler:` returns `(NSURL *_Nullable preservedLocation,
     NSError *)`. **Preserved data is relocated, not left in place**; re-adding does not reattach it.
-  - `:373-402` — `importDomain:fromDirectoryAtURL:` takes ownership of an on-disk directory, which
+    The URL exists only once that completion handler runs, which bounds what R21 can persist ahead
+    of the call.
+  - `:373-402` — `importDomain:fromDirectoryAtURL:` "request[s] the creation of a new domain that
+    will take ownership of on-disk data that were **previously managed without a file provider**"
+    (`:375-376`) — i.e. its documented use is migration into File Provider, not re-adoption of a
+    directory a domain just released. It takes ownership of an on-disk directory, which
     "will be moved away"; the extension receives `createItemBasedOnTemplate` with
     `NSFileProviderCreateItemMayAlreadyExist` (`NSFileProviderReplicatedExtension.h:57`) per item
     and `importDidFinishWithCompletionHandler:` (`:895`) at the end. Fails
@@ -44,7 +67,12 @@ the diagnostics mechanism.
     disallows migration. `:229` — `addDomain:` fails `NSFileWriteFileExistsError` if the
     replication location already exists on disk.
   - `:441` — `reimportItems(below:)`, macOS 11+: the non-destructive repair for an extension that
-    "has lost track of its synchronisation state". `:532` — `waitForStabilization`. `:543-548` —
+    "has lost track of its synchronisation state". The same doc comment reserves remove-and-re-add
+    for the other case — "in case the extension has lost its synchronisation state **and is not
+    interested in preserving the data cached on disk**, it can remove and re-add the affected
+    domain" (`:420-421`) — and warns that a reimport on the root item "will cause the system to
+    rebuild its backing store for the domain" and may stop the extension process (`:427-431`).
+    `:532` — `waitForStabilization`. `:543-548` —
     `disconnect(reason:options:)` / `reconnect()`, with `DisconnectionOptionsTemporary` documented
     for "during e.g. an update".
   - `:635-663` — `requestDiagnosticCollection`: "**ask their permission to collection diagnostic
@@ -62,8 +90,13 @@ the diagnostics mechanism.
 - `DESIGN.md` — copy is about Drive and this Mac, not our sync engine; buttons say the outcome;
   three of the four failure classes are not faults; never imply that quitting the menu bar app
   stops sync.
-- `docs/CODING_PRACTICES.md` §4 Logging (A09) — never log tokens, secrets, headers, or entities
-  that transitively carry them; redact by allowlist. §"No invented APIs" (agent protocol 6).
+- `docs/CODING_PRACTICES.md` §4 Logging (A09) — "Never log values that are (or transitively
+  contain) … tokens, secrets, API keys, JWTs, or full env/config objects", and "Configure
+  Pino/Winston with a `redact` allowlist (`password`, `token`, `authorization`, `cookie`,
+  `*.passwordHash`)". That second line names a *path list* handed to a logger — a mechanism that
+  redacts the paths it is given and passes everything else through, which is the opposite of the
+  default-exclude R8 requires. CP §4 is therefore the prohibition this feature inherits, not the
+  mechanism it implements; R8 states the mechanism itself. §"No invented APIs" (agent protocol 6).
 
 ## Requirements
 
@@ -92,8 +125,14 @@ the diagnostics mechanism.
   `SHA-256(salt ‖ name)`, `salt` = 32 random bytes generated per bundle and never written into it —
   so occurrences of one name match within a bundle and not across bundles. Drive `fileId`s stay
   unredacted; they are opaque and needed to correlate with Drive.
-- **R8.** R5–R7 are enforced by allowlist: a field is included only if its key is on the allowlist,
-  so a newly added log field is excluded by default.
+- **R8.** Structured fields reaching the bundle are default-excluded: a key/value pair is copied into
+  the bundle only if its key is on an explicit allowlist, so a newly added log field or domain
+  property is absent until someone adds it. This covers fields and **not** free-text: a token
+  interpolated into a log line's message string is a value, not a field, and passes an allowlist
+  untouched. Message strings are therefore additionally scanned before inclusion, and any line
+  matching the token shapes R5 names (`ya29.`-prefixed and `1//`-prefixed Google tokens, `Bearer `
+  followed by a non-space run, and any base64url run of ≥ 40 characters) is dropped whole rather
+  than partially masked. R5 is the standing prohibition; this clause and AC2 are how it is held.
 - **R9.** The menu bar popover's **Copy diagnostics** copies a plain-text summary — the six checklist
   rows with state and metadata — to the pasteboard, subject to R5–R7. It is lighter than R1, not a
   substitute for it.
@@ -123,28 +162,43 @@ the diagnostics mechanism.
 **Rebuild this location**
 
 - **R16.** Settings → Advanced exposes **Rebuild this location…**, per account. It runs, in order:
-  (a) preflight (R17); (b) `disconnect(reason:options: .temporary)`; (c)
-  `waitForStabilization`; (d) `removeDomain(domain, mode: .preserveDownloadedUserData)`; (e) persist
-  the returned `preservedLocation` to the shared store before any further step; (f) confirm via
-  `getDomains` that the domain is gone; (g) `importDomain(newDomain, fromDirectoryAtURL:
-  preservedLocation)`; (h) on `importDidFinish`, clear the persisted `preservedLocation` and
-  `reconnect()`.
+  (a) preflight (R17); (b) write a rebuild-in-progress marker to the shared store naming the domain
+  identifier and the account, **before any call that can relocate data**, and flush it; (c)
+  `disconnect(reason:options: .temporary)`; (d) `waitForStabilization`; (e)
+  `removeDomain(domain, mode: .preserveDownloadedUserData)`; (f) persist the returned
+  `preservedLocation` onto the existing marker before any further step; (g) confirm via
+  `getDomains` that the domain is gone; (h) `importDomain(newDomain, fromDirectoryAtURL:
+  preservedLocation)`; (i) on `importDidFinish`, clear the marker and `reconnect()`. The marker in
+  (b) is what makes an interruption *during* (e) recoverable: `preservedLocation` does not exist
+  until `removeDomain`'s completion handler runs (`NSFileProviderManager.h:239`), so no design can
+  persist the URL ahead of the removal, and a marker without a URL is the only signal available for
+  that window.
 - **R17.** Rebuild is refused, with a named reason and no state change, when any of the following
   hold: an upload or download is in flight; the pending set is non-empty; any item carries unsynced
   local modifications; or the account is signed out. The refusal names which condition fired and how
   many items it covers.
 - **R18.** `.preserveDownloadedUserData` (mode 2) is used rather than `.preserveDirtyUserData`
-  (mode 1), because every dirty item is by definition materialized and mode 2 is the superset.
+  (mode 1). The two modes preserve different sets and neither contains the other — mode 1 keeps
+  dirty items and lets clean downloads go, mode 2 keeps downloaded items and says nothing about a
+  dataless item carrying an unsynced rename or delete. Mode 2 is correct **here** only because
+  R17 refuses the rebuild while any item is dirty or pending, so the set mode 1 exists to rescue is
+  empty at the moment (e) runs, and the set that matters — every downloaded byte the user would
+  otherwise redownload — is exactly mode 2's. If R17's preflight is ever relaxed, this choice has
+  to be revisited, and `gemini.md`'s `.preserveDirtyUserData` recommendation becomes the right one.
   `.removeAll` is never used by this feature.
 - **R19.** Every file that was downloaded before a rebuild is downloaded after it, at the same path,
   with the same content. Pinned/offline roots are unchanged: the pin set is Scrim's own state keyed
   by Drive `fileId` and is not touched by domain removal.
-- **R20.** If step (g) fails with `NSFeatureUnsupportedError` or any other error, Scrim calls
+- **R20.** If step (h) fails with `NSFeatureUnsupportedError` or any other error, Scrim calls
   `addDomain` for the new domain and surfaces the preserved directory to the user by name and path,
   with a Reveal in Finder action. Preserved content is never deleted by Scrim.
-- **R21.** If the process is interrupted between (d) and (h), the persisted `preservedLocation` is
-  detected on next launch and the user is offered resumption or reveal. A stranded preserved
-  directory is never silently abandoned.
+- **R21.** If the process is interrupted anywhere between (b) and (i), the marker is found on next
+  launch and the user is offered resumption or reveal. Two cases: with a `preservedLocation` on the
+  marker, the offer names the directory and can resume at (g). Without one — the crash landed inside
+  (e), so the URL was never returned — Scrim reports that a rebuild was interrupted, names the
+  account and domain, and offers a Reveal that opens the parent directory macOS relocates preserved
+  data into rather than a specific path it cannot know. Neither case silently abandons a stranded
+  preserved directory, and neither case starts a fresh rebuild without the user asking.
 - **R22.** The extension handles `NSFileProviderCreateItemMayAlreadyExist` on
   `createItemBasedOnTemplate` by returning the existing item's identifier for a match rather than
   creating a duplicate in Drive, and implements `importDidFinishWithCompletionHandler:`.

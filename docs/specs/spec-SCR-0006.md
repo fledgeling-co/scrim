@@ -3,10 +3,12 @@
 **Status:** Triaged · **Surface:** macos · **Pipeline:** native / device-gated · **Priority:** P0
 **Brief:** `docs/features-to-triage/consumed/SCR-fetch-contents-materialization.md`
 **Mock:** `design/mocks/html/finder-item-states.html` (states row 2, "Downloading — the pie fills")
-**Adversarial review:** 2026-08-15, **in-family (Claude reviewing Claude)** — the out-of-family lane
-(codex `gpt-5.6-sol`) is rate-limited until 2026-08-20. Logged as a downgrade: no independent model
-family has checked the SDK line citations or the error taxonomy below. Re-run out-of-family before
-this spec is treated as settled.
+**Adversarial review:** 2026-08-15 in-family (Claude reviewing Claude), then 2026-08-15
+**out-of-family** — grok-4.6 via the Grok CLI, recorded verbatim in
+`docs/reviews/review-SCR-0006.md` and dispositioned below. Logged as a substitution, not the
+original gate: codex `gpt-5.6-sol` is rate-limited until 2026-08-20, but grok is outside Claude's
+family, which is the property the gate was buying. Findings from that review changed clauses 8, 9,
+10, 12, 18, Assumption 3 and acceptance 1, 2, 4, 9, 10, and added acceptance 13 and open question 5.
 
 ## Summary
 
@@ -82,9 +84,15 @@ data.
   `min(((2^n)+random_ms), maximum_backoff)` with `maximum_backoff` "typically 32 or 64 seconds" —
   which is longer than the system's tolerance for a stalled fetch, and is why clause 14 caps
   in-extension retry rather than adopting the client's full ladder.
-- **Content version identity.** `claude-local.md` §5.4: use Drive `headRevisionId` (or
-  `md5Checksum`) as `contentVersion`, and `version` as `metadataVersion`. Clause 8 names
-  `headRevisionId` so that "equal to the requested version" is a decidable byte comparison.
+- **Content version identity is SCR-0005's, not this feature's.** `claude-local.md` §5.4 maps
+  `headRevisionId` (or `md5Checksum`) to `contentVersion` and `version` to `metadataVersion`, and
+  **SCR-0005 clause 5 settles the order**: "`contentVersion` derives from `md5Checksum` where Drive
+  supplies one, else `headRevisionId`; for Workspace-native files, which have neither, from
+  `version + modifiedTime`". SCR-0006 reads that derived value out of the metadata store and does
+  not restate the rule — an earlier draft of clause 8 named `headRevisionId` alone, which
+  contradicted SCR-0005 for every checksummed blob. Note also that §5.4 is a *stored-metadata*
+  mapping: an `alt=media` response is a bare byte stream and carries neither field, so no version
+  of "the bytes actually downloaded" is observable on this path (clause 8).
 - **Workspace-native files are not blobs.** No `md5Checksum` (binary content only) —
   `claude-local.md` §2.4, §5.4. They are SCR-0011's problem, not this one — which means they are
   also not evidence for any decision *inside* this feature (see Assumption 3).
@@ -128,35 +136,55 @@ data.
 7. The completion handler is called exactly once per invocation on every path — success, error,
    cancellation, and system-initiated `cancel()` after a stall.
 8. The `NSFileProviderItem` passed to the completion handler carries an `itemVersion` whose
-   `contentVersion` is the UTF-8 encoding of the Drive `headRevisionId` of the bytes actually
-   downloaded (`claude-local.md` §5.4). When `requestedVersion` is non-nil, that `NSData` is equal to
-   `requestedVersion.contentVersion` or the fetch fails rather than returning mismatched content.
-   `documentSize` is an `NSNumber` equal to the byte length of the staged file.
+   `contentVersion` is **the value SCR-0005 clause 5 derives for this item** (`md5Checksum` where
+   Drive supplies one, else `headRevisionId`), read from the metadata store record (Assumption 1)
+   captured once at the start of the invocation — the same record clause 5 takes `size` from.
+   SCR-0006 does not restate or re-derive that rule. The `alt=media` response is a byte stream and
+   carries no version field, so a version *of the bytes actually downloaded* is not obtainable on
+   this path: if the blob changed on the server between the record being written and the bytes
+   arriving, the returned `contentVersion` is the record's and SCR-0005's next delta tick corrects
+   it. Clause 16's length check is the only in-band consistency gate. When `requestedVersion` is
+   non-nil and the record's `contentVersion` differs from it, the fetch fails with the clause-9
+   version-mismatch row rather than returning mismatched content. `documentSize` is an `NSNumber`
+   equal to the byte length of the staged file.
 9. Drive/transport failures map to File Provider errors as follows, and no other mapping is used.
    Every returned error is in `NSCocoaErrorDomain` or `NSFileProviderErrorDomain` — no error is
    returned "as-is" from `NSURLErrorDomain`, which the header forbids (L390):
 
    | Condition | Returned error |
    |---|---|
-   | HTTP 404, or `files.get` reports the file trashed/removed | `NSFileProviderError.noSuchItem` |
+   | HTTP 404 or 410 on `files.get?alt=media` | `NSFileProviderError.noSuchItem` |
    | HTTP 403, reason `cannotDownloadAbusiveFile` | `NSCocoaErrorDomain` / `NSFileReadNoPermissionError` |
    | HTTP 403 with any other permission reason (not a rate-limit reason) | `NSCocoaErrorDomain` / `NSFileReadNoPermissionError` |
    | HTTP 401 after a refresh attempt fails | `NSFileProviderError.notAuthenticated` |
    | Offline, DNS failure, host unreachable (`NSURLError` connectivity codes) | `NSFileProviderError.serverUnreachable` |
    | Drive MIME type prefixed `application/vnd.google-apps.` | `NSCocoaErrorDomain` / `NSFileReadNoPermissionError`, `NSLocalizedDescriptionKey` naming the browser as the way to open it (clause 15) |
    | HTTP 429, HTTP 403 with a rate-limit reason, HTTP 5xx, truncated transfer, length mismatch | `NSCocoaErrorDomain` / `NSXPCConnectionReplyInvalid`, `NSUnderlyingErrorKey` set to the source error — the system's transient class, retried |
+   | `requestedVersion` non-nil and the record's `contentVersion` differs (clause 8) | `NSCocoaErrorDomain` / `NSXPCConnectionReplyInvalid`, `NSUnderlyingErrorKey` describing both versions — transient, so the system re-requests once the store has caught up (see Open question 5 for the unbounded case) |
    | Anything else, including an `NSURLError` not in the connectivity set | `NSCocoaErrorDomain` / `NSXPCConnectionReplyInvalid` with `NSUnderlyingErrorKey` set |
 
+    The version-mismatch row exists because the taxonomy is closed: left to the last row's
+    catch-all it is indistinguishable from any other transient failure, and a `requestedVersion`
+    Drive can no longer produce would retry forever with nothing in the log naming why.
+
 10. Classification never infers `noSuchItem` from a transport-level failure: only an explicit Drive
-    404 or a trashed/removed reading of the file resource produces it.
+    404 or 410 on the media request produces it. A file that is merely *trashed* is not detected on
+    this path — `alt=media` is a byte stream with no `trashed` field, and reading it would cost a
+    second metadata request per fetch; trashed-state detection is SCR-0005's delta sync, which
+    removes the item from the domain before a fetch is issued.
 11. The staged file is not mutated, moved or deleted by the extension after the completion handler is
     called with success. On every non-success path — error, cancellation, system `cancel()` — the
     extension deletes its own staging file before calling the completion handler.
-12. On `init(domain:)` the extension deletes stranded staging files left by a prior crash. Deletion
-    is scoped to files in the domain's temporary directory whose name matches the clause-2 `fetch-`
-    prefix **and** whose modification date is older than 60 seconds, so it cannot destroy an in-flight
-    staging file belonging to a concurrent instance, nor any file placed there by SCR-0007's upload
-    path or by the system.
+12. On `init(domain:)` the extension deletes stranded staging files left by a prior crash: files in
+    the domain's temporary directory whose name matches the clause-2 `fetch-` prefix **and on which
+    an exclusive `flock` succeeds**. Every in-flight fetch holds an exclusive `flock` on its staging
+    file from creation until the completion handler returns, so a live transfer is never deletable
+    however long it runs. A modification-date threshold cannot express that: a ≥5 GB fetch
+    (acceptance 4) stays in flight for far longer than any age a sweep could safely use, and a
+    `URLSessionDownloadTask` writes to its own private location, so the staging path need not be
+    touched at all while the transfer runs. A file that cannot be locked is left alone. Nothing
+    outside the `fetch-` prefix is touched, so SCR-0007's upload staging and anything the system
+    places there are out of range.
 13. The extension `Info.plist` sets `NSExtensionFileProviderDownloadPipelineDepth` to `4` (see
     Assumption 4). Concurrent invocations of `fetchContents` are safe: no shared mutable state is
     written without synchronisation, and each invocation stages to a distinct filename per clause 2.
@@ -182,10 +210,18 @@ data.
     count, and the clause-9 error classification. File contents, access tokens and refresh tokens are
     not fields of that type, so they cannot be emitted — the rule is structural rather than a
     prohibition on strings, because "no token ever appears in any log line" is not assertable.
-18. When a fetch returns `serverUnreachable` or `notAuthenticated`, the system backs off "until the
-    next time it is signalled" (L378–379) — so this feature registers its interest in the
-    reachability/auth-recovery signal owned by SCR-0005 and SCR-0018 and does not assume the system
-    will retry on its own. Owning that signal is out of scope; depending on it is not.
+18. `notAuthenticated` and `serverUnreachable` stop the system retrying: it "will present an
+    appropriate error message and back off until the next time it is signalled" (**L383–384**; an
+    earlier draft cited L378–379, which is the `NSFileReadNoPermissionError` sentence). "Signalled"
+    there means the *domain* is signalled through `NSFileProviderManager` —
+    `signalErrorResolved(_:)` and/or `signalEnumerator(_:)` — so something must make that call when
+    auth or reachability recovers, or the file stays cloud-only until a user re-opens it by hand.
+    **Owning and emitting that signal is SCR-0018's**, whose Q3 ("does `signalErrorResolved(_:)`
+    alone restart work after `notAuthenticated`…") is explicitly unsettled. SCR-0005 §25 is not that
+    signal: it resumes SCR-0005's own poll loop on reachability and re-triggers nothing in this
+    path. What SCR-0006 owns is the reporting half: on either error the fetch records the item
+    identifier and the clause-9 classification through an injected recovery-notifier seam
+    (acceptance 13), so SCR-0018's recovery path has the set to re-signal.
 
 ## Acceptance criteria
 
@@ -236,10 +272,14 @@ data.
    fields needed to build the returned `NSFileProviderItem`; SCR-0006 reads it and does not define it.
 2. An authenticated Drive HTTP client with token refresh and backoff (SCR-0002/SCR-0005) is available
    to the extension process; SCR-0006 consumes it.
-3. `md5Checksum` verification is **off** by default. Verifying costs a second full pass over a
-   multi-gigabyte file for an integrity property TLS already provides, and the checksum is absent for
-   the file class most likely to be corrupted by our own code path (Workspace docs —
-   `claude-local.md` §2.4). Length checking (clause 16) is the shipped gate.
+3. `md5Checksum` verification is **off** by default: verifying costs a second full pass over a
+   multi-gigabyte file for an integrity property TLS already provides, and length checking
+   (clause 16) is the shipped gate. The earlier rationale also argued that the checksum is absent
+   for the file class most likely to be corrupted by our own code path (Workspace docs) — that
+   argument is struck. Workspace-native items never reach this fetch path at all (clause 15 routes
+   them to `WorkspaceContentProviding` before a byte is requested), so their missing checksum is
+   not evidence about the binary path, exactly as the Context section says. Nothing testable is
+   lost: the cost argument carries the default on its own.
 4. `NSExtensionFileProviderDownloadPipelineDepth` ships at 4 — inside the 1–128 legal range, matched
    to the 4–8 concurrency band the research recommends for Drive work (`claude-local.md` §2.2), and
    cheap to retune since it is a plist value.

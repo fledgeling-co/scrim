@@ -59,8 +59,11 @@ support load for a system working correctly (`DESIGN.md`, "Writing").
   not a user-facing cause.
 - **Token loss has ordinary causes.** Refresh tokens are "valid until revoked or expired", with
   per-client/per-user issuance limits where exceeding them means "older refresh tokens will stop
-  working" (`claude-local.md` §5.1) — which is why the copy names revocation, password change and
-  inactivity rather than blaming the user.
+  working" (`claude-local.md` §5.1) — so the loss is routine and not the user's doing. The three
+  causes the copy names ("revoked, the password changes, or the account is inactive for a long
+  time") come from `menubar-signed-out.html`, not from §5.1: the corpus documents revocation and
+  expiry only. Password change and inactivity are a copy choice, unverified against Google's
+  documentation, and are to be confirmed or dropped before the surface ships.
 - **`SYNTHESIS.md`** ("Facts to design against") is the authority for pause-is-not-an-error and for
   the pending set being a stuck-work rather than work-in-progress view.
 
@@ -68,33 +71,52 @@ support load for a system working correctly (`DESIGN.md`, "Writing").
 
 ### Classification
 
-1. A single pure classifier shall map any sync failure — an `NSFileProviderError`, a Drive HTTP
-   response, or a local `errno` — to exactly one **cause** from a closed enumeration:
-   `signedOut`, `driveFull`, `rateLimited`, `localDiskPressure`, `offline`, `other`.
+1. A single pure classifier shall be a **total function** over any sync failure — an
+   `NSFileProviderError`, a Drive HTTP response, or a local `errno` — returning either exactly one
+   **cause** from a closed enumeration (`signedOut`, `driveFull`, `rateLimited`,
+   `localDiskPressure`, `offline`, `other`) or the explicit result `none`. `none` is reserved for
+   the inputs clauses 7 and 8 name and is not a member of the cause enumeration; every other input
+   returns a cause, with `other` as the catch-all.
 2. `signedOut` shall be produced by revoked/expired refresh-token state and by any operation
    returning `NSFileProviderError.notAuthenticated`.
 3. `driveFull` shall be produced by `NSFileProviderError.insufficientQuota` and by a Drive HTTP 403
    whose error reason denotes storage exhaustion, and shall never be produced by a local free-space
    condition.
 4. `rateLimited` shall be produced by HTTP 429 and by a Drive HTTP 403 whose error reason denotes
-   rate limiting. Clauses 3 and 4 share HTTP 403, so the classifier shall discriminate on the
-   response's error `reason` field and shall not classify on status code alone.
+   rate limiting (`rateLimitExceeded`, `userRateLimitExceeded` — `openai-gpt56.md` § backoff).
+   Clauses 3 and 4 share HTTP 403, so the classifier shall discriminate on the response's error
+   `reason` field and shall not classify on status code alone. Where a 403's reason is absent or
+   not one the classifier recognises, it shall resolve the ambiguity against the cached
+   `storageQuota` (clause 21) — at or over the storage limit yields `driveFull`, under it yields
+   `rateLimited` — and shall never default to either cause on the status code.
 5. `localDiskPressure` shall be produced by local write failures for want of space (`ENOSPC`) and by
-   an observed system-initiated eviction, and shall never be produced by a Drive quota condition.
+   an observed system-initiated eviction, and shall never be produced by a Drive quota condition. A
+   shrinking materialized set is not on its own a system-initiated eviction: extension-initiated
+   `evictItem` runs (SCR-0016), unpins and local deletes all shrink it too, so the classifier shall
+   subtract every delta attributable to a recorded local operation and treat only the unattributed
+   residual as system eviction. With no residual, no cause is produced.
 6. `offline` shall be produced by `NSFileProviderError.serverUnreachable` and by transport-level
    reachability failure.
-7. `syncAnchorExpired` and `pageExpired` shall classify as neither a cause nor a presented
-   condition; they are handled by re-enumeration and are never shown to the user.
-8. A domain that has been deliberately paused via `disconnect(reason:)` shall not produce any cause;
+7. The raw error value `-1002` in `NSFileProviderErrorDomain` — surfaced under both names
+   `syncAnchorExpired` and `pageExpired`, which `spec-SCR-0005.md` establishes are "the **same raw
+   value** (`-1002`)" and cannot be told apart by name — shall classify as `none` per clause 1: it
+   is neither a cause nor a presented condition. It is handled by re-enumeration and is never shown
+   to the user.
+8. A domain that has been deliberately paused via `disconnect(reason:)` shall classify as `none`;
    pause is a state, not a failure.
 
 ### Presentation
 
 9. Presented conditions shall be grouped **by cause**, one entry per cause per account, carrying an
    affected-item count — never one entry per file.
-10. Each cause shall carry exactly one primary action, per its mock: `signedOut` → Sign in;
-    `driveFull` → Manage Drive storage (with a secondary "Show the file"); `rateLimited` → no action;
-    `localDiskPressure` → no action; `offline` → no action.
+10. Each cause shall carry **at most one** primary action: `signedOut` → Sign in; `driveFull` →
+    Manage Drive storage; `rateLimited`, `localDiskPressure` and `offline` → no action. Only
+    `driveFull` carries a secondary, "Show the file", and only when that entry's affected-item
+    count is exactly 1 — a per-file action is meaningless on a grouped entry (clause 9). The two
+    mocks differ and the split is: `state-drive-full.html`, the whole-account surface, carries the
+    storage action alone; `menubar-errors.html`, whose entry reads "1 file couldn't upload", is the
+    count-of-1 case and is the only place "Show the file" appears. Where the two disagree on
+    emphasis, the storage action is primary, since it is the action that clears the cause.
 11. `rateLimited` shall be presented as backing off, never as a failure, and shall display the
     next-attempt time and progress-so-far counts (`state-rate-limited.html`). It shall carry no
     error styling and shall not contribute to any "needs attention" count.
@@ -151,27 +173,47 @@ support load for a system working correctly (`DESIGN.md`, "Writing").
 
 - **AC1** — Table-driven over the classifier: each of `notAuthenticated`, `insufficientQuota`,
   `serverUnreachable`, HTTP 429, 403+rate-limit reason, 403+storage reason, `ENOSPC` and an
-  unrecognised error maps to exactly one expected cause. Asserts total function, single result.
-- **AC2** — 403+rate-limit reason yields `rateLimited` and 403+storage reason yields `driveFull`;
-  a test asserts the two are never conflated (guards clause 4).
+  unrecognised error maps to exactly one expected cause (the unrecognised error to `other`).
+  Asserts totality — no input returns nothing and none returns two results.
+- **AC2** — Discrimination of the shared 403, in three parts (guards clause 4). (a) A 403 carrying
+  `rateLimitExceeded` or `userRateLimitExceeded` — the reason strings the corpus does cite
+  (`openai-gpt56.md` § backoff) — yields `rateLimited`. (b) A 403 carrying the storage-exhaustion
+  reason yields `driveFull`, driven by a fixture **recorded from a live Drive response**, not by a
+  reason string invented in the test; until such a response has been captured (Q1) this part does
+  not gate. (c) The fallback, which is assertable today: a 403 whose reason is absent or
+  unrecognised yields `driveFull` when cached `storageQuota` is at or over the limit and
+  `rateLimited` when it is under, and never resolves on the status code alone. A further test
+  asserts the two causes are never conflated across all three parts.
 - **AC3** — No input produces `driveFull` from a local free-space condition, and none produces
-  `localDiskPressure` from a Drive quota condition (guards clauses 3 and 5).
-- **AC4** — `syncAnchorExpired`, `pageExpired` and a disconnected domain each produce no cause and
-  no presented condition.
+  `localDiskPressure` from a Drive quota condition (guards clauses 3 and 5). A materialized-set
+  shrink fully attributable to a recorded `evictItem` run, unpin or local delete produces no cause.
+- **AC4** — Error code `-1002` in `NSFileProviderErrorDomain` (the single raw value behind both
+  `syncAnchorExpired` and `pageExpired`, per `spec-SCR-0005.md`) and a disconnected domain each
+  return `none` and produce no presented condition. Asserted on the code's value, since the two
+  names cannot be told apart.
 - **AC5** — Given 40 failing items across 2 causes, the presentation model returns 2 entries with
-  counts summing to 40, not 40 entries.
+  counts summing to 40, not 40 entries; and the `driveFull` entry at count 40 offers no "Show the
+  file" secondary, while the same entry at count 1 does (guards clauses 9 and 10).
 - **AC6** — The `rateLimited` entry exposes a next-attempt timestamp and is excluded from the
   needs-attention count; snapshot assert that it carries no error styling class.
 - **AC7** — A string/DOM assertion over the rendered `driveFull` surface finds no reference to local
   disk, cache, or freeing space on this Mac, and finds the "will not help" statement.
-- **AC8** — Backoff scheduling matches `min(((2^n)+jitter), maximum_backoff)` with jitter ≤1,000 ms
-  freshly drawn per retry and a configured ceiling of 32 s or 64 s; assert monotonic growth to the
-  ceiling and that two consecutive retries at the same `n` differ.
+- **AC8** — The `rateLimited` entry's next-attempt time equals the next-attempt timestamp the retry
+  scheduler stored, renders as a time rather than a raw interval, and re-renders when that timestamp
+  changes. The backoff schedule itself — `min(((2^n)+jitter), maximum_backoff)`, fresh jitter per
+  retry, the 32 s / 64 s ceiling — is SCR-0007's machinery and is asserted there, not here; this
+  spec consumes the value it publishes.
 - **AC9** — Integration: revoke the token against a live domain, confirm the repair surface appears;
   complete sign-in; confirm queued uploads proceed with no Finder relaunch and no domain re-add, and
   that `signalErrorResolved` + `signalEnumerator(.workingSet)` were both issued.
-- **AC10** — Integration: force system eviction under disk pressure, confirm the after-the-fact
-  report states bytes reclaimed and that every item in the pin set is still materialized.
+- **AC10** — Unit, over the report generator rather than the OS: given a pair of materialized-set
+  snapshots in which items disappeared with no recorded local `evictItem` run, unpin or delete
+  against them, the report states bytes reclaimed equal to the summed recorded sizes of exactly
+  those items, carries clause 13's four statements, and lists no pinned item. A second pair in
+  which the same shrink is fully attributable to a recorded local run produces no report. Forcing
+  genuine system-initiated eviction is not automatable, so real-eviction behaviour — including
+  whether the pin set survives it, which is macOS policy and not this feature's — is observed once
+  during live testing and recorded against Q4; it does not gate.
 - **AC11** — Notification test: entering `signedOut` raises one notification; remaining in
   `signedOut` across three classifier passes raises none; entering `rateLimited`,
   `localDiskPressure` or `offline` raises none.
@@ -184,7 +226,11 @@ support load for a system working correctly (`DESIGN.md`, "Writing").
 - Eviction **mechanics** — `evictItem`, its failure taxonomy (`unsyncedEdits`, `nonEvictable`,
   `nonEvictableChildren`, `EBUSY`, `EMLINK`), partial-success reporting and
   `state-partial-eviction.html` — SCR-0016. This spec classifies and presents the *automatic*
-  eviction case only.
+  eviction case only. **Boundary to settle:** `spec-SCR-0016.md` R14 specifies the same
+  automatic-eviction explanation as clause 13 here, in the same words. One of the two must own it;
+  the split taken here is that SCR-0016 owns detection and attribution of the shrink (its Q2) and
+  this spec owns the cause and its presentation, and SCR-0016's spec should record the same
+  boundary.
 - Conflict detection, conflict copies and `menubar-conflicts.html` — SCR-0017.
 - OAuth flow, PKCE, loopback redirect and Keychain storage — SCR-0002. This spec consumes token
   validity and triggers sign-in; it does not implement it.
@@ -204,28 +250,43 @@ support load for a system working correctly (`DESIGN.md`, "Writing").
   checklist", even though `spec-SCR-0008.md` assigned `menubar-diagnostics.html` wholesale to
   SCR-0014. The split taken is rows here, buttons there; SCR-0014's spec should record the same
   boundary.
-- **A3** — Drive's 403 error payload carries a machine-readable `reason` (e.g. a rate-limit reason
-  versus a storage-quota reason) that reliably separates clauses 3 and 4. The corpus documents the
-  status codes and the message strings but not the reason enumeration; see Q1.
+- **A3** — Drive's 403 error payload carries a machine-readable `reason` that separates clauses 3
+  and 4. This holds asymmetrically on the evidence: the **rate-limit** reasons are cited —
+  `openai-gpt56.md` (§ backoff, High Confidence) names "`429`, `rateLimitExceeded`,
+  `userRateLimitExceeded`" against Google's usage-limits page — while no reason string for storage
+  exhaustion appears anywhere in `docs/deep-research/`. `storageQuotaExceeded` appears only in
+  `spec-SCR-0007.md` R19, itself uncited. Clause 4's cached-quota fallback is what covers the
+  unverified side; see Q1.
 - **A4** — Bytes reclaimed by automatic eviction (clause 13) are computed as the delta between a
   periodically-snapshotted materialized-set size and the current one, via
-  `enumeratorForMaterializedItems()`. macOS gives no eviction callback, so the figure is
-  approximate and is presented as such.
+  `enumeratorForMaterializedItems()`, **less** every shrink attributable to a recorded local
+  operation — `evictItem` (SCR-0016), unpin, or delete — since all three pass through the extension
+  and are logged there. macOS gives no eviction callback (`spec-SCR-0016.md` Q2 asks the same
+  question), so the figure is approximate, the attribution window needs a value in planning, and it
+  is presented as approximate.
 - **A5** — Notification delivery uses `UNUserNotificationCenter` from the host app, with
   authorization requested at first need rather than at launch. The corpus says nothing about
   notifications; this is a plain platform default.
 - **A6** — "Signed out" is per-account: with two domains, one signed-out account produces one entry
   and does not affect the other's presentation.
-- **A7** — The 750 GB/day upload block classifies as `driveFull` (its user-visible shape is "uploads
-  are refused, and the fix is not on this Mac"), with copy naming the 24-hour window rather than
-  storage.
+- **A7** — The 750 GB/day upload block classifies as `rateLimited`, **not** `driveFull`. Buying
+  Google storage does not lift a daily throughput cap, so routing it to clause 10's "Manage Drive
+  storage" would commit exactly the R1 misroute. Nothing in the corpus says how the cap is
+  signalled — `claude-local.md` §5.3 documents the cap and its 24-hour block but no status or
+  reason for it, and the only 403 it documents for quota exhaustion is `User rate limit exceeded`,
+  which clause 4 already maps to `rateLimited`. `spec-SCR-0007.md` R20 reaches the same place from
+  the other side: the cap, if distinguishable at all, "does not present as a Drive-full state". If
+  a live cap rejection is ever captured (SCR-0007's Open question 2) it earns its own copy naming
+  the 24-hour window inside the `rateLimited` surface, where clause 11's next-attempt time is the
+  end of that window; it does not move to `driveFull`.
 
 ## Open questions
 
-- **Q1** — Which exact Drive error `reason` values denote storage exhaustion versus rate limiting on
-  a 403? Clause 4 depends on it. Resolve against the Drive v3 error reference during planning; if no
-  reliable discriminator exists, fall back to consulting cached `storageQuota` at classification
-  time and record the extra call's cost.
+- **Q1** — Which exact Drive error `reason` value denotes storage exhaustion on a 403? The
+  rate-limit side is settled (A3: `rateLimitExceeded`, `userRateLimitExceeded`); the storage side is
+  not, and clause 3 depends on it. Resolve against the Drive v3 error reference during planning and
+  capture a live 403 to fixture it. Clause 4's cached-`storageQuota` fallback covers the gap either
+  way, so record the extra call's cost against the 5-unit Read in clause 21.
 - **Q2** — Which causes deserve a system notification (the brief's own open question)? Clause 22
   answers it as `signedOut` + `driveFull` on the grounds that they are the only two with a user
   action; confirm before build.

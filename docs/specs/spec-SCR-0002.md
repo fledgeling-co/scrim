@@ -5,6 +5,12 @@
 **Mocks:** `design/mocks/html/onboarding-connect.html` (matched), `auth-repair.html`, `menubar-signed-out.html`
 **Depends on:** none. **Depended on by:** SCR-0004 (domain lifecycle), SCR-0005, SCR-0007.
 
+**Adversarial review:** 2026-08-15, **out-of-family** (grok-4.6 via the Grok CLI, substituted for
+codex `gpt-5.6-sol` which is rate-limited until 2026-08-20) — findings in
+`docs/reviews/review-SCR-0002.md`. One finding was rejected (the Context "Scope class" bullet, which
+already stated the conditional correctly); the rest are resolved in place or recorded against
+SCR-0004 / SCR-0006 / SCR-0007 under Out of scope.
+
 ## Summary
 
 One Google account is connected by an OAuth 2.0 authorization-code + PKCE flow handed off to the
@@ -39,10 +45,15 @@ Drive API call beyond the token endpoints.
   multiple apps produced by a single development team to access shared containers and keychain
   access groups"; `keychain-access-groups` is required on both targets alongside App Sandbox and
   `network.client`.
-- **Auth failure is terminal to the framework** (`claude-local.md` §1). `notAuthenticated` /
-  `serverUnreachable` "produce a user alert and stop retrying until re-triggered"; "any other
-  errors" are transient and auto-retried. Hence `auth-repair.html`: "this screen is not a
-  notification — it is the only thing that restarts sync". Retries must genuinely stop.
+- **Auth failure is terminal to the framework** — but only where the source actually says so.
+  `claude-local.md` **§2.1**, third of the `fetchContents` contract terms: `notAuthenticated` /
+  `serverUnreachable` "produce a user alert and stop retrying until re-triggered", and "The system
+  considers any other errors to be transient, and automatically retries." That is a `fetchContents`
+  contract, not a documented rule for every Drive-facing call; no source in `docs/deep-research/`
+  generalises it, and the extension-side mapping is owned by SCR-0006 (`fetchContents`) and
+  SCR-0007 (writes), not here. What this feature takes from it is the shape of the repair loop —
+  hence `auth-repair.html`: "this screen is not a notification — it is the only thing that restarts
+  sync". Retries must genuinely stop.
 - **Scope class is a commercial decision** (`openai-gpt56.md` §1.11 and § Knowledge Gaps).
   Restricted scopes require Google verification and an annual third-party security assessment; the
   required scope set is recorded there as `<MISSING_DATA>`.
@@ -86,12 +97,18 @@ Drive API call beyond the token endpoints.
 11. The item is written with `kSecAttrAccessible = kSecAttrAccessibleAfterFirstUnlock`,
     `kSecAttrAccessGroup` set to the shared access group, and `kSecUseDataProtectionKeychain = true`
     on every add, update, query and delete so access-group and accessibility semantics apply.
-12. `keychain-access-groups`, `com.apple.security.application-groups`, `app-sandbox` and
-    `network.client` are present on the app target and the future FP extension target;
-    `com.apple.security.network.server` is present on the app target, which is what permits the
-    sandboxed loopback listener to bind.
-13. Keychain access sits behind a `CredentialStore` protocol in `AppCore` with an in-memory test
-    double, so every rule above is assertable without signing or a live Keychain.
+12. `keychain-access-groups`, `com.apple.security.application-groups`, `app-sandbox`,
+    `network.client` and `com.apple.security.network.server` are present on the **app target**; the
+    last is what permits the sandboxed loopback listener to bind. The access-group and App Group
+    identifiers are defined once (Assumption 4) and are the contract any later access-group process
+    must adopt verbatim; carrying them on the File Provider extension target is SCR-0004 clause 19,
+    because that spec creates the target. This feature cannot assert an entitlement on a target that
+    does not exist yet.
+13. Keychain access sits behind a `CredentialStore` protocol in `AppCore`, with an in-memory double
+    for callers under test and a spy over the Security API for capturing the attribute and query
+    dictionaries of R11. What this makes assertable without signing or a live Keychain is the query
+    and attribute contract (A6, A7); cross-process readability is not reachable this way and is
+    device-verified (A14).
 14. Any component may call `CredentialStore.load(account:)` in a cold process with no prior sign-in
     in that process and no shared in-memory state.
 15. A `nil` read is distinguished from an OSStatus failure; the latter is surfaced, never silently
@@ -116,12 +133,17 @@ Drive API call beyond the token endpoints.
 22. A terminal failure sets `needsReauthorization`, stops all refresh attempts for that account
     until a repair completes, and is published to both processes by a Darwin notification plus the
     account record.
-23. While `needsReauthorization`, the extension's Drive-facing calls return
-    `NSFileProviderError.notAuthenticated`, matching the framework's documented alert-and-stop
-    behaviour (`claude-local.md` §1).
+23. `needsReauthorization` is readable by any access-group process from the account record plus the
+    R22 Darwin notification, before that process issues a token request, so a consumer can answer
+    the system without a network round trip. Mapping that state onto
+    `NSFileProviderError.notAuthenticated` belongs to the specs that own the extension entry points
+    (SCR-0006 `fetchContents`, SCR-0007 writes) and is not required or asserted here — this feature
+    ships no extension.
 24. A successful repair reuses the same account identifier, replaces the credential item in place,
-    clears `needsReauthorization`, and re-triggers the framework via `NSFileProviderManager`
-    (`signalErrorResolved` / `signalEnumerator`) so sync resumes without a restart.
+    clears `needsReauthorization`, and publishes the cleared state over the same Darwin notification
+    and account record as R22, so a domain owner can resume sync without a restart. This feature
+    registers no domain and so makes no `NSFileProviderManager` call; consuming the cleared state
+    (`signalErrorResolved` / `signalEnumerator`) is SCR-0004's.
 25. Sign-out POSTs the refresh token to Google's revocation endpoint, then deletes the Keychain item
     and clears the account record, in that order. A failed revocation still deletes the local
     credential and is recorded; it never blocks sign-out.
@@ -163,15 +185,30 @@ Unit-testable in `AppCoreTests` (`cd apps/macos && swift test`, no Keychain, net
 - A6. The credential write's captured attribute dictionary has
   `kSecAttrAccessible == kSecAttrAccessibleAfterFirstUnlock`, `kSecAttrAccessGroup == <shared group>`
   and `kSecUseDataProtectionKeychain == true`.
-- A7. A fresh `CredentialStore` instance with no prior sign-in in that process returns the persisted
-  refresh token — the "extension reads it cold" contract at unit level.
+- A7. `load(account:)` on a `KeychainCredentialStore` that has performed no `save` in that instance
+  issues exactly one `SecItemCopyMatching` through the injected Security-API spy, and the query
+  carries `kSecAttrAccessGroup == <shared group>` and `kSecUseDataProtectionKeychain == true`; a
+  second, independently constructed instance issues its own query rather than returning a value
+  held in instance or static state. This asserts that nothing but the Keychain can satisfy a read —
+  it does **not** assert that a *different process* can read the item, which no in-process test can
+  reach, and which A14 covers as far as this feature's process inventory allows.
 - A8. An access token expiring in 299 s triggers a refresh; at 301 s the cached token is returned and
   the stub client records zero requests.
 - A9. A 400 `{"error":"invalid_grant"}` sets `needsReauthorization`, and a subsequent refresh call
   issues zero HTTP requests until a repair completes.
-- A10. A 503 then a 200 succeeds without changing account state; recorded delays are non-decreasing
-  and never exceed 64 s.
-- A11. Two concurrent refresh callers against one account produce exactly one token request.
+- A10. A 503 then a 200 succeeds without changing account state. With the jitter source injected,
+  attempt *n* samples from `[0, min(64 s, base × 2^n)]`: the recorded sampling **ceilings** are
+  non-decreasing and saturate at 64 s, and every recorded delay falls inside its own attempt's
+  range. The delays themselves are deliberately not asserted to be non-decreasing — full jitter
+  (R21) samples from zero every attempt and legitimately produces a shorter wait after a longer one,
+  so a monotone-delay assertion would make R21 and this criterion unsatisfiable together.
+- A11. Two concurrent refresh callers in one process against one account produce exactly one token
+  request, and the loser obtains the winner's token by re-reading the store rather than by awaiting
+  a shared in-memory result.
+- A11b. The R18 lock is asserted against a real lock file in an injected container directory with a
+  second OS process spawned by the test: while that process holds the lock, the in-test caller
+  blocks, then reads the store, and issues zero token requests. An implementation whose
+  serialisation is in-process only passes A11 and fails this — which is the whole point of R18.
 - A12. Sign-out issues a revocation request and deletes the credential item; with revocation stubbed
   to fail, the item is still deleted.
 - A13. A full sign-in, refresh and failure sequence driven through a capturing logger contains the
@@ -179,15 +216,24 @@ Unit-testable in `AppCoreTests` (`cd apps/macos && swift test`, no Keychain, net
 
 Verified on device, recorded in the plan's manual checklist:
 
-- A14. With the app never launched after a reboot (unlocked once), a process running under the shared
-  access group reads the refresh token successfully.
+- A14. After a reboot and a single login-window unlock, the host app on its first launch reads the
+  refresh token and refreshes successfully with no fresh sign-in — the check that
+  `kSecAttrAccessibleAfterFirstUnlock` is genuinely in force, run through the one access-group
+  process this feature ships. The stronger reading — a *second* access-group process reading the
+  item with the app never launched — has no actor until the File Provider extension exists, and is
+  recorded against SCR-0004 rather than pretended to here.
 - A15. Sign-in opens the default browser; no in-app web content process appears, and Google never
   returns `disallowed_useragent`.
 
 ## Out of scope
 
-Creating, removing or configuring `NSFileProviderDomain` (SCR-0004). Any Drive API call other than
-token exchange, refresh and revocation. The shared SQLite schema and its WAL/locking decisions
+Creating, removing or configuring `NSFileProviderDomain` (SCR-0004), and with it every
+`NSFileProviderManager` call — including the `signalErrorResolved` / `signalEnumerator` that
+consumes R24's cleared state. Entitlements on the File Provider extension target (SCR-0004 clause
+19), which does not exist until that spec creates it. Mapping `needsReauthorization` onto
+`NSFileProviderError.notAuthenticated` at an extension entry point (SCR-0006 for `fetchContents`,
+SCR-0007 for writes). Any Drive API call other than token exchange, refresh and revocation. The
+shared SQLite schema and its WAL/locking decisions
 (SCR-0001) — consumed here behind `AccountRecordStore`. Multi-account switching UI
 (`menubar-accounts.html`, SCR-0008) and account removal with `preserveDirtyUserData`
 (`settings-accounts-remove.html`, SCR-0004). `onboarding-welcome.html`, `onboarding-first-sync.html`.
@@ -212,10 +258,17 @@ none in this flow.
 
 ## Open questions
 
-1. **Scope set** — narrow per-file, or full `drive`? Full Drive is restricted and forces an annual
-   third-party security assessment on us (`openai-gpt56.md` §1.11). Recommendation: build against
-   full `drive`, since the product cannot enumerate an existing Drive without it, and treat the
-   assessment as a launch-gate cost with its own decision. Owner call; the build is not blocked.
+1. **Scope set** — narrow per-file, or full `drive`? `openai-gpt56.md` §1.11 establishes only a
+   conditional: "apps using restricted scopes must meet an annual security-assessment requirement",
+   and "Request the narrowest viable scopes and plan verification before commercial launch." It does
+   **not** classify `https://www.googleapis.com/auth/drive` as restricted, and § Knowledge Gaps
+   records the opposite — "Required Google Drive scope set is unspecified. Needed: a feature-to-scope
+   matrix to determine whether the product can use narrow scopes or requires restricted full-drive
+   scopes and annual security assessment." So whether we land in the restricted class is
+   unestablished in our research and must be read off Google's current scope table before the
+   decision is priced. Recommendation: build against full `drive`, since the product cannot enumerate
+   an existing Drive without it, and treat the assessment as a launch-gate cost once its class is
+   confirmed. Owner call; the build is not blocked.
 2. **OAuth client id** — ship our own, or require a user-supplied one until verification lands?
    Recommendation: ship our own, with R2's `.notConfigured` path making an unset id a named,
    self-explaining state so an unverified build stays usable by testers. Owner call; not blocking.
@@ -237,8 +290,10 @@ none in this flow.
 - **Refresh-token issuance limits.** Concurrent or looping re-authorization invalidates older refresh
   tokens for the same client/user pair (`claude-local.md` §5.1), presenting as random sign-outs
   across a test fleet. R18 and R21–R22 mitigate.
-- **Restricted-scope verification is a launch gate, not a build gate.** If Q1 lands on full `drive`,
-  distribution timing depends on an external assessment we do not control.
+- **Restricted-scope verification is a launch gate, not a build gate.** If Q1 lands on full `drive`
+  *and* that scope is in fact in Google's restricted class — which `docs/deep-research/` does not
+  establish either way, see Q1 — distribution timing depends on an external assessment we do not
+  control.
 - **Data-protection Keychain drift.** A credential written without `kSecUseDataProtectionKeychain`
   lands in the file-based keychain, where the access group does not apply and the extension cannot
   read it. R11 makes the flag unconditional; the residual risk is a future call site that omits it.

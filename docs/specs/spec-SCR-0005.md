@@ -11,15 +11,23 @@
 > author's blind spots, so treat the SDK-header citations below as the load-bearing part
 > of this pass and the prose judgements as weaker than an out-of-family verdict would be.
 > Re-run the out-of-family pass before SCR-0005 merges if the lane is back.
+>
+> **Out-of-family substitution pass, 2026-08-15.** `grok-4.6` (a different model family, not
+> Codex) reviewed this spec; findings and their disposition are in
+> `docs/reviews/review-SCR-0005.md`. Clauses 2, 5, 12, 17, 20 and AC1, AC3, AC4, AC6, AC7,
+> AC14, AC18 were corrected as a result. Recorded as a substitution for the Codex lane, not as
+> the original gate.
 
 ## Summary
 
 The enumeration layer of the File Provider extension: a root enumerator, a per-folder
 enumerator, a working-set enumerator and a trash enumerator, all paginated; plus the delta
 loop that drives them — Drive's `changes.list` polled on an interval, applied to the shared
-store, followed by `signalEnumerator` on exactly the containers that changed. Drive's
-`startPageToken` **is** the File Provider `syncAnchor`, serialised. Nothing here downloads
-file bytes; this feature moves metadata only.
+store, followed by `signalEnumerator` on exactly the containers that changed. Under clause 14's
+single-change-log form, Drive's `startPageToken` **is** the File Provider `syncAnchor`,
+serialised; under the per-drive form the anchor is a fixed-width shared-store generation key
+that resolves to the N tokens, because N serialised tokens would breach the 500-byte cap
+(clauses 12 and 18). Nothing here downloads file bytes; this feature moves metadata only.
 
 ## Context & evidence
 
@@ -84,8 +92,10 @@ file bytes; this feature moves metadata only.
   renames and moves, so gpt-5.6's mapping makes a rename invalidate `contentVersion` and force
   the system to discard and re-fetch bytes. Clause 5 takes `claude-local`'s mapping for that
   reason. Workspace-native files have no `md5Checksum`, no `sha256Checksum` and no
-  `headRevisionId` (`claude-local.md` §2.4; `SYNTHESIS.md`), so they need the documented
-  fallback.
+  `headRevisionId` (`claude-local.md` §2.4; `SYNTHESIS.md`), so neither component of the blob
+  mapping is available for them. Their `contentVersion` is **not** settled here: SCR-0011
+  clause 10 owns it and derives it "only from the stub-bearing fields … It must not incorporate
+  `modifiedTime` or Drive `version`". Clause 5 defers to that.
 
 ## Requirements
 
@@ -94,19 +104,25 @@ file bytes; this feature moves metadata only.
 1. The extension implements four enumerator kinds: root (`.rootContainer`), folder (a Drive
    folder identifier), working set (`.workingSet`) and trash (`.trashContainer`).
 2. Root enumeration returns "My Drive", one container per shared drive the account can see,
-   and Trash, as distinct child containers. No blob file is emitted at root. **Conditional on
-   A1/OQ4** — SCR-0004 owns the root layout and has not settled it; the shipped mock
-   `finder-sidebar-location.html` shows files at the top level of the domain, which reads as
-   the opposite layout. Do not build the root enumerator before that is settled.
+   and Trash, as distinct child containers. No blob file is emitted at root. This is the layout
+   SCR-0004 settles in its A1 — "Shared Drives are enumerated as containers beneath the
+   account's `.rootContainer`" — which adopts `openai-gpt56.md` §1.4's container table
+   (`.rootContainer` is a "Synthetic account root" returning "My Drive," Shared Drives and
+   optionally Trash). SCR-0004 records it as a product decision and does not list root layout
+   among its open questions, so this clause is not blocked. If SCR-0004's A1 is ever reversed,
+   this clause changes with it.
 3. Item identifiers are formed as `gdrive:<domainUUID>:<driveId-or-myDrive>:<googleFileId>`
    and are stable for the life of the file (`openai-gpt56.md` §1.5).
 4. Rename, move, trash and untrash change item metadata but never the item identifier.
-5. `contentVersion` derives from `md5Checksum` where Drive supplies one, else `headRevisionId`;
-   for Workspace-native files, which have neither, from `version + modifiedTime`
-   (`claude-local.md` §5.4, §2.4). `metadataVersion` derives from
-   `version + name + parents + trashed` plus the capabilities subset (`openai-gpt56.md` §1.5).
-   Drive's `version` does not appear in `contentVersion`: it increments on every server-side
-   change including renames, and including it would make each rename invalidate the local copy.
+5. For files with binary content, `contentVersion` derives from `md5Checksum` where Drive
+   supplies one, else `headRevisionId` (`claude-local.md` §5.4). Drive's `version` does not
+   appear in `contentVersion`: it increments on every server-side change including renames, and
+   including it would make each rename invalidate the local copy. Workspace-native files have
+   neither component; their `contentVersion` is defined by SCR-0011 clause 10 (derived from the
+   stub-bearing fields alone, explicitly not from `modifiedTime` or Drive `version`) and this
+   feature emits whatever that clause specifies rather than defining a second mapping.
+   `metadataVersion` derives from `version + name + parents + trashed` plus the capabilities
+   subset (`openai-gpt56.md` §1.5) for every item, Workspace-native included.
 6. Siblings differing only by case are emitted with deterministically disambiguated
    filenames — File Provider compares names case-insensitively even on case-sensitive
    volumes, and Drive permits both (`claude-local.md` §5.5). The scheme is fixed here because
@@ -363,4 +379,5 @@ mechanism.
 - **Version-mapping divergence.** Clause 5 departs from `openai-gpt56.md` §1.5 on the strength
   of `claude-local.md` §5.4 and Drive's own definition of `version`. If that reading is wrong,
   content changes could go undetected rather than over-detected — the worse direction. AC18
-  tests the rename case; a content-change case belongs to SCR-0006's fetch path.
+  tests the rename case for blob files; a content-change case belongs to SCR-0006's fetch path,
+  and the Workspace-native case is SCR-0011's (its own acceptance criteria assert it).
