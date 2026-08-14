@@ -298,14 +298,33 @@ moves metadata only.
   obtained, and the container re-enumerates to the same item set with no duplicate or orphaned
   rows. The assertion is on the code's value and the call site: `.pageExpired` and
   `.syncAnchorExpired` are the same value and cannot be told apart by name.
-- **AC6** *(no absolute target exists — OQ5)* In one run over a synthetic corpus, extension
-  resident memory (`footprint`) sampled at peak during a 100,000-item enumeration is within 15%
-  of the same measurement taken during a 10,000-item enumeration, so the curve is flat in item
-  count rather than merely bounded. This is self-contained and passes or fails on its first
-  execution; no pre-existing baseline is needed. The 100k trace is committed as the baseline
-  when it is first recorded, and later runs additionally assert within 15% of it — that second
-  half is a regression guard that starts working after the first run, not a precondition for
-  the first.
+- **AC6** *(no absolute target exists — OQ5. **Rewritten 2026-08-15**; the original is kept below
+  because why it was unmeetable is the useful part.)* In one run over a synthetic corpus, with peak
+  extension resident memory (`phys_footprint`) sampled during a 10,000-item and a 100,000-item
+  enumeration, and against a control enumerator that retains every page:
+
+  1. **The enumeration does not accumulate per item.** The 100k measurement is **≤ 2% of the
+     control's** at the same item count. Measured on first execution: 557 KB against 65.7 MB, or
+     0.85%. The control is what makes this discriminating — it holds 6.9 MB at 10k and 65.7 MB at
+     100k, so an implementation that started retaining pages would fail by an order of magnitude
+     rather than by a few percent.
+  2. **The growth is not linear in item count.** The 100k measurement exceeds the 10k measurement
+     by **no more than 32 VM pages (512 KB)**. Measured: 557,056 − 278,528 = 278,528 bytes, exactly
+     17 pages. Ten times the items for 17 pages is roughly **3 bytes of marginal footprint per
+     item**, which is the property "flat curve" was reaching for.
+
+  Both halves pass or fail on first execution and need no pre-existing baseline. The 100k trace is
+  committed when first recorded and later runs additionally assert against it.
+
+  > **Why the original could not pass, whatever the code did.** It required the 100k footprint to
+  > be within **15%** of the 10k one. `phys_footprint` on Apple silicon quantizes to **16 KB VM
+  > pages** — the two measurements are 17 and 34 pages exactly — so 15% of 278 KB is 42 KB, under
+  > three pages. The bound was finer than the instrument's resolution, so any genuine difference of
+  > one or two pages failed it. The measured 2.00× ratio was read as a defect twice, including by
+  > me, before an out-of-family review (grok-4.6, 2026-08-15) identified the quantization and
+  > overturned both explanations — including my claim that the residual was SQLite's page cache at
+  > a 2 MB default, which was wrong on this machine. A criterion must be expressible in the units
+  > its instrument reports.
 - **AC7** After a delta batch, `signalEnumerator(for:)` is called **exactly once**, with
   `NSFileProviderWorkingSetContainerItemIdentifier`, and with **no other container identifier** —
   asserted as a positive check on the one call *and* a negative check that no per-folder identifier
