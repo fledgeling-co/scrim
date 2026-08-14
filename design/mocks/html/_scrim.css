@@ -172,18 +172,24 @@ figure.specimen { margin: 0; }
    Three silhouettes: an annulus (hollow), an arrow (directional), a disc (solid). The arrow is
    borrowed deliberately from the menu bar's transfer rows, where ↓/↑ already read apart at a
    glance and are the standard the rest of the set is held to. */
-.st  { width: 14px; height: 14px; flex: none; border-radius: 50%;
+/* **This set is `.sg`, not `.st`, and the rename is the fix for a real defect.** It was authored
+   as a second `.st` rule, which silently overrode the pre-existing `.st` above — the *text* status
+   used by every transfer row — and forced cells reading "Complete", "Waiting · 22% done" and
+   "412 / 980" into a 14x14 circle. `scrollWidth` reports no overflow for them on this engine, so
+   nothing caught it until the mocks were opened and looked at; `scripts/visual-gate.sh` now catches
+   the class directly. Two different things must not share a base class name. */
+.sg  { width: 14px; height: 14px; flex: none; border-radius: 50%;
        display: grid; place-items: center; box-sizing: border-box;
        font: 700 11px/1 ui-monospace, "SF Mono", Menlo, monospace; }
 /* cloud-only — present, weightless. Hollow ring, muted: it is the resting state, not an alert. */
-.st-cloud { border: 1.5px solid var(--muted); }
+.sg-cloud { border: 1.5px solid var(--muted); }
 /* transferring — the only state with direction, so it gets the only directional glyph. */
-.st-down  { color: var(--lamp); border-radius: 0; }
-.st-down::before { content: "\2193"; }
-.st-up    { color: var(--lamp); border-radius: 0; }
-.st-up::before   { content: "\2191"; }
+.sg-down  { color: var(--lamp); border-radius: 0; }
+.sg-down::before { content: "\2193"; }
+.sg-up    { color: var(--lamp); border-radius: 0; }
+.sg-up::before   { content: "\2191"; }
 /* on this Mac — materialized. Solid disc in the lamp, which DESIGN.md reserves for exactly this. */
-.st-local { background: var(--lamp); }
+.sg-local { background: var(--lamp); }
 
 /* conflict — a rotated square. Deliberately not a circle: this and the Workspace glyph were both
    drawn as the same filled disc differing only by `--bad` versus `--cool`, which an out-of-family
@@ -193,11 +199,11 @@ figure.specimen { margin: 0; }
    within 3px on either side. `scripts/visual-gate.sh` caught it in both themes. Scaling by
    1/sqrt(2) inscribes the diamond in the box the rest of the set shares, which is what keeps one
    silhouette per state at 16px. */
-.st-conflict { background: var(--bad); border-radius: 2px; transform: rotate(45deg) scale(.707); }
+.sg-conflict { background: var(--bad); border-radius: 2px; transform: rotate(45deg) scale(.707); }
 /* Workspace-native — the file is elsewhere, so the glyph points away. `--cool` is informational
    here, never success (DESIGN.md's palette rule). */
-.st-web   { color: var(--cool); border-radius: 0; }
-.st-web::before { content: "\2197"; }
+.sg-web   { color: var(--cool); border-radius: 0; }
+.sg-web::before { content: "\2197"; }
 
 /* Deprecated: `.pie` was the one-shape set. Kept only so an unconverted mock is obviously wrong
    rather than silently different — it renders as a dotted square, which no state uses. */

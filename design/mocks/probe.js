@@ -204,14 +204,26 @@
       probe.textContent = direct.trim();
       document.body.appendChild(probe);
       var natural = probe.getBoundingClientRect().width;
+      var naturalLine = probe.getBoundingClientRect().height;
       document.body.removeChild(probe);
 
-      // Only a claim about elements that cannot wrap. A wrapping paragraph whose
-      // text is naturally wider than its column is not a defect, it is a paragraph.
-      var nowrap = cs.whiteSpace === 'nowrap' || cs.whiteSpace === 'pre';
       var inner = el.clientWidth
         - (parseFloat(cs.paddingLeft) || 0)
         - (parseFloat(cs.paddingRight) || 0);
+
+      // Two ways text escapes its box, and the first version of this check only saw one.
+      //
+      //   nowrap  — the element forbids wrapping, so anything wider than the box hangs out.
+      //   crushed — the element allows wrapping but the box is far too small in BOTH dimensions,
+      //             so the text cannot fit however it wraps.
+      //
+      // The second is what a `.st` cell 14px wide and 14px tall containing "Complete" is, and
+      // restricting the check to nowrap missed every one of them. A legitimately wrapping
+      // paragraph does not fire: its height grows with the wrapped lines, so it fails the
+      // one-line-tall test.
+      var nowrap = cs.whiteSpace === 'nowrap' || cs.whiteSpace === 'pre';
+      var oneLineTall = naturalLine > 0 && el.clientHeight <= naturalLine * 1.5;
+      var cannotFit = nowrap || oneLineTall;
 
       // Calibrated, not arbitrary. The off-screen span carries this element's font
       // properties but web fonts never load on this engine, so both sides are
@@ -225,13 +237,14 @@
       // substitution on this engine and is deliberately not reported.
       var overhang = natural - inner;
       var meaningful = overhang > Math.max(12, inner * 0.2);
-      if (nowrap && inner > 0 && meaningful) {
+      if (cannotFit && inner > 0 && meaningful) {
         escape.push({
           el: label(el),
           text: direct.trim().slice(0, 30),
           naturalW: Math.round(natural),
           innerW: Math.round(inner),
           overhang: Math.round(overhang),
+          why: nowrap ? 'nowrap' : 'box is one line tall and too narrow',
         });
       }
     } catch (e) { /* measurement unavailable on this node */ }
