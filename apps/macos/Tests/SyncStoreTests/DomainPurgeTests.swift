@@ -60,6 +60,13 @@ final class DomainPurgeTests: StoreTestCase {
                 upserts: [TestData.item(fileId: "\(domainId)-f0", domainId: domainId)]
             )
         )
+        // SCR-0007 R23's table. A domain-scoped table with no row seeded here makes the purge
+        // assertion vacuous for it.
+        try store.setItemAttributes(
+            domainId: domainId,
+            fileId: "\(domainId)-f0",
+            attributes: [ItemAttribute.tagDataKey: Data([0x01])]
+        )
         try store.upsertPageCursor(
             PageCursorRecord(
                 domainId: domainId,

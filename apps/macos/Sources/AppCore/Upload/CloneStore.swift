@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 
 /// Our own copy of the bytes the system handed us.
@@ -50,12 +51,12 @@ public struct DirectoryCloneStore: CloneStoring {
 
 public enum CloneNaming {
     /// A filesystem-safe token for an item identifier. Not reversible and not meant to be — the
-    /// row carries the identifier, and this only has to avoid collisions.
+    /// row carries the identifier, and this only has to avoid collisions and stay a legal
+    /// filename.
     public static func token(for itemIdentifier: String) -> String {
-        var hash: UInt64 = 0xcbf2_9ce4_8422_2325
-        for byte in itemIdentifier.utf8 {
-            hash = (hash ^ UInt64(byte)) &* 0x0000_0100_0000_01b3
-        }
-        return String(hash, radix: 36)
+        SHA256.hash(data: Data(itemIdentifier.utf8))
+            .prefix(8)
+            .map { String(format: "%02x", $0) }
+            .joined()
     }
 }

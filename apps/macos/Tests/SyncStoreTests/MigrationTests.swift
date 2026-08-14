@@ -35,12 +35,13 @@ final class MigrationTests: StoreTestCase {
             tables,
             [
                 "change_journal", "commands", "conflicts", "domain_tombstones", "errors",
-                "item_attributes", "items",
-                "page_cursors", "pin_membership", "pins", "sync_anchors", "sync_settings",
-                "sync_status", "transfers", "working_set_membership",
+                "item_attributes", "items", "page_cursors", "pin_membership", "pins",
+                "sync_anchors", "sync_settings", "sync_status", "transfers",
+                "working_set_membership",
             ],
             """
-            the head schema must carry every table the requirements name (R5–R13, R4a) plus the             five SCR-0005 added: working-set membership with its reason column (clause 20), the             poll interval (clause 22), the per-domain enumeration scalars (clauses 9/18/26), the             change journal `enumerateChanges` answers from (clauses 15/16) and the spill for an             oversized page (clause 8)
+            the head schema must carry every table the requirements name (R5–R13, R4a) plus the             five SCR-0005 added: working-set membership with its reason column (clause 20), the             poll interval (clause 22), the per-domain enumeration scalars (clauses 9/18/26), the             change journal `enumerateChanges` answers from (clauses 15/16) and the spill for an             oversized page (clause 8) — plus `item_attributes`, SCR-0007 R23's xattr and \
+            Finder-tag storage
             """
         )
     }
