@@ -227,9 +227,20 @@ undecidable form.
     branch on HTTP status, size, host, cache state or concurrency — it forwards its four
     parameters to an `AppCore` type and forwards results back — and the whole of AC1–AC13 passes
     without the extension target being built. **[L]** + **[B]**
-25. Thumbnail cache entries for an account are deleted when that account's domain is removed or
-    the account is signed out, and the deletion is durable across a relaunch. Nothing keeps a
-    disconnected account's previews on disk. **[L]**
+25. Thumbnail cache entries for an account are deleted when that account's domain is **removed**
+    (SCR-0004 clauses 16 and 21a), via the same `purgeDomain` signal, and the deletion is durable
+    across a relaunch. **Sign-out does not purge the cache.** SCR-0004 clause 16a leaves a signed-out
+    domain registered and browsable — "signed out · local files kept" in `settings-accounts.html`,
+    and its AC14 asserts it — so cache hits still serve (R8), and uncached items simply cannot be
+    fetched until sign-in restores a token.
+
+    An earlier draft purged on sign-out too. That would blank a still-mounted domain in icon view the
+    moment the user signed out, which reads as "signing out deleted my files" — the support load
+    `DESIGN.md` exists to prevent, and the opposite of what SCR-0004 spent a clause and a criterion
+    establishing. A5's privacy argument ("a thumbnail is a legible rendering of a private document")
+    applies to **removal**, where `purgeDomain` has already deleted the account's rows and the replica
+    is gone; it does not apply to a domain the product has just promised to keep browsable.
+    "Disconnected" here means removed, never signed-out. **[L]**
 
 ## Acceptance criteria
 
@@ -296,8 +307,11 @@ value, never against its default literal (A4), so a retune does not falsify a te
 - **AC18** — AC1–AC13 and AC15–AC17 all pass with only the `AppCore` target built; the extension
   conformance type contains no branch on HTTP status, size, host, cache state or concurrency.
   (R24)
-- **AC19** — After a domain removal / sign-out signal for an account, no cache entry for any of
-  that account's file ids remains, and none reappears after a store reopen. (R25)
+- **AC19** — Split, because the two paths must behave *oppositely* and a combined assertion hid that.
+  (a) **Removal:** after a `purgeDomain` signal for an account, no cache entry for any of its file ids
+  remains, and none reappears after a store reopen. (b) **Sign-out:** after a sign-out signal, every
+  existing cache entry for that account is **still present** and still served, and the feature issues
+  **zero** thumbnail HTTP requests until credentials return. (R25)
 - **AC14 [D]** — On a real domain, browsing a cloud-only folder in icon view shows previews while
   every item still reports dataless — asserted by the `SF_DATALESS` flag via
   `getattrlist`/`stat -f %Xf` (or `NSFileProviderItem.isDownloaded == false` through
