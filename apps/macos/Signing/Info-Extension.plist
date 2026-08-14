@@ -43,6 +43,95 @@
 		     entry rather than code. -->
 		<key>NSExtensionFileProviderDownloadPipelineDepth</key>
 		<integer>4</integer>
+		<!-- SCR-0009 clause 2 — the states macOS does not model itself. Only the FIRST decoration
+		     in each category is displayed (`NSFileProviderItemDecoration.h`), so kept-offline and
+		     needs-attention compete for the one `Badge` slot and the item resolves a single winner
+		     before it returns anything; `Sharing` is an independent category and can accompany
+		     either.
+
+		     Every entry carries BOTH `Label` and `LocalizedTitle` with the same literal. The
+		     header's key table names `Label` and states that it is what mouse-over and VoiceOver
+		     read; the header's own XML example uses `LocalizedTitle`. Two first-party sources
+		     disagree, one of them is the accessibility string, and shipping both costs a line.
+
+		     `Sharing` carries no `BadgeImageType`: verbatim from the header's category table,
+		     "The decoration is a string, taken from the Label key." Apple's published web page
+		     calls it a badge image and contradicts the shipping header; the header wins. -->
+		<key>NSFileProviderDecorations</key>
+		<array>
+			<dict>
+				<key>Identifier</key>
+				<string>app.scrim.mac.fileprovider.keptOffline</string>
+				<key>BadgeImageType</key>
+				<string>app.scrim.mac.fileprovider.decoration.keptOffline</string>
+				<key>Category</key>
+				<string>Badge</string>
+				<key>Label</key>
+				<string>Kept offline</string>
+				<key>LocalizedTitle</key>
+				<string>Kept offline</string>
+			</dict>
+			<dict>
+				<key>Identifier</key>
+				<string>app.scrim.mac.fileprovider.needsAttention</string>
+				<key>BadgeImageType</key>
+				<string>app.scrim.mac.fileprovider.decoration.needsAttention</string>
+				<key>Category</key>
+				<string>Badge</string>
+				<key>Label</key>
+				<string>Needs attention</string>
+				<key>LocalizedTitle</key>
+				<string>Needs attention</string>
+			</dict>
+			<dict>
+				<key>Identifier</key>
+				<string>app.scrim.mac.fileprovider.shared</string>
+				<key>Category</key>
+				<string>Sharing</string>
+				<key>Label</key>
+				<string>Shared with others</string>
+				<key>LocalizedTitle</key>
+				<string>Shared with others</string>
+			</dict>
+		</array>
 	</dict>
+	<!-- SCR-0009 clause 3 / R4 — one exported UTI per `Badge` decoration, each conforming to
+	     `com.apple.icon-decoration.badge`, which is what makes macOS look an icon up at all.
+	     These live in the EXTENSION's plist, never the host app's: a badge UTI declared only in
+	     the app produces no badge and no error, which is the whole failure mode AC5 exists to
+	     catch. `UTTypeIconFile` names the asset in the extension's catalog — the conventional
+	     binding key; the header says only that the icon "will be looked up" and names no key, so
+	     this is unverified until AC7 puts a badge on screen. -->
+	<key>UTExportedTypeDeclarations</key>
+	<array>
+		<dict>
+			<key>UTTypeIdentifier</key>
+			<string>app.scrim.mac.fileprovider.decoration.keptOffline</string>
+			<key>UTTypeDescription</key>
+			<string>Kept offline badge</string>
+			<key>UTTypeConformsTo</key>
+			<array>
+				<string>com.apple.icon-decoration.badge</string>
+			</array>
+			<key>UTTypeIconFile</key>
+			<string>DecorationKeptOffline</string>
+			<key>UTTypeTagSpecification</key>
+			<dict/>
+		</dict>
+		<dict>
+			<key>UTTypeIdentifier</key>
+			<string>app.scrim.mac.fileprovider.decoration.needsAttention</string>
+			<key>UTTypeDescription</key>
+			<string>Needs attention badge</string>
+			<key>UTTypeConformsTo</key>
+			<array>
+				<string>com.apple.icon-decoration.badge</string>
+			</array>
+			<key>UTTypeIconFile</key>
+			<string>DecorationNeedsAttention</string>
+			<key>UTTypeTagSpecification</key>
+			<dict/>
+		</dict>
+	</array>
 </dict>
 </plist>

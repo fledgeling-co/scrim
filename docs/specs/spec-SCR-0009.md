@@ -1,6 +1,6 @@
 # spec-SCR-0009 — The states macOS does not draw
 
-- **Status:** Triaged — ready to plan
+- **Status:** In Review — built 2026-08-15
 - **Surface:** macos (File Provider extension + host asset catalog)
 - **Priority:** P1
 - **Brief:** `docs/features-to-triage/consumed/SCR-finder-badges-decorations.md`
@@ -375,3 +375,102 @@ guard) are mechanical and would survive any reviewer. The findings that turn on 
 floor in A2/Q5 — are the ones an out-of-family reviewer would most likely have caught differently or
 additionally. Re-run this section against gpt-5.6-sol after 2026-08-20 if the plan has not already
 settled Q2/Q3/Q5 by measurement, since measurement supersedes review on all three.
+
+## Progress — built 2026-08-15
+
+**Status:** In Review · branch `scr-0009-decorations` · gate green
+(`pnpm install --frozen-lockfile` + `turbo run typecheck build --force`, 5/5 tasks, 0 cached;
+`swift build` + `swift test` → **Executed 427 tests, with 19 tests skipped and 0 failures**,
+against a `main` baseline of 375 / 16 / 0. No existing test was removed or weakened; the three
+extra skips are this spec's own device lane, added rather than inherited.)
+
+### Where it lives
+
+| Layer | Files |
+| --- | --- |
+| Declaration | `apps/macos/Sources/AppCore/Decorations/DecorationDeclaration.swift` — the single Swift-side statement of what ships |
+| Resolution | `.../Decorations/AttentionCause.swift`, `DecorationInput.swift`, `DecorationResolver.swift` — pure, no FileProvider import |
+| Delivery | `.../Decorations/DecorationSource.swift`, `AttentionWorkingSet.swift` |
+| Conformance | `.../Decorations/ItemDecorations.swift` — `EnumeratedItem: NSFileProviderItemDecorating`, the one file here that imports FileProvider |
+| Emission | `.../Enumeration/Enumerators/DriveEnumerator.swift` — `decorated(_:)`, which every emit path goes through |
+| Periodic caller | `.../Enumeration/DeltaLoop.swift` — one `AttentionWorkingSet.reconcile()` per tick, folded into clause 19's single signal |
+| Bundle | `apps/macos/Signing/Info-Extension.plist`, `apps/macos/Resources/FileProviderDecorations.xcassets`, `apps/macos/project.yml` |
+| Schema | `apps/macos/Sources/SyncStore/EnumerationModels.swift` (`WorkingSetReason.attention`), `Migrations.swift` (v2), `StoreReading.swift` (`pinMembers`, `errorClasses`) |
+
+Two divergences from `docs/plans/plan-SCR-0009.md`, both deliberate:
+
+- **The conformance lives in `AppCore/Decorations/`, not `Sources/FileProviderExtension/.`**
+  `EnumeratedItem` is an AppCore type, so a conformance declared in the extension target would be
+  retroactive, warned about under Swift 6, and invisible to the enumerators in AppCore that emit
+  the item. The plan's intent — keep FileProvider out of the resolver — is met: that one file is
+  the only thing in `Decorations/` that imports it.
+- **The store reads are batch, not per item.** Resolving a 1,000-row enumeration page one item at a
+  time would issue 2,000 statements where two will do, against SCR-0005 AC8's page budget.
+
+### Acceptance criteria
+
+| AC | State | Where |
+| --- | --- | --- |
+| AC1 pinned ⇒ kept-offline | met | `DecorationResolverTests.testAPinnedItemWithNoErrorIsExactlyKeptOffline` |
+| AC2 one badge, right badge | met | `DecorationResolverTests` — two assertions over the same 48-cell cross-product, including the unpinned × cause rows the review found uncovered. Inverting the precedence fails two tests (checked by mutation) |
+| AC3 transient causes decline | met, **and narrower than it reads** | `DecorationResolverTests.testTransientAndNormalOperationProduceNoBadge` proves the resolver invents nothing from a cause it can see. It does not guard R3: a classifier that has already mislabelled a 403 as Drive-quota hands the resolver a cause it is correct to badge. That guard is SCR-0018's |
+| AC4 two categories at once | met | `DecorationResolverTests.testASharedPinnedItemCarriesOneBadgeAndTheSharingIdentifier`, skipped rather than failed if clause 12's fallback ever cuts the Sharing entry — the test reads the declaration to decide |
+| AC5 the plist | met | `DecorationDeclarationTests` (7 tests), including the two a bundle-agnostic parse misses: `project.yml` binds that file as `ScrimFileProvider`'s `INFOPLIST_FILE`, and the host app declares neither UTI |
+| AC6 empty case + alphabet | met | `DecorationResolverTests` — the empty case over all 8 upload/materialization combinations, the emittable set read from the shipped plist, and a reachability check so a constant listing unreachable identifiers cannot pass |
+| AC7 badge appears in Finder | **partial — device-gated, unrun** | `DecorationDeviceLaneTests.testAC7…`. The mechanism it measures is under gate: `DecorationDeliveryTests` asserts the `attention` membership row appears and clears, and that exactly one working-set signal is sent per changed batch |
+| AC8 unpin clears descendants | **partial — device-gated, unrun** | `DecorationDeviceLaneTests.testAC8…`. The store half gates: `DecorationDeliveryTests.testKeptOfflineFollowsPinMembershipAndNotTheLocalCache` |
+| AC9 greyscale contact sheet | **partial — human visual gate, unrun** | `DecorationDeviceLaneTests.testAC9…`. `DecorationArtworkTests` holds the machine-checkable half: token fills in both appearances, and two different primitives rather than one primitive in two colours |
+
+### Decisions taken during the build
+
+- **`Label` ships on all three entries, alongside `LocalizedTitle`.** The header's key table names
+  `Label` and states it is what mouse-over and VoiceOver read *regardless of which key draws the
+  decoration*; the header's own XML example uses `LocalizedTitle`. Clause 2 already carried both on
+  the `Sharing` entry for that reason; the same reasoning applies to the `Badge` entries, and there
+  it is load-bearing rather than defensive — a `Badge` with only `LocalizedTitle` draws its picture
+  and has no accessible name. Clause 2's "all four documented keys" is a corpus reading and is
+  wrong on one of four.
+- **`WorkingSetReason.attention`, and a v2 migration.** Every input to a decoration is local, and
+  the only channel out is not. An item badged needs-attention while neither pinned, uploading nor
+  conflicted had no membership reason at all, so a correct resolver produced a badge nobody could
+  see. Registered in spec-SCR-0001's consolidated table. The v1 CHECK constraint was derived from
+  `WorkingSetReason.allCases` at migration time, which made the schema named `v1` a function of the
+  current source; v1's list is now a frozen snapshot and v2 rebuilds the table, recreating the index
+  and the two tombstone triggers that go with the dropped one.
+- **`AttentionCause` maps from `ErrorClass`, not from SCR-0018's `Cause`,** which does not exist in
+  the tree yet. The mapping is an exhaustive switch, so a case added to `ErrorClass` fails to
+  compile rather than falling silently into "no badge". Exactly two classes badge: `quotaPaused`
+  (Drive's quota) and `diskFull` (this Mac's). Neither word is documented anywhere in the repo, so
+  a test pins the reading. **It is not the fault set**: `quotaPaused` is recorded as a non-fault and
+  badges anyway, while `transferFailed` is a fault and does not.
+- **The conflict leg is a seam because a column is missing, not because a feature is.** `conflicts`
+  carries `local_file_id` and `remote_file_id` and nothing saying which side is the original, so
+  answering clause 8's third cause today would badge the conflict copy half the time — worse than
+  not badging, since it sends the user to the file they did not create. `ConflictAttentionReading`
+  is wired and proven against a double; `ConflictAttentionUnavailable` is the shipped answer. The
+  column is registered in spec-SCR-0001's consolidated table for SCR-0017.
+- **Clause 12 needed no work.** SCR-0005's field mask already requests `shared` and `ownedByMe` and
+  SCR-0001's `items` already stores them, so the Sharing decoration is computed from rows that were
+  already being written. Q5 re-confirmed against the shipping SDK:
+  `FILEPROVIDER_API_AVAILABILITY_V3_IOS` expands to `API_AVAILABLE(macos(11.0), ios(16.0))`.
+- **The delta loop reconciles membership once per tick, and it cannot be driven off the change
+  journal.** A local `ENOSPC` or a Drive-quota rejection moves no Drive field, so the tick's
+  changed-item list never contains the item that just failed. The candidate set is instead the
+  union of "items carrying an error row" and "items already holding the `attention` reason" — the
+  second half is the only thing that ever clears a badge. The reconciliation is handed a suppressed
+  signaller so clause 19's "at most one signal per tick" decision stays in the loop, which is where
+  AC7 asserts it. Without a caller the resolver would be correct, the plist correct, the item
+  conforming, and no badge would ever appear on an item that was not already a working-set member
+  for some other feature's reason.
+- **Clause 1's `item(for:request:completionHandler:)` half is parked, not met.** That method still
+  returns `NSFeatureUnsupportedError` — SCR-0005 left it stubbed and **no spec owns implementing
+  it**; SCR-0013 clause 16 assumes it exists. The clause is satisfied in the only way available
+  here: the item *type* conforms, so whichever feature implements the method returns a decorated
+  item without touching this code. Implementing it on a guess would be deciding, on another
+  feature's behalf, what a root/trash identifier resolves to and whether a store miss reaches
+  Drive — and `ItemDecorationsTests.testTheItemTypeIsWhatConformsToTheDecoratingProtocol` is what
+  keeps the conformance true when it lands.
+- **`isUploading` / `isUploaded` are resolver inputs and not item properties.** AC6 varies them and
+  requires an empty array, which is what clause 5 asks for. Returning them *on the item* needs
+  upload state that does not exist yet — SCR-0007 owns it — and a property hardcoded to `false`
+  would be a claim about the user's data rather than a feature.

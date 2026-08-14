@@ -75,6 +75,12 @@ targets:
     platform: macOS
     sources:
       - path: Sources/FileProviderExtension
+      # SCR-0009 clause 3 — the two Badge artworks. It sits in Resources/ rather than inside
+      # Sources/FileProviderExtension/ on purpose: that directory is also an SPM target with no
+      # `resources:` declaration, and an unhandled catalog inside it fails `swift build`. It joins
+      # the extension target only — the UTI that names it is declared in the extension's plist,
+      # and artwork in the host app is R4's silent failure with a different filename.
+      - path: Resources/FileProviderDecorations.xcassets
     dependencies:
       - package: ScrimPackage
         product: AppCore

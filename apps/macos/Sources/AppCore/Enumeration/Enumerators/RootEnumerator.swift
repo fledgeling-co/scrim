@@ -28,9 +28,7 @@
                         after: nil,
                         limit: StoreTuning.defaultPageSize
                     )
-                    var children: [NSFileProviderItem] = rows.map {
-                        EnumeratedItem(row: $0, domainIdentifier: self.domainIdentifier)
-                    }
+                    var children: [NSFileProviderItem] = self.decorated(rows)
                     children.append(TrashContainerItem())
                     observer.didEnumerate(children)
                     self.recordContainerComplete()
@@ -250,9 +248,7 @@
                 let rows = try fileIds.compactMap {
                     try store.item(domainId: domainId, fileId: $0)
                 }
-                observer.didEnumerate(
-                    rows.map { EnumeratedItem(row: $0, domainIdentifier: domainIdentifier) }
-                )
+                observer.didEnumerate(decorated(rows))
                 let next = fileIds.count == pageSize ? fileIds.last : nil
                 observer.finishEnumerating(upTo: encodePage(driveToken: next))
             } catch {

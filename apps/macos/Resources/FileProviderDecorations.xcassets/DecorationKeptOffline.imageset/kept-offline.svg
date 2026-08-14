@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 18 18">
+  <!-- Kept offline. A rounded square: closed, solid, four-sided — distinct from the
+       needs-attention triangle and from the system's cloud and pie at every size, and it is the
+       shape `design/mocks/html/finder-item-states.html` draws.
+       DESIGN.md: state is a shape, not a fill. This survives greyscale and 16pt, where hue is
+       barely readable and a border style is not a distinction at all — which matters here because
+       --lamp and --bad reduce to near-identical greys.
+       Colour: --lamp, which DESIGN.md reserves for materialization and pinned state. -->
+  <rect x="2" y="2" width="14" height="14" rx="3.5" fill="#AD5615"/>
+</svg>

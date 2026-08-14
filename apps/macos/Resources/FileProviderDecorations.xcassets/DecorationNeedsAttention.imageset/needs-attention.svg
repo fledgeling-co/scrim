@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 18 18">
+  <!-- Needs attention. A triangle: three sides, a point at the top, and an outline nothing else
+       in the set or in the system's own glyphs shares — which is what lets it be told from
+       kept-offline in the greyscale sheet AC9 requires, where --bad and --lamp are near-identical
+       greys. It is the shape `design/mocks/html/finder-item-states.html` draws.
+       Colour: --bad. -->
+  <path d="M9 2 L17 16 H1 Z" fill="#B4372E"/>
+</svg>

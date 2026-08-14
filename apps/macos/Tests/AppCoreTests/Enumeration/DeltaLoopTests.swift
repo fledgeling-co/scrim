@@ -720,13 +720,18 @@ final class DeltaLoopTests: XCTestCase {
 
     /// The vocabulary has to be complete now, or SCR-0015 / SCR-0007 / SCR-0017 need a schema
     /// change to write theirs.
+    ///
+    /// `attention` arrived later anyway (SCR-0009), and it is the case that shows the reserve was
+    /// worth having: adding it cost one enum case and one forward-only migration rather than a
+    /// fork of this table. The literal list is kept — it is what makes an accidental addition
+    /// visible here rather than only in the CHECK constraint.
     func testEveryDownstreamReasonIsWritableWithoutASchemaChange() throws {
         for reason in WorkingSetReason.allCases {
             try store.addWorkingSetReason(domainId: domain, fileId: "f-\(reason.rawValue)", reason: reason)
         }
         XCTAssertEqual(
             Set(WorkingSetReason.allCases.map(\.rawValue)),
-            ["materialized", "pinned", "pending_upload", "conflict", "favorite", "recent"]
+            ["materialized", "pinned", "pending_upload", "conflict", "favorite", "recent", "attention"]
         )
         XCTAssertEqual(
             try store.workingSetPage(domainId: domain, after: nil, limit: 20).count,

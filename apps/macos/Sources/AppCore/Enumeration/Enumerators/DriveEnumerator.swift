@@ -38,6 +38,29 @@
 
         public func invalidate() {}
 
+        /// SCR-0009 clause 13 — rows to items, carrying their decorations.
+        ///
+        /// **Every item the extension emits goes through here.** A decoration change is a metadata
+        /// change and reaches Finder by the item being re-read, so an emit path that skipped this
+        /// would return an item with no badge and no error — indistinguishable, from outside, from
+        /// an item that has nothing to show.
+        ///
+        /// Three statements per page, not per item (A5, and SCR-0005 AC8's page budget). A
+        /// failure to read is not a failure to enumerate: the row is still the user's file, so it
+        /// is emitted undecorated rather than dropped.
+        func decorated(_ rows: [Item]) -> [EnumeratedItem] {
+            let inputs =
+                (try? StoreDecorationSource(store: store).inputs(domainId: domainId, rows: rows))
+                ?? [:]
+            return rows.map { row in
+                EnumeratedItem(
+                    row: row,
+                    domainIdentifier: domainIdentifier,
+                    decorations: inputs[row.fileId].map(DecorationResolver.decorations(for:)) ?? []
+                )
+            }
+        }
+
         public func enumerateItems(
             for observer: NSFileProviderEnumerationObserver,
             startingAt page: NSFileProviderPage
@@ -155,7 +178,7 @@
                     // it now is. A row that has since gone is reported as a deletion rather than
                     // skipped, so the system does not keep an item nothing can describe.
                     if let row = (try? store.item(domainId: domainId, fileId: entry.fileId)) ?? nil {
-                        updates.append(EnumeratedItem(row: row, domainIdentifier: domainIdentifier))
+                        updates.append(contentsOf: decorated([row]))
                     } else if let identifier = identifier(for: entry) {
                         deletions.append(identifier)
                     }
@@ -289,7 +312,7 @@
                 addingContainersEnumerated: 0,
                 lastPageSize: pageSize
             )
-            return rows.map { EnumeratedItem(row: $0, domainIdentifier: domainIdentifier) }
+            return decorated(rows)
         }
 
         /// Counts this container as enumerated once its last page has gone out, which is what

@@ -27,6 +27,22 @@ public protocol StoreReading: StoreBacked {
         -> [Command]
     func workingSetReasons(domainId: String, fileId: String) throws -> Set<WorkingSetReason>
     func workingSetPage(domainId: String, after: String?, limit: Int) throws -> [String]
+    /// The members holding **one** reason — the sweep clause 20's index exists for. A feature that
+    /// clears its own reason has to be able to find what it granted; `workingSetPage` answers
+    /// membership, which is the disjunction, and cannot.
+    func workingSetPage(
+        domainId: String,
+        reason: WorkingSetReason,
+        after: String?,
+        limit: Int
+    ) throws -> [String]
+    /// SCR-0009 A5 — the two per-item reads a decoration is resolved from, in **batch** form.
+    ///
+    /// Batch because the caller is an enumeration page: a 1,000-row page resolving decorations one
+    /// item at a time would issue 2,000 statements where two will do, and SCR-0005 AC8's page
+    /// budget is what that spends. Neither adds a network call (A5).
+    func pinMembers(domainId: String, fileIds: [String]) throws -> Set<String>
+    func errorClasses(domainId: String, fileIds: [String]) throws -> [String: Set<ErrorClass>]
     func syncSettings(domainId: String) throws -> SyncSettings
     func syncStatus(domainId: String) throws -> SyncStatus?
     func changeJournalPage(domainId: String, afterGeneration: Int64, limit: Int) throws
@@ -269,6 +285,107 @@ extension StoreReading {
         }
     }
 
+    /// The members holding one reason, ordered by `file_id` (R19). Served by
+    /// `working_set_on_domain_reason`, the index clause 20 created for exactly this sweep.
+    public func workingSetPage(
+        domainId: String,
+        reason: WorkingSetReason,
+        after: String? = nil,
+        limit: Int = StoreTuning.defaultPageSize
+    ) throws -> [String] {
+        let limit = try Paging.validate(limit)
+        return try store.read { db in
+            var sql = """
+                SELECT file_id FROM working_set_membership
+                WHERE domain_id = ? AND reason = ?
+                """
+            var arguments: [DatabaseValueConvertible?] = [domainId, reason.rawValue]
+            if let after {
+                sql += " AND file_id > ?"
+                arguments.append(after)
+            }
+            sql += " ORDER BY file_id LIMIT \(limit)"
+            return try String.fetchAll(db, sql: sql, arguments: StatementArguments(arguments))
+        }
+    }
+
+    /// SCR-0009 clause 10 — which of these items are in the durable pin set, directly or by
+    /// inheritance?
+    ///
+    /// `pin_membership` already carries both: a pin root is a member of itself, and every
+    /// descendant is attributed to the root that put it there. So this is one indexed lookup and
+    /// never an ancestor walk — the walk would need the parent chain, which a Drive item does not
+    /// carry beyond one hop.
+    ///
+    /// Deliberately **not** `items.is_materialized`: that is a cache macOS owns and may drop at
+    /// any moment, and a badge that followed it would promise something we do not control.
+    public func pinMembers(domainId: String, fileIds: [String]) throws -> Set<String> {
+        guard !fileIds.isEmpty else { return [] }
+        return try store.read { db in
+            var found = Set<String>()
+            for chunk in Paging.chunked(fileIds) {
+                let placeholders = chunk.map { _ in "?" }.joined(separator: ", ")
+                found.formUnion(
+                    try String.fetchAll(
+                        db,
+                        sql: """
+                            SELECT DISTINCT file_id FROM pin_membership
+                            WHERE domain_id = ? AND file_id IN (\(placeholders))
+                            """,
+                        arguments: StatementArguments([domainId] + chunk)
+                    )
+                )
+            }
+            return found
+        }
+    }
+
+    /// SCR-0009 clause 8 — the durable error conditions recorded against these items.
+    ///
+    /// A set per item rather than a row: `errors` is unique on `(domain_id, file_id, class)`, so
+    /// an item can be carrying several conditions at once and which of them a badge names is the
+    /// caller's decision, not the store's. An item with no error is absent from the result rather
+    /// than present with an empty set — "no row" and "a row that says nothing" are the same fact
+    /// and only one of them should be representable.
+    public func errorClasses(
+        domainId: String,
+        fileIds: [String]
+    ) throws -> [String: Set<ErrorClass>] {
+        guard !fileIds.isEmpty else { return [:] }
+        return try store.read { db in
+            var byFile: [String: Set<ErrorClass>] = [:]
+            for chunk in Paging.chunked(fileIds) {
+                let placeholders = chunk.map { _ in "?" }.joined(separator: ", ")
+                let rows = try Row.fetchAll(
+                    db,
+                    sql: """
+                        SELECT file_id, error_class FROM errors
+                        WHERE domain_id = ? AND file_id IN (\(placeholders))
+                        """,
+                    arguments: StatementArguments([domainId] + chunk)
+                )
+                for row in rows {
+                    let fileId: String = row["file_id"]
+                    // An unrecognised class from a newer build is dropped rather than guessed at:
+                    // the caller's question is "does this item badge", and inventing a class to
+                    // answer it would badge on a value this build cannot interpret.
+                    guard let errorClass = ErrorClass(rawValue: row["error_class"]) else { continue }
+                    byFile[fileId, default: []].insert(errorClass)
+                }
+            }
+            return byFile
+        }
+    }
+
+    /// The one-item forms, in terms of the batch ones so there is a single query to be wrong.
+    public func isPinMember(domainId: String, fileId: String) throws -> Bool {
+        try !pinMembers(domainId: domainId, fileIds: [fileId]).isEmpty
+    }
+
+    public func errorClasses(domainId: String, fileId: String) throws -> Set<ErrorClass> {
+        try errorClasses(domainId: domainId, fileIds: [fileId])[fileId] ?? []
+    }
+
     /// The poll interval, defaulted rather than optional: a domain with no row polls at
     /// `SyncSettings.defaultPollIntervalSeconds`, which is what the mock's default says, and the
     /// delta loop must never have to decide what "no setting" means.
@@ -356,5 +473,12 @@ enum Paging {
             )
         }
         return limit
+    }
+
+    static func chunked(_ fileIds: [String]) -> [[String]] {
+        let size = StoreTuning.maximumBoundIdentifiers
+        return stride(from: 0, to: fileIds.count, by: size).map {
+            Array(fileIds[$0..<min($0 + size, fileIds.count)])
+        }
     }
 }
