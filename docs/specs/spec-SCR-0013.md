@@ -228,14 +228,29 @@ not automatable in this repo's harness (`docs/TESTING.md` — the macOS lane is 
 `AppCore`, with no UI or extension-host runner).
 
 - **AC1** **[device]** — On a macOS 26 host with a registered domain, a system search for a
-  distinctive term returns a Drive item that has never been materialized, and that item's
-  `isDownloaded` is still false afterwards. Recorded as: the search result screenshot plus the
-  item's `NSFileProviderItem` state read through the extension's own diagnostics, since
-  `isDownloaded` is not readable from a unit test.
-- **AC2** — A unit test asserts the translator turns `report q3` into a `q=` expression containing
-  a filename match, a full-text match and a non-trashed constraint. The exact operator spellings
-  are fixed by A2 at implementation time; until then this AC asserts the *shape*, and the test is
-  updated with the confirmed operators in the same change that confirms them.
+  distinctive term returns a Drive item that has **never been materialized**; the `fetchContents`
+  spy records zero invocations for it (AC14); and the item is still **absent from
+  `enumeratorForMaterializedItems`** afterwards. Recorded as the search-result screenshot plus those
+  two observations.
+
+  **The `isDownloaded` half is deleted because it cannot fail.** The header: *"When using
+  `NSFileProviderReplicatedExtension`, downloaded and downloading are ignored, as they can be
+  inferred from the result of calls to `fetchContentsForItemWithIdentifier`."* SCR-0004 clause 1
+  requires a replicated extension, and SCR-0009 clause 5 struck the same mechanism for the same
+  reason. Asserting an ignored property proves nothing about datalessness.
+- **AC2** — A unit test asserts the translator turns `report q3` into a `q=` expression that is the
+  **union** of a filename match and a full-text match, ANDed with the non-trashed constraint — i.e.
+  `(name contains '…' or fullText contains '…') and trashed = false`. **The boolean is asserted
+  explicitly, not left to "shape".** An earlier form asked only that the expression *contain* a
+  filename match, a full-text match and a non-trashed constraint, which both of these satisfy:
+
+      (name contains 'report q3' and fullText contains 'report q3' and trashed = false)
+      (name contains 'report q3' or  fullText contains 'report q3' and trashed = false)
+
+  The AND form is a **silent empty search** for every file that matches only one side — precisely
+  the brief's acceptance sketch. The operator spellings were already first-party; what was actually
+  open was the boolean, and Google's own examples combine `name` and `fullText` with explicit
+  `and` / `or` / `not`.
 - **AC3** — A unit test asserts `it's a "test" \ file` survives a translate-then-tokenize round
   trip back to the identical string (the R6 oracle). A fuzz case over control characters, quotes,
   backslashes and the empty string asserts the same round-trip property or an explicit
@@ -243,7 +258,9 @@ not automatable in this repo's harness (`docs/TESTING.md` — the macOS lane is 
 - **AC4** — A test drives the enumerator against a stub observer whose
   `maximumNumberOfResultsPerPage` is 10 with a stub Drive returning 50 rows, and asserts no single
   `didEnumerateSearchResults:` call exceeds 10.
-- **AC5** — A test asserts every emitted `nextPage` is ≤ 500 bytes.
+- **AC5** — A test asserts every emitted `nextPage` is ≤ 500 bytes **over a fixture that forces at
+  least two pages**, so at least one non-`nil` `nextPage` is actually emitted. Without that, an
+  implementation that always finishes with `nil` emits no page at all and passes vacuously.
 - **AC6** — A test asserts a two-page stub result set resumes on the second page with the recorded
   `nextPageToken` and issues exactly two `files.list` calls.
 - **AC7** — A test asserts that after the R14 terminal flag is set, no observer method is invoked,
@@ -256,9 +273,14 @@ not automatable in this repo's harness (`docs/TESTING.md` — the macOS lane is 
 - **AC10** — A test asserts a stubbed 429 and a stubbed `403 userRateLimitExceeded` each finish via
   `finishEnumeratingWithError:` with `NSFileProviderError.Code.serverUnreachable`, and that no
   further page is requested.
-- **AC11** — A test asserts a Workspace-native row (no `size`) maps to a result whose
-  `documentSize` is nil, and that a row with no `createdTime` maps to a nil `creationDate` rather
-  than a substituted date.
+- **AC11** — A test asserts a row with **no `size`** maps to a nil `documentSize`, and a row with no
+  `createdTime` maps to a nil `creationDate` rather than a substituted date. The nil-when-absent
+  mapping is unchanged, but **a Workspace-native row is no longer the right fixture for it**:
+  Google's current File schema says `size` is "Size in bytes of blobs **and Google Workspace editor
+  files**. Won't be populated for files that have no size, like shortcuts and folders." The corpus
+  this spec followed said otherwise. Use a shortcut or a folder as the no-size fixture. The test must
+  also run against the R5 field mask rather than the default field set, or it only exercises the
+  default-list hole.
 - **AC12** — A test asserts a search result identifier for an item absent from the local store is
   persisted, and that `item(for:)` subsequently resolves it.
 - **AC13** — Two halves, because the runtime half cannot be run on this machine (host is macOS
