@@ -9,7 +9,7 @@
 | SCR-0005 | Listing Drive and tracking changes | Ready for work |
 | SCR-0006 | Opening a cloud-only file | Ready for work |
 | SCR-0007 | Saving, creating, moving and deleting | Ready for work |
-| SCR-0008 | The menu bar control plane | Running |
+| SCR-0008 | The menu bar control plane | Merged |
 | SCR-0009 | The states macOS does not draw | Ready for work |
 | SCR-0010 | The right-click menu | Ready for work |
 | SCR-0011 | Google Docs, Sheets and Slides | Ready for work |
