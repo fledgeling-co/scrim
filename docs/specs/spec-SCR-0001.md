@@ -29,6 +29,13 @@ answer.
   commands such as `pauseDomain` / `pinRoot` / `unpinRoot` / `retryTransfer` — is
   `openai-gpt56.md` §1.2 at **Medium Confidence**, and is explicitly an INFERENCE there, not an
   Apple statement.
+- **"The extension" is not one process.** The same `openai-gpt56.md` §1.2 paragraph states, at High
+  Confidence, that *"a File Provider extension instance is created per domain"*. With one database
+  file for all domains (Assumption 3), the concurrent-writer set is therefore one host process plus
+  **N extension instances, one per signed-in Google account** — not two processes. "Single logical
+  writer" is a statement about *which role* writes which tables, and carries no implication that
+  only one OS process writes at a time. Every requirement, spike and acceptance criterion below is
+  written against N ≥ 2 extension writers.
 - **The contested point.** `gemini.md` §1 calls shared SQLite (GRDB) across the App Group "the
   industry standard" and supplies a WAL tuning table (`journal_mode=WAL`, `synchronous=NORMAL`,
   `BEGIN IMMEDIATE`, PASSIVE/TRUNCATE checkpointing). `claude-local.md` §1.3 returns
@@ -39,10 +46,19 @@ answer.
   across two sandboxed processes needs the `-shm` file and **write access to the directory, not
   just the file**. `SYNTHESIS.md` lists this as disagreement 3 and says "resolve empirically".
 - **Unbounded `-wal` growth is the named failure mode.** `gemini.md` §1 reports a `-wal` file
-  reaching 7 GB, and asserts macOS throttles sustained background writes to ~24.86 KB/sec, killing
-  the offender. Provenance is weak — `gemini.md` Evidence Table sources both to community forums
-  (StackOverflow 2013; a Cursor forum thread, May 2026), and `SYNTHESIS.md` rates this backend
-  "Mixed". Treated here as a hazard to bound by our own measurement, never as a number to design to.
+  reaching 7 GB, and separately asserts that macOS throttles **background inactive applications** to
+  ~24.86 KB/sec of sustained writes and force-kills an extension that exceeds it via a WAL "write
+  storm". The two claims have different, and both weak, provenance, and the difference matters:
+  - the 7 GB figure is the only one with an Evidence Table row in `gemini.md`, and that row is
+    community-forum sourced (StackOverflow, Nov 2013; a Cursor forum thread, May 2026);
+  - the ~24.86 KB/sec throttle has **no Evidence Table row at all**. Its inline `[cite: 15]`
+    resolves to an unattributed `vertexaisearch` grounding redirect with no named publisher or date,
+    so it is weaker than a forum post, not equal to one.
+
+  `SYNTHESIS.md` rates this backend "Mixed". Neither number is designed to here; both are hazards to
+  bound by our own measurement. Note also that gemini scopes the throttle to *background inactive
+  applications*, and whether a `fileproviderd`-hosted extension servicing a Finder request is ever
+  in that state is itself unestablished (carried in Open questions).
 - **No published limits to design against.** `openai-gpt56.md` §1.13 returns INSUFFICIENT_EVIDENCE
   for any public memory limit, CPU quota or callback deadline for File Provider extensions;
   `SYNTHESIS.md` ("What nobody knows") says the widely-cited 20 MB figure is iOS-scoped and Apple's
@@ -60,24 +76,41 @@ answer.
 
 ## Requirements
 
-1. **Spike first, and gate on it.** Before the access layer is built out, run a two-process spike
-   that exercises a WAL database in the App Group container from two sandboxed processes of this
-   team concurrently, and record a written verdict: shared WAL viable, or fall back to R20. The
-   spike must cover concurrent reads during a write, writer serialization, `-shm` creation, and
-   survival of a `SIGKILL` on the writer mid-transaction.
-2. **Location.** The database, its `-wal` and its `-shm` live in a single directory inside the App
-   Group container shared by host and extension, with both targets holding
-   `com.apple.security.application-groups` and write access to that **directory**
-   (`claude-local.md` §1.3). No state file lives in either target's private container.
+1. **Spike first, and gate on it.** Before the access layer is built out, run a spike that exercises
+   a WAL database in the App Group container concurrently from **three sandboxed, App-Group-entitled
+   processes of this team** — one host-role and two extension-role, matching the per-domain instance
+   count of a two-account install — and record a written verdict at
+   `docs/spikes/SCR-0001-wal-spike.md`: shared WAL viable, or fall back to R20. The verdict names the
+   macOS build, the hardware, the measured numbers behind it, and the date. The spike must cover
+   concurrent reads during a write, writer serialization across the three processes, `-shm` creation
+   and visibility from a process that did not create it, and survival of a `SIGKILL` on a writer
+   mid-transaction. The spike processes must be **signed, sandboxed and carrying
+   `com.apple.security.application-groups`**; an unsandboxed helper writing to a plain temp directory
+   does not exercise the mechanic under test (`claude-local.md` §1.3 — sandbox-mediated directory
+   write access for `-shm`) and cannot produce a verdict.
+2. **Location (shared-WAL branch).** On the R1-viable branch: the database, its `-wal` and its `-shm`
+   live in a single directory inside the App Group container shared by host and every extension
+   instance, with all targets holding `com.apple.security.application-groups` and write access to
+   that **directory** (`claude-local.md` §1.3), and no sync state lives in any target's private
+   container. On the R20 fallback branch each process owns a store in its own container by
+   construction; the invariant that survives both branches is that **no state is authoritative only
+   in memory**, and that credential material never lands in any store (R16).
 3. **Connection configuration.** Every connection opens with `journal_mode=WAL`,
    `synchronous=NORMAL`, `foreign_keys=ON`, a non-zero `busy_timeout`, and an explicit
    `wal_autocheckpoint`; every write transaction begins `BEGIN IMMEDIATE` (`gemini.md` §1 tuning
-   table). The chosen values are constants in one place, not scattered at call sites.
-4. **Writer discipline.** The extension is the sole writer of sync-state tables (items, anchors,
-   transfers, pins, conflicts, errors). The host writes only to the command table and reads
-   everything else. The access layer enforces this: a host-role handle exposes no write API for
-   sync-state tables, and all state transitions go through one transaction coordinator in shared
-   code (`openai-gpt56.md` §1.2).
+   table). The chosen values are constants in one place, not scattered at call sites. `NORMAL` is a
+   deliberate durability trade: in WAL mode it survives process termination — which is what AC3
+   asserts — but a kernel panic or power loss may lose the most recent commits. The store therefore
+   treats Drive as the recovering authority for anything lost that way (SCR-0014), and no requirement
+   here may be read as promising commit durability across an OS crash.
+4. **Writer discipline.** Only extension-role handles write the sync-state tables (items, anchors,
+   transfers, pins, conflicts, errors); the host-role handle writes only the command table and
+   reaches every other table through read APIs. This is a discipline over *roles*, not over
+   processes: with an extension instance per domain (Context & evidence), several extension-role
+   writers run at once, so every sync-state write is domain-scoped and each state transition goes
+   through one transaction coordinator in shared code (`openai-gpt56.md` §1.2). The access layer
+   enforces the role split in the type system: the host-role handle has no write member for
+   sync-state tables to call.
 5. **`items`.** Keyed by the Drive `fileId` as the stable identity — never a path
    (`SYNTHESIS.md`). Carries parent id, name, mime type, remote modified time, remote size,
    Drive `version`, a content-version token, trashed/shortcut flags, a
@@ -85,9 +118,13 @@ answer.
    columns are a cache of what macOS is authoritative about, and are labelled as such in the schema
    comment.
 6. **Blob-only checksum columns.** `md5_checksum` and `sha256_checksum` are nullable and are
-   **null for every Workspace-native document** — those carry no `md5Checksum`, `sha256Checksum` or
-   `headRevisionId` (`SYNTHESIS.md`; `openai-gpt56.md` §1.8). No code path may treat a null checksum
-   as a corruption signal.
+   **null for every Workspace-native document** — Docs Editors files carry no `md5Checksum`
+   ("only applicable to files with binary content"), no `sha256Checksum` (excluded for "Docs Editors
+   or shortcut files") and no `headRevisionId` ("currently only available for files with binary
+   content"), all quoted from the Drive v3 `files` reference in `claude-local.md` §2.4 and its
+   Evidence Table. (`openai-gpt56.md` §1.5 states only the narrower point that `md5Checksum` applies
+   to binary content; it is not the source for the three-way absence.) No code path may treat a null
+   checksum as a corruption signal.
 7. **`sync_anchors`.** One row per domain per enumerator scope, storing the serialised Drive
    `startPageToken` as the File Provider sync anchor (`claude-local.md` §1.4), with the time it was
    obtained and a validity flag so an expired token can be marked rather than deleted.

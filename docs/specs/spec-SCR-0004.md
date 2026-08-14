@@ -24,22 +24,38 @@ No "current account" concept may exist anywhere in the product.
 - **One extension instance per domain.** `claude-local.md` §1.2 and `gemini.md` §1 ("Domain Lifecycle
   and Management Mechanics") both state the system spawns a separate extension instance per
   registered domain, isolating per-account execution.
-- **Recommended lifecycle ordering** — OAuth → domain create → extension init from App Group →
-  root enumeration → token validation; removal pauses scheduling, clears auth, then removes with an
-  explicit preservation policy — is `openai-gpt56.md` §1.3 step list, adopted here.
-- **Re-registration semantics, verified against the shipping SDK** (`MacOSX.sdk/System/Library/
-  Frameworks/FileProvider.framework/Headers/NSFileProviderManager.h`, read 2026-08-15). The
-  `addDomain` doc comment carries two statements that the research reports each capture only half of:
+- **Sign-in lifecycle ordering** — OAuth → domain create → extension init from App Group → root
+  enumeration → token validation — is `openai-gpt56.md` §1.3 step list, adopted verbatim.
+  **The removal ordering deliberately diverges from that list and is not adopted.** §1.3 step 9 is
+  "pauses transfer scheduling, marks the domain as disconnecting, *clears auth*, then removes the
+  domain". Clause 16 removes the domain *before* clearing auth, because between the two steps the
+  extension is still live and a token-less extension answers the system's teardown traffic with
+  authentication failures it cannot recover from. The divergence is a judgement call against a
+  source marked High Confidence, is untested, and is called out here so a later reviewer does not
+  read clause 16 as a transcription error.
+- **Re-registration semantics.** Two facts are quoted verbatim from the shipping SDK
+  (`MacOSX.sdk/System/Library/Frameworks/FileProvider.framework/Headers/NSFileProviderManager.h`,
+  read 2026-08-15); the reconciliation between them is **inference, not verification**:
   1. "If a domain with the same identifier already exists, `addDomain` will update the display name
      and hidden state of the domain and succeed."
   2. "When the domain is backed by a `NSFileProviderReplicatedExtension`, the system will create a
      disk location where the domain will be replicated. **If that location already exists on disk
      this call will fail with the code `NSFileWriteFileExistsError`.**"
 
-  So `gemini.md` §1 and `perplexity.md` are right that `NSFileWriteFileExistsError` is a real
-  production failure, but wrong about the trigger: a plain app update over a live domain is an
-  *update-and-succeed*, while a stale replication directory left by a reinstall or an interrupted
-  removal is the case that throws. Both paths are specified below.
+  A live registered domain necessarily has its replication directory on disk, so read literally the
+  two sentences conflict. **INFERENCE (unverified):** sentence 1 governs when the domain is
+  registered and sentence 2 governs when only the directory survives — a reinstall, or a removal
+  interrupted after deregistration. Nothing in the header states this. It is nevertheless the
+  load-bearing assumption under clauses 8, 9 and 21 and under AC4 and AC5; **AC5 is the experiment
+  that settles it**, and if re-adding a live domain in fact throws, clause 8's update path collapses
+  into the repair path of clause 21 and the two must be merged before implementation continues.
+
+  Against that reading, both research reports are wrong about the trigger and in opposite
+  directions: `gemini.md` §1 attributes the error to an extension binary updated over a live domain
+  (sentence 1 says that succeeds), and `perplexity.md` attributes it to identifier collision —
+  "If the identifier conflicts with an existing domain, the system reports an error such as
+  NSFileWriteFileExistsError, enforcing uniqueness" — which sentence 1 contradicts outright. Neither
+  claim is used here.
 - **Removal modes** are `NSFileProviderManager.DomainRemovalMode` with exactly three cases, verified
   in `NSFileProviderManager.h`: `removeAll` (0), `preserveDirtyUserData` (1),
   `preserveDownloadedUserData` (2). `removeDomain(_:mode:completionHandler:)` is `macos(12.0)`
@@ -49,9 +65,15 @@ No "current account" concept may exist anywhere in the product.
 - **Testing-mode entitlement.** `claude-local.md` §6.1 quotes Apple: "you must remove it before you
   submit your app to TestFlight or the Mac App Store", and "The system registers the domain's testing
   mode when you add the domain… You can't change the test mode after you add the domain."
-- **Shared Drives are containers, not domains.** `openai-gpt56.md` §1.4 places "My Drive, Shared
-  Drives, Shared with me" under the account's `.rootContainer`. That settles the brief's first open
-  question and keeps one domain per account.
+- **Shared Drives are containers, not domains — a product decision, not a settled research finding.**
+  `openai-gpt56.md` §1.4's container table places "My Drive, Shared Drives, Shared with me" under the
+  account's `.rootContainer`, which is the layout adopted here. It does not settle the brief's first
+  open question, and the spec should not be read as claiming it does: §1.3 of the same report says
+  "Create one `NSFileProviderDomain` per Drive account **or per account-plus-root configuration**",
+  and `perplexity.md` names "separate 'My Drive' and Shared Drives" as a legitimate domain split.
+  One domain per account is chosen because a per-Shared-Drive domain multiplies sidebar entries with
+  the number of Drives the user belongs to, and because domain identity is minted at sign-in
+  (clause 2) whereas Shared Drive membership changes server-side without a local event. See A1.
 - **Design authority.** `DESIGN.md` — copy is about Drive and this Mac, never our sync engine;
   headings are claims; never blame the user. Mocks: `design/mocks/html/finder-sidebar-location.html`
   (two always-mounted entries, never a switcher), `settings-accounts.html`,
@@ -63,16 +85,30 @@ No "current account" concept may exist anywhere in the product.
 
 1. `apps/macos/project.yml` gains a File Provider extension target whose principal class adopts
    `NSFileProviderReplicatedExtension`, bundle id `app.scrim.mac.fileprovider`, deployment target
-   macOS 14.0, embedded in the `Scrim` app target.
+   macOS 14.0, embedded in the `Scrim` app target. 14.0 is the repo's existing
+   `project.yml` deployment target and is kept rather than raised: `SYNTHESIS.md` advises "target the
+   macOS 15 API set", but every symbol this spec uses is `macos(12.0)` or earlier
+   (`removeDomain(_:mode:)`, `disconnect`/`reconnect`, `NSFileProviderDomainDidChange`), and the only
+   macos(15.0) File Provider surface — `NSFileProviderKnownFolders` / `supportedKnownFolders`
+   (`FILEPROVIDER_API_AVAILABILITY_DESKTOP`) and the external-volume initialiser — is explicitly out
+   of scope. Raising the floor is a separate decision that costs supported OS versions and buys this
+   spec nothing.
 2. The domain identifier is a stable per-account UUID minted at first sign-in and persisted in the
    shared store (SCR-0001). It is never the email address, never a Drive user id, and never derived
    from anything the user can change.
-3. The identifier must contain no character from the set `[/:]` (`NSFileProviderDomain.h`). A UUID
-   string satisfies this; the constructor enforces it and rejects otherwise.
+3. The identifier must contain no character from the set `[/:]` — documented on both
+   `NSFileProviderDomain` initialisers (`NSFileProviderDomain.h`) as a caller obligation, **not**
+   validated by the framework. A UUID string satisfies it; our own factory for the domain identifier
+   asserts it and refuses to construct otherwise, so an identifier from a future non-UUID source
+   cannot reach `addDomain` unchecked.
 4. Domains are constructed with `NSFileProviderDomain(identifier:displayName:)` — the replicated
    initialiser. The non-replicated `pathRelativeToDocumentStorage` initialiser is not used.
-5. `displayName` is the account email address (e.g. `luke@rhodes.gg`); macOS renders it under
-   Locations prefixed by the app name, matching `finder-sidebar-location.html`.
+5. `displayName` is the account email address (e.g. `luke@rhodes.gg`). `finder-sidebar-location.html`
+   draws the sidebar row as "Scrim — luke@rhodes.gg"; that mock is our design intent, and **no
+   evidence in the corpus or the SDK establishes how macOS composes the visible string from
+   `displayName`**. Treat the app-name prefix as unverified system behaviour, assert only
+   `displayName` in tests (AC1), and confirm the rendered string by eye on first run rather than
+   writing product copy that depends on it.
 
 **Registration and launch reconciliation**
 
@@ -91,27 +127,57 @@ No "current account" concept may exist anywhere in the product.
 10. Adding a second account produces a second domain; both remain registered and mounted
     simultaneously. No code path deregisters one domain as a side effect of adding another.
 11. The app observes `NSFileProviderDomainDidChange` and re-reads domains on it, rather than caching
-    a domain list in memory. Neither process's in-memory list is authoritative.
+    a domain list in memory. Neither process's in-memory list is authoritative. The notification has
+    a precondition the header states plainly — "this notification starts to be posted only after
+    `+[NSFileProviderManager getDomainsWithCompletionHandler:]` is called" — so the launch
+    reconciliation of clause 7 must run before, or as part of, registering the observer; an observer
+    registered without a prior `getDomains` call receives nothing and fails silently.
 
 **Removal**
 
 12. Removing an account presents the dialog in `settings-accounts-remove.html` with two options,
     "Keep downloaded files on this Mac" (default) and "Remove downloaded files too", and shows the
-    on-disk byte total for the domain.
+    on-disk byte total for the domain. **The byte total is not computable inside this spec.** The
+    mock's "2.7 GB" requires summing the materialized set, which needs the materialized-set
+    enumerator and per-item sizes — SCR-0006 and SCR-0016, both in this spec's own out-of-scope list.
+    Until one of those lands, this spec ships the dialog with the size line omitted entirely rather
+    than showing a zero, a spinner, or a guess; a figure that is silently wrong about how much disk a
+    user is about to free is worse than no figure. The size line is a follow-up on SCR-0016.
 13. "Keep downloaded files on this Mac" calls `removeDomain(_:mode:.preserveDownloadedUserData)`.
 14. "Remove downloaded files too" calls `removeDomain(_:mode:.preserveDirtyUserData)`.
     `.removeAll` is never called from any user-initiated path, because items with unsynced local
-    changes must survive both choices.
-15. `removeAllDomainsWithCompletionHandler` is not called anywhere in the product.
-16. Removal sequence is: pause transfer scheduling for the domain → remove the domain → delete the
-    account's refresh token from the Keychain → delete its rows from the shared store. A failure at
-    any step leaves the account row present and marked as needing repair rather than half-deleted.
+    changes must survive both choices. **This makes the option's label and the mock's hint copy
+    ("Frees 2.7 GB. Everything remains in Google Drive.") inaccurate whenever dirty items exist**: the
+    mode preserves them, so the path frees less than the stated total and returns a non-`nil`
+    `preservedLocation` holding those items. Clause 17 applies to this path as much as to clause 13's.
+    The copy must therefore say what actually happens — "Frees the space used by downloaded copies.
+    Files with changes that haven't reached Drive are kept in a folder on this Mac." — and
+    `settings-accounts-remove.html` needs that revision before implementation. Whether the label can
+    honestly become "remove everything" depends on the first open question below.
+15. `removeAllDomainsWithCompletionHandler` is not called anywhere in the **product source**. The
+    XCTest target may not call it either (it would destroy a developer's other providers' domains);
+    fixture teardown removes only the domains the fixture itself added, by identifier, via
+    `removeDomain(_:mode:.removeAll)` — the one sanctioned `.removeAll` call site in the repository,
+    which is why AC11 is scoped to product source rather than repository-wide.
+16. Removal sequence is: `disconnect(reason:options:[])` on the account's manager → remove the domain
+    → delete the account's refresh token from the Keychain → delete its rows from the shared store.
+    A failure at any step leaves the account row present and marked as needing repair rather than
+    half-deleted, and the step reached is recorded so the repair path (clause 21) resumes rather than
+    restarts. The disconnection is non-temporary: `DisconnectionOptions.temporary` is documented for
+    "e.g. an update", where a non-temporary disconnection is "used in preparation of a log-out"
+    (`NSFileProviderManager.h`), which is this case. See the evidence section for why the domain is
+    removed before the token is cleared, against `openai-gpt56.md` §1.3.
 17. The `preservedLocation` URL returned by the removal completion is stored and surfaced as a
-    "Reveal in Finder" affordance in the post-removal confirmation. When it is `nil`, the affordance
-    is omitted rather than pointing at a guessed path.
+    "Reveal in Finder" affordance in the post-removal confirmation, on **both** removal paths. When
+    it is `nil`, the affordance is omitted rather than pointing at a guessed path. The parameter is
+    `_Nullable_result` in the header, so `nil` is a normal outcome and not an error.
 18. When any item in the domain has unsynced local changes, the dialog shows the count and states
     that those items are kept whichever option is chosen (`menubar-accounts.html`,
-    `settings-accounts-remove.html`).
+    `settings-accounts-remove.html`). **Like clause 12's byte total, the count is not computable
+    inside this spec** — it needs the pending set or a dirty-item table, which is SCR-0007. Until
+    that lands the dialog states the guarantee without the number ("Anything not yet uploaded is
+    kept, whichever option you choose"), which is true unconditionally and needs no data; the count
+    is a follow-up on SCR-0007.
 
 **Entitlements and build configuration**
 
@@ -119,52 +185,125 @@ No "current account" concept may exist anywhere in the product.
     `com.apple.security.network.client`, `com.apple.security.application-groups` and
     `keychain-access-groups`.
 20. `com.apple.developer.fileprovider.testing-mode` appears only in a Debug-only entitlements file.
-    The Release entitlements file does not contain it, and `domain.testingModes` is left at its
-    default (empty) in any build that is not Debug.
+    The Release entitlements file does not contain it. Any assignment to `domain.testingModes` is
+    enclosed in `#if DEBUG`, so the Release build contains no such assignment and the property keeps
+    its default of `[]` by construction rather than by convention — stated this way because "left at
+    its default in any build that is not Debug" quantifies over configurations and cannot be
+    asserted, whereas the compile-time guard is greppable (AC12) and enforced by the compiler.
 
 **Repair, disconnect, and status**
 
 21. An orphaned or unregisterable domain is presented as one repair row in Settings → Accounts with a
     single action that removes the stale domain (`.preserveDownloadedUserData`) and re-adds it. Copy
     names the fix and does not blame the user (`DESIGN.md`).
-22. Pause/resume for an account uses `disconnect(reason:options:)` / `reconnect()` on that account's
-    manager only. Pausing one account leaves the other syncing, as stated in `settings-accounts.html`.
+22. **Mechanism only, not the control.** Per-account pause/resume is implemented as
+    `disconnect(reason:options:completionHandler:)` / `reconnect(completionHandler:)` on that
+    account's `NSFileProviderManager` and nowhere else — no custom XPC command, no app-level "paused"
+    flag — and this spec owns that mechanism because it owns the per-domain manager. **The user-facing
+    pause control is not in this spec's scope and is not in the brief**: `settings-accounts.html`
+    offers Sign out / Sign in, not pause, and its only mention of pausing is the hint line "They sync
+    independently — pausing one does not pause the other". The control itself lives with the menu bar
+    (SCR-0008, `menubar-popover-paused.html`). What this spec guarantees is the isolation that hint
+    asserts: disconnecting one account's manager has no effect on another's.
 23. Settings → Accounts and the menu-bar Accounts popover render one row per registered domain, read
-    from `getDomainsWithCompletionHandler`, with per-account state. Neither surface offers an
-    account switcher, a "current account", or any control that unmounts one account to view another.
+    from `getDomainsWithCompletionHandler`. Neither surface offers an account switcher, a "current
+    account", or any control that unmounts one account to view another. Per-account *state* beyond
+    what a `NSFileProviderDomain` carries (`displayName`, `identifier`, `isDisconnected`,
+    `userEnabled`) is out of scope here — the mocks' item counts and byte totals come from SCR-0005
+    and SCR-0016, and the rows render without them until those land.
 
 ## Acceptance criteria
 
-An XCTest suite against a signed Debug build with the testing-mode entitlement, plus one
-release-configuration inspection, can assert all of the following.
+**Harness preconditions.** The suite runs against a signed Debug build carrying
+`com.apple.developer.fileprovider.testing-mode`, and every domain it registers is constructed with
+`testingModes = .alwaysEnabled` (`NSFileProviderDomainTestingModeAlwaysEnabled`). Without that mode a
+freshly added domain on macOS waits on user approval in System Settings and may report
+`userEnabled == NO`, which makes AC1–AC3, AC5 and AC9 flaky in a way that reads as a product bug.
+Testing modes are fixed at `add()` (see Risks), so this is set at construction or not at all.
+
+Each test owns its domains: identifiers are minted per test run, "exactly N domains" means N domains
+*with this run's identifiers* filtered out of whatever `getDomainsWithCompletionHandler` returns, and
+teardown removes only those (clause 15). Every assertion on domain state is made against a freshly
+fetched `NSFileProviderDomain` — the class is an immutable snapshot, so a retained instance never
+reflects a later `disconnect` or `displayName` update. `addDomain` and `removeDomain` completion
+handlers are the sync points; no assertion runs on a timer.
+
+Two criteria (AC6, AC7) cannot run until later specs land, and are marked as such rather than
+presented as gates on this one.
 
 - **AC1** After completing sign-in for account A, `getDomainsWithCompletionHandler` returns exactly
-  one domain whose `displayName` equals A's email and whose `identifier` equals the UUID persisted
-  in the shared store. (R2, R5, R6)
-- **AC2** After signing in account B, the call returns two domains; both have `isDisconnected == false`;
-  A's identifier is unchanged. (R10)
+  one domain bearing this run's identifiers; its `displayName` equals A's email and its `identifier`
+  equals the UUID persisted in the shared store. Asserted from the `addDomain` completion handler.
+  (R2, R5, R6)
+- **AC2** After signing in account B, the filtered set is two domains; both have
+  `isDisconnected == false` when re-fetched after B's `addDomain` completion; A's identifier is
+  unchanged. (R10)
 - **AC3** Relaunching the host app with both domains already registered completes launch with no
-  thrown error, and the domain count is still exactly two with unchanged identifiers. (R7, R8)
-- **AC4** With the domain's replication directory present on disk but the domain deregistered,
-  `add` returns `NSFileWriteFileExistsError`, the app does not crash, and the account row reports the
-  repair state. Invoking the repair action leaves exactly one registered domain for that account.
+  thrown error, and the filtered domain count is still exactly two with unchanged identifiers.
+  (R7, R8)
+- **AC4** Two assertions, because the first may not be forceable:
+  - **AC4a (integration, best-effort)** With the domain's replication directory present on disk but
+    the domain deregistered, `add` returns `NSFileWriteFileExistsError`, the app does not crash, and
+    the account row reports the repair state. Invoking the repair action leaves exactly one
+    registered domain for that account.
+  - **AC4b (unit, always runs)** The registration boundary is behind a seam that accepts an injected
+    error. Injecting `NSFileWriteFileExistsError` drives the account row to the repair state and
+    invoking repair issues exactly one `removeDomain(.preserveDownloadedUserData)` followed by one
+    `add` with the same identifier. AC4b is the gate; AC4a is run when the disk fixture can be
+    forced and its failure is investigated rather than treated as a product defect.
   (R9, R21)
-- **AC5** Changing an account's stored email and reconciling updates the existing domain's
-  `displayName` without changing its `identifier` and without a second domain appearing. (R8)
-- **AC6** Removing an account via "Keep downloaded files on this Mac" removes the domain, and every
-  file that was materialized before removal is readable at the returned `preservedLocation` with its
-  bytes intact. (R13, R17)
-- **AC7** With at least one item carrying unsynced local changes, removal via "Remove downloaded
-  files too" still leaves that item's local content readable. (R14)
+- **AC5** *This is the experiment that settles the re-registration inference in Context & evidence,
+  not merely a regression test.* Changing an account's stored email and reconciling calls `add` with
+  the same identifier against a **live registered** domain; the call succeeds, the existing domain's
+  `displayName` is updated, its `identifier` is unchanged, and no second domain appears. If instead
+  it returns `NSFileWriteFileExistsError`, the inference is wrong, clause 8's update path does not
+  exist, and clause 8 and clause 21 must be merged before implementation continues — record the
+  outcome in this spec either way. (R8)
+- **AC6 — deferred to SCR-0006.** "Every file that was materialized before removal is readable at
+  the returned `preservedLocation` with its bytes intact" cannot be asserted here: materializing a
+  file requires `fetchContents`, which is SCR-0006 and out of scope. What this spec asserts instead:
+  removal via "Keep downloaded files on this Mac" issues exactly one
+  `removeDomain(_:mode:.preserveDownloadedUserData)`, the completion returns without error, and the
+  returned `preservedLocation` — when non-`nil` — exists on disk and is readable. The bytes-intact
+  assertion is added to SCR-0006's suite. (R13, R17)
+- **AC7 — a spike, not a gate; blocked on SCR-0007.** "With at least one item carrying unsynced
+  local changes…" requires the upload/dirty machinery of SCR-0007. It is also the empirical answer to
+  the first open question below, and its failure would be a framework fact rather than a defect this
+  spec can fix. Run it once SCR-0007 lands; if `.preserveDirtyUserData` does not in fact preserve the
+  item, clause 14's mode is not the problem — the *copy* is, and the "Remove downloaded files too"
+  option must be relabelled or removed. Within this spec, assert only that "Remove downloaded files
+  too" issues exactly one `removeDomain(_:mode:.preserveDirtyUserData)` and never `.removeAll`. (R14)
 - **AC8** After a removal completes, no Keychain item and no shared-store row remains for that
-  account, and the other account's domain is still registered and connected. (R16)
-- **AC9** `disconnect(reason:)` on account A leaves A's domain with `isDisconnected == true` and B's
-  with `isDisconnected == false`. (R22)
-- **AC10** A build produced in the Release configuration has no
-  `com.apple.developer.fileprovider.testing-mode` key in the entitlements of either the app or the
-  extension binary (`codesign -d --entitlements`). (R20)
-- **AC11** A repository-wide search finds no call to `removeAllDomains` and no call site passing
-  `.removeAll`. (R14, R15)
+  account, and the other account's domain is still registered with `isDisconnected == false`.
+  Separately, injecting a failure at each of clause 16's four steps in turn leaves the account row
+  present, marked as needing repair, and recording the step reached — the ordering is the mitigation
+  for the worst failure state in this feature and nothing else asserts it. (R16)
+- **AC9** `disconnect(reason:options:[], completionHandler:)` on account A's manager, then re-fetching
+  domains, shows A's `isDisconnected == true` and B's `isDisconnected == false`; `reconnect` returns A
+  to `false`. (R22)
+- **AC10** Two reads, because the negative assertion alone passes vacuously — an unsigned or
+  ad-hoc-signed binary has no entitlements at all, and this repo injects `DEVELOPMENT_TEAM` from the
+  environment (`CLAUDE.md`) so a machine without credentials produces exactly that:
+  - **AC10a (source, always runs)** The Release `.entitlements` file for each of the two targets
+    contains `com.apple.security.app-sandbox` and `com.apple.security.application-groups` and does
+    **not** contain `com.apple.developer.fileprovider.testing-mode`. The positive keys are the
+    control: their absence means the file was not found or not parsed, and the test fails rather
+    than passing on an empty read.
+  - **AC10b (binary, runs where signing credentials exist)** `codesign -d --entitlements - --xml`
+    on the Release-configuration app and extension binaries parses to a non-empty plist that
+    contains `com.apple.security.app-sandbox` and does not contain the testing-mode key. A read that
+    yields no entitlements fails.
+  (R19, R20)
+- **AC11** A search over **product source** (excluding the test target) finds no call to
+  `removeAllDomains` and no call site passing `.removeAll`. The search asserts it matched the file
+  set it intended to — a grep over a tree with no Swift in it passes vacuously — by also finding the
+  expected `.preserveDownloadedUserData` and `.preserveDirtyUserData` call sites in the same pass.
+  Fixture teardown's single `.removeAll` in the test target is the sanctioned exception (R15).
+  (R14, R15)
+- **AC12** Every assignment to `testingModes` in the repository is lexically inside a `#if DEBUG`
+  block, asserted by the same source scan as AC11, with the same positive control. (R20)
+- **AC13** No `try!`, `as!` or force-unwrap appears on any path between launch and the
+  `addDomain`/`removeDomain` completion handlers, asserted by the source scan. (R9)
 
 ## Out of scope
 

@@ -111,24 +111,36 @@ no surface of its own.
 1. The extension principal class conforms to `NSFileProviderSearching`, guarded by
    `@available(macOS 26.0, *)`, and the project continues to build and run with a deployment
    target of macOS 14. Conformance alone does not enable the feature — R22 is the other half.
-2. On macOS 14 and 15 the extension does not conform to `NSFileProviderSearching` and every other
-   code path behaves identically to the pre-feature build.
+2. The conformance is declared on an `@available(macOS 26.0, *)` extension so the Swift runtime
+   does not report it below macOS 26, the protocol is weak-linked, and no search symbol is touched
+   at launch on macOS 14 or 15. Stated as behaviour rather than as "does not conform", because
+   conformance is a compile-time fact and only its runtime availability is observable. Every other
+   code path behaves identically to the pre-feature build. Not assertable in this repo's harness
+   on a macOS 26 host — AC13 covers the part that is.
 3. No user-visible affordance, settings row, onboarding line or marketing claim asserts Drive
    search on a host below macOS 26.
 4. `searchEnumeratorForStringSearchRequest:` returns immediately with an enumerator object and
    performs no network work on that call.
 5. Query translation converts `request.query` into a Drive `files.list` `q=` expression that
-   matches on filename and full text, and always constrains to non-trashed items in the domain's
-   own account.
-6. Translation escapes the query before interpolation: backslash and single-quote are escaped per
-   Drive query-string rules, and a query that cannot be safely escaped yields zero results rather
-   than an unescaped expression.
+   matches on filename and full text and constrains to non-trashed items. Account scoping is **not**
+   expressible in `q=`: the call is made with the credential bound to the requesting domain, and
+   that is what confines results to the right account (R23).
+6. Translation escapes the query before interpolation per Drive's query-string rules, and a query
+   that cannot be safely escaped yields zero results rather than an unescaped expression.
+   "Safely escaped" is defined operationally: the emitted expression, parsed by the translator's
+   own tokenizer, must round-trip to exactly the original query string, and the tokenizer is the
+   test oracle for AC3. Backslash and single-quote are the two characters Drive documents as
+   requiring escapes; the escape set is confirmed against Drive's first-party guide alongside A2.
 7. A query shorter than the minimum length (assumption A3) returns an immediate empty page and
    spends no quota.
 8. The enumerator issues at most one in-flight `files.list` request at a time per enumerator.
-9. Results are converted to `NSFileProviderSearchResult` values populated from the `files.list`
-   response fields only; `documentSize` is nil when Drive returns no `size` (Workspace-native
-   items), and `contentType` is derived from the Drive MIME type.
+9. Results are mapped onto an extension-owned type conforming to `NSFileProviderSearchResult`
+   (the framework declares a protocol, not a constructible value), populated from the `files.list`
+   response fields only. `documentSize` is nil when Drive returns no `size` (Workspace-native
+   items); the other nullable fields — `creationDate`, `contentModificationDate`, `lastUsedDate` —
+   are nil when absent rather than defaulted. `contentType` is non-null in the protocol, so a Drive
+   MIME type with no `UTType` mapping falls back to `.data` rather than crashing or dropping the
+   row.
 10. `didEnumerateSearchResults:` is never called with more than `observer.maximumNumberOfResultsPerPage`
     results in a single page enumeration; the extension slices its own batch to that bound before
     delivering it.
@@ -139,8 +151,14 @@ no surface of its own.
     `finishEnumeratingUpToPage:nil`.
 13. `enumerateSearchResultsForObserver:startingAtPage:` resumes from a supplied page by decoding
     the stored page token, without re-issuing earlier pages.
-14. `invalidate` cancels the in-flight `URLSession` task and any pending debounce timer, and no
-    observer callback is made after `invalidate` returns.
+14. `invalidate` cancels the in-flight `URLSession` task and any pending debounce timer. The
+    header requires only that the extension "cancel any outstanding requests and cleanup
+    resources"; the no-callback-after-invalidate rule below is **ours**, not the framework's, and
+    is imposed because a late callback into a discarded observer is the likely shape of a crash.
+    Stated so it can be asserted: the enumerator serialises all observer delivery onto one queue,
+    `invalidate` sets a terminal flag on that queue, and any delivery scheduled after the flag is
+    set is dropped. The assertion is "no observer method is invoked after the flag is set", not
+    "after `invalidate` returns" — the latter is not decidable under concurrency.
 15. The search path never calls `fetchContents`, never sets a content policy, and never requests
     a download; no item's materialization state changes as a result of a search.
 16. A returned `itemIdentifier` resolves through the extension's existing `item(for:request:)`
@@ -150,46 +168,111 @@ no surface of its own.
     units (assumption A4). When the bucket is empty the enumerator finishes the current page with
     no results rather than queueing.
 18. A Drive `403 userRateLimitExceeded` or `429` response ends the enumeration via
-    `finishEnumeratingWithError:` with an `NSFileProvider` error, and the failure is recorded as
-    rate limiting — which `DESIGN.md` classes as normal operation, not a fault.
+    `finishEnumeratingWithError:` carrying `NSFileProviderError` code `serverUnreachable`
+    (`NSFileProviderError.Code.serverUnreachable`) — chosen because the condition is transient and
+    not the user's fault, and because `DESIGN.md:92` classes rate limiting as normal operation
+    rather than a fault. The specific code is a decision, not a header requirement; if the system
+    surfaces it as a user-visible error string, revisit before ship. The failure is recorded in
+    diagnostics as rate limiting (R21).
 19. An expired or unauthorised credential ends the enumeration via `finishEnumeratingWithError:`
-    with `NSFileProviderError.notAuthenticated`, and does not itself trigger a re-auth prompt.
+    with `NSFileProviderError.Code.notAuthenticated`, and the search path does not itself trigger a
+    re-auth prompt, present UI, or write to the credential store — re-auth is SCR-0002's path,
+    reached by the user, not by a background search.
 20. All query translation, escaping, paging, result mapping and budget accounting live in the
     UI-free `AppCore` SPM target so they are exercisable under `swift test`
     (`docs/TESTING.md` harness map); the protocol conformance is a thin shell over them.
 21. Search activity is recorded in the existing diagnostics counters as query count and quota
     units spent, with the query string itself never logged.
+22. Every `NSFileProviderDomain` the app registers on macOS 26+ sets `supportsStringSearchRequest`
+    to `true` before or at registration; the property defaults to `NO` and the feature is inert
+    without it. Domains registered by an earlier build must reach the same state on upgrade — the
+    mechanism is EQ1, and until EQ1 is answered this requirement is not implementable for existing
+    installs.
+23. The `files.list` call for a search is issued with the OAuth credential bound to the domain that
+    owns the enumerator. A domain whose credential is missing takes the R19 path rather than
+    falling back to any other domain's credential.
+24. The `files.list` `pageSize` sent to Drive is `min(observer.maximumNumberOfResultsPerPage,
+    request.desiredNumberOfResults, driveMaxPageSize)`, floored at 1. Requesting more rows than the
+    observer will accept spends quota on rows R10 then discards; `desiredNumberOfResults` is the
+    header's own hint for exactly this and is otherwise unused by the spec. R10's slicing remains
+    the backstop, because `maximumNumberOfResultsPerPage` is read per enumeration and may be
+    smaller than the page Drive already returned.
+25. Ending an enumeration early because a page token would exceed the 500-byte bound (R11) is
+    recorded in diagnostics as a distinct counter, not silently. The user-visible effect is a
+    truncated result set, and it must be attributable.
+26. No search code path performs disk I/O outside the shared App Group container, and result
+    mapping buffers at most one Drive page in memory at a time — the extension has no documented
+    memory ceiling and `SYNTHESIS.md` ("What nobody knows") directs designing as though one exists.
 
 ## Acceptance criteria
 
-- **AC1** — On a macOS 26 host, a system search for a distinctive term returns a Drive item that
-  has never been materialized, and `isDownloaded` for that item is still false afterwards.
+Every AC below is a `swift test` unit assertion against `AppCore` unless marked **[device]**.
+A device AC is a manual, recorded check on a macOS 26 host; it gates ship, not merge, and it is
+not automatable in this repo's harness (`docs/TESTING.md` — the macOS lane is XCTest over SPM
+`AppCore`, with no UI or extension-host runner).
+
+- **AC1** **[device]** — On a macOS 26 host with a registered domain, a system search for a
+  distinctive term returns a Drive item that has never been materialized, and that item's
+  `isDownloaded` is still false afterwards. Recorded as: the search result screenshot plus the
+  item's `NSFileProviderItem` state read through the extension's own diagnostics, since
+  `isDownloaded` is not readable from a unit test.
 - **AC2** — A unit test asserts the translator turns `report q3` into a `q=` expression containing
-  a filename match, a full-text match and a non-trashed constraint.
-- **AC3** — A unit test asserts `it's a "test" \ file` is escaped such that the emitted expression
-  has balanced quoting; a fuzz case over control and quote characters emits no expression with an
-  unescaped delimiter.
+  a filename match, a full-text match and a non-trashed constraint. The exact operator spellings
+  are fixed by A2 at implementation time; until then this AC asserts the *shape*, and the test is
+  updated with the confirmed operators in the same change that confirms them.
+- **AC3** — A unit test asserts `it's a "test" \ file` survives a translate-then-tokenize round
+  trip back to the identical string (the R6 oracle). A fuzz case over control characters, quotes,
+  backslashes and the empty string asserts the same round-trip property or an explicit
+  zero-results refusal — never an expression that fails to round-trip.
 - **AC4** — A test drives the enumerator against a stub observer whose
   `maximumNumberOfResultsPerPage` is 10 with a stub Drive returning 50 rows, and asserts no single
   `didEnumerateSearchResults:` call exceeds 10.
 - **AC5** — A test asserts every emitted `nextPage` is ≤ 500 bytes.
 - **AC6** — A test asserts a two-page stub result set resumes on the second page with the recorded
   `nextPageToken` and issues exactly two `files.list` calls.
-- **AC7** — A test asserts `invalidate` cancels the in-flight request and that no observer method
-  is invoked afterwards.
+- **AC7** — A test asserts that after the R14 terminal flag is set, no observer method is invoked,
+  including for a stub response that completes after `invalidate` was called; and that the stub
+  `URLSession` task recorded a cancellation.
 - **AC8** — A test asserts a query below the minimum length issues zero `files.list` calls and
   finishes with an empty page.
 - **AC9** — A test asserts an exhausted budget finishes the page with zero results and zero
   `files.list` calls.
-- **AC10** — A test asserts a stubbed 429 finishes via `finishEnumeratingWithError:` and that no
+- **AC10** — A test asserts a stubbed 429 and a stubbed `403 userRateLimitExceeded` each finish via
+  `finishEnumeratingWithError:` with `NSFileProviderError.Code.serverUnreachable`, and that no
   further page is requested.
 - **AC11** — A test asserts a Workspace-native row (no `size`) maps to a result whose
-  `documentSize` is nil.
+  `documentSize` is nil, and that a row with no `createdTime` maps to a nil `creationDate` rather
+  than a substituted date.
 - **AC12** — A test asserts a search result identifier for an item absent from the local store is
   persisted, and that `item(for:)` subsequently resolves it.
-- **AC13** — Building with deployment target macOS 14 succeeds, and a test asserts no search code
-  path executes when the availability guard is unmet.
-- **AC14** — A test over the search path asserts `fetchContents` is never invoked.
+- **AC13** — Two halves, because the runtime half cannot be run on this machine (host is macOS
+  26.6): (a) `xcodebuild` with `MACOSX_DEPLOYMENT_TARGET=14.0` succeeds and the build is a gate,
+  not a claim; (b) the availability decision is factored into a pure `SearchAvailability` value in
+  `AppCore` that takes the host version as a parameter, and a test asserts it reports unavailable
+  for 14.0 and 15.x and available for 26.0 — the `@available` guard in the extension then has one
+  branch and no untestable logic behind it. A **[device]** check on a macOS 14 or 15 host before
+  ship confirms launch and normal operation; nothing in the automated suite can prove that.
+- **AC14** — A test over the search path asserts `fetchContents` is never invoked, no content
+  policy is set, and no download is requested, against a stub extension surface that records every
+  call (covers all three prohibitions in R15, not only the first).
+- **AC15** — A test asserts `searchEnumeratorForStringSearchRequest:` returns an enumerator without
+  issuing any `files.list` call and without awaiting anything (R4).
+- **AC16** — A test asserts that two overlapping `enumerateSearchResultsForObserver:` calls on one
+  enumerator never produce two simultaneous in-flight `files.list` requests (R8).
+- **AC17** — A test asserts the emitted `pageSize` equals
+  `min(maximumNumberOfResultsPerPage, desiredNumberOfResults, driveMaxPageSize)` across a table of
+  values including 0 and negatives, and is never below 1 (R24).
+- **AC18** — A test asserts a search that spends quota increments the query-count and units-spent
+  counters by the expected amounts, and that no diagnostics record produced by the search path
+  contains any substring of the query — asserted with a distinctive sentinel query string (R21).
+- **AC19** — A test asserts the R11 over-500-byte branch ends the enumeration *and* increments the
+  truncation counter (R25).
+- **AC20** — A test asserts a missing or expired credential finishes with
+  `NSFileProviderError.Code.notAuthenticated`, and that the stub credential store recorded no write
+  and the stub UI surface recorded no prompt (R19).
+- **AC21** — A test asserts the domain registration path sets `supportsStringSearchRequest` to
+  `true` on macOS 26+ and leaves the domain untouched below it (R22). **[device]** — a macOS 26
+  host confirms a registered domain reports the flag set.
 
 ## Out of scope
 
@@ -204,9 +287,12 @@ no surface of its own.
 
 ## Assumptions
 
-- **A1** — Conformance to `NSFileProviderSearching` is the entire opt-in. No Info.plist key,
-  entitlement or domain flag appears in the shipping SDK headers; if one turns out to be required
-  it is an additive change to the extension target.
+- **A1** — The opt-in is two things: conformance to `NSFileProviderSearching` **and**
+  `NSFileProviderDomain.supportsStringSearchRequest = true`, which defaults to `NO`
+  (`NSFileProviderDomain.h:279`). No Info.plist key and no entitlement for search appears in the
+  shipping SDK headers; if one turns out to be required it is an additive change to the extension
+  target. Superseded the earlier assumption that conformance alone sufficed — see EQ1 for the part
+  that remains open.
 - **A2** — Drive's `q=` operators for this purpose are `name contains`, `fullText contains` and
   `trashed = false`. The research corpus names only `files.list` with a `q=` parameter
   (`gemini.md` §3) and does not enumerate operators, so the exact expression is confirmed against
@@ -221,7 +307,31 @@ no surface of its own.
 - **A5** — One search enumerator serves one domain; a multi-account user's queries fan out across
   domains by the system, not by us.
 - **A6** — Search results are deliverable for items the local store has never seen; the header's
-  requirement is only that the identifier be resolvable through the extension's own API.
+  requirement is only that the identifier be resolvable through the extension's own API. This is an
+  inference from the header's wording, not a documented guarantee, and open question 3 is the test
+  that would falsify it. R16 and AC12 rest on it.
+
+## Essential questions
+
+**EQ1 (blocking).** Who sets `supportsStringSearchRequest`, and what happens to a domain that was
+already registered before this feature shipped? The property is `readwrite` on the
+`NSFileProviderDomain` object, but a domain is registered with the system by
+`NSFileProviderManager.add(_:)`, and `SYNTHESIS.md` records that at least one domain property
+(`testing-mode`) is fixed at `add()` and cannot be changed without removing the domain. If search
+is the same, enabling it for an existing user means removing and re-adding their Finder location —
+which is SCR-0004's territory, is user-visible, and may re-trigger a full enumeration. Three
+readings, and they produce different work:
+
+1. The flag is mutable on a registered domain → SCR-0013 owns a one-line upgrade step.
+2. The flag is fixed at `add()` → SCR-0004 owns it, SCR-0013 depends on that change, and someone
+   has to decide whether existing installs get search at all before their next domain reset.
+3. It is mutable but re-registration is needed for the system to notice → a migration with a
+   visible cost that needs a product decision.
+
+Reading 1 is the cheapest guess and the one I would take on a coin flip, but the evidence for the
+`testing-mode` precedent points the other way, and the difference between (1) and (2) moves work
+into another spec. Resolvable empirically on this machine — register a domain, flip the flag, query
+— and that measurement should happen before planning rather than during it.
 
 ## Open questions
 
@@ -236,14 +346,52 @@ no surface of its own.
 4. Does answering search from Drive suppress or duplicate the local Spotlight index's own hits for
    items that *are* materialized?
 5. Is `NSFileProviderSearching` reachable from Spotlight proper, or only from the Finder search
-   bar scoped to the domain?
+   bar scoped to the domain? `SYNTHESIS.md` asserts it "lets Spotlight query cloud-only items
+   through the provider" with no first-party citation for the Spotlight half; the header says only
+   "the system search UI". The brief's title assumed Spotlight; this spec deliberately does not.
+6. Does `desiredNumberOfResults` bear any relation to what the UI will actually display, or is it
+   arbitrary? R24 uses it as a page-size ceiling on the assumption it is meaningful; if the system
+   passes a constant, the ceiling is really `maximumNumberOfResultsPerPage` alone.
+
+## Dependencies
+
+None of the surfaces this spec calls "existing" exist yet. Verified 2026-08-15:
+`apps/macos/project.yml` declares one target (`Scrim`, the app) and no File Provider extension;
+`apps/macos/Sources/AppCore/` contains only a stub `AppCore.swift`; every entry in
+`docs/features-to-triage/LEDGER.md` is at status `Triaging`.
+
+- **SCR-0004** — the extension target, the principal class, and `NSFileProviderDomain` registration
+  that R1, R22 and R23 attach to. EQ1 may move R22 into this spec entirely.
+- **SCR-0005** — the local store and the `item(for:request:)` path R16 and AC12 write to and read
+  from. R16 is the one place this feature writes into SCR-0005's territory; that boundary needs
+  agreeing rather than assuming.
+- **SCR-0002** — the per-domain OAuth credential R23 and R19 depend on.
+- **SCR-0018 / diagnostics** — the counters R21 and R25 increment. If no counter surface exists at
+  implementation time, this spec creates a minimal one rather than dropping R21.
+
+Planning this before SCR-0004 and SCR-0005 have plans means planning against interfaces that do not
+exist. That is workable if the plan states the assumed signatures explicitly; it is not workable
+silently.
 
 ## Risks
 
+- **Silent no-op from the domain flag.** `supportsStringSearchRequest` defaults to `NO`
+  (`NSFileProviderDomain.h:279`). A build that conforms to the protocol, passes every unit test in
+  this spec, and never sets the flag ships a feature that is simply never invoked, with no error
+  anywhere. Only AC1 and AC21's device half catch it. This is the highest-likelihood way to ship
+  SCR-0013 broken, and it is the failure the original spec's evidence section actively argued
+  could not happen.
+- **In-family review.** This spec's SDK-verified claims were checked by the same model family that
+  wrote them (see the note at the top). Three of the errors found were in exactly the passages
+  marked as first-party-verified. Treat the remaining unmarked assertions with the same suspicion.
 - **Extension crash from an oversized page.** The header states plainly that exceeding
   `maximumNumberOfResultsPerPage` crashes the extension process — a Drive page size larger than the
-  observer's bound would take the whole provider down. R10 and AC4 exist for this and must not be
-  weakened.
+  observer's bound would take the whole provider down. R10, R24 and AC4 exist for this and must not
+  be weakened.
+- **Scope creep into SCR-0005.** R16 persists `files.list` metadata into the shared store. The
+  brief asks for four things and this is not among them; it exists because A6 says results must
+  resolve, and it writes into another spec's territory on the strength of an unverified inference.
+  If open question 3 resolves badly it grows further (see below).
 - **Project-wide quota exhaustion.** The 1,000,000 units/min project ceiling is shared across every
   Scrim user; a debounce regression turns keystrokes into project-wide `403`s that degrade
   enumeration for users who never searched (`claude-local.md` line 292).
@@ -254,5 +402,8 @@ no surface of its own.
 - **Availability gating errors.** The framework is macOS 26.0+ and macOS-only; a missing
   `@available` guard is a launch-time crash on the macOS 14 target the rest of the product ships to.
 - **Weak provenance in the source brief.** The only backend that raised this API got both the
-  version and the sourcing wrong (`SYNTHESIS.md`). Everything above is from the SDK header on this
-  machine; anything not verifiable there is an assumption or an open question, deliberately.
+  version and the sourcing wrong (`SYNTHESIS.md`; the offending row is `gemini.md` line 211, a
+  Dropbox community forum post). Everything above is from the SDK header on this machine; anything
+  not verifiable there is an assumption or an open question, deliberately — and the header pass
+  itself missed `supportsStringSearchRequest` on the first attempt, so "verified against the SDK"
+  means "grepped one header", not "read the framework".

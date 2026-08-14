@@ -44,17 +44,38 @@ and pause/resume. All sync work happens in the extension; this app owns no autho
 - **Pause is a framework call.** `NSFileProviderManager.disconnect(reason:options:)` /
   `reconnect()` — the system then shows the reason string in Finder and stops issuing requests,
   "rather than your extension refusing them and generating error state" (`claude-local.md` §4.2).
-- **Storage is two numbers.** Drive quota comes from Drive's `about.get` (`storageQuota`), a Read
-  costing **5 quota units**, and should be cached; local materialized bytes come from
-  `enumeratorForMaterializedItems()`, which the system uses to hand the extension the list of
-  items currently on disk (`claude-local.md` §4.1, §4.2; mock `menubar-storage.html`).
+- **Storage is two numbers, and neither is the host's to fetch.** Drive quota comes from Drive's
+  `about.get` (`storageQuota`), a Read costing **5 quota units**, and should be cached
+  (`claude-local.md` §4.2). `storageQuota` carries exactly four fields — `limit`, `usage`,
+  `usageInDrive`, `usageInDriveTrash`, all int64 bytes — with **no per-service breakdown**
+  ([Drive API v3 About reference](https://developers.google.com/workspace/drive/api/reference/rest/v3/about),
+  retrieved 2026-08-15). Local materialized bytes come from `enumeratorForMaterializedItems()`,
+  which per Apple's own wording "the File Provider extension calls … to pass the list of items
+  currently stored on disk back to the File Provider extension" (`claude-local.md` §4.1) — it is
+  an extension-side call, not a host-side one. Both figures are therefore produced in the
+  extension and read by the host from the shared store.
+- **The pending set is extension-side too.** §4.1 is titled "the extension already computes your
+  sync queue"; `pendingItemsDidChange` and `materializedItemsDidChange` are extension callbacks
+  (`claude-local.md` §4.1), and §4.2's IPC table gives the host only four channels — XPC,
+  `globalProgress` KVO, Darwin notifications and the shared store. Nothing in the corpus
+  establishes that a host process may enumerate the pending set directly, so
+  `isMaximumSizeReached` reaches the host as store state, not as a host-side enumeration.
 - **Accounts are domains.** One `NSFileProviderDomain` per Google account, each its own sidebar
   entry; multi-account switching is domain add/remove, not app state (`claude-local.md` §4.2).
 - **Eviction recurses, download does not** (`SYNTHESIS.md`), so Keep Offline is a tracked
   commitment with progress and durable resume and must never be styled as a sibling of Free Up
-  Space (`DESIGN.md`).
-- Target is macOS 14+ (`apps/macos/project.yml` `deploymentTarget: macOS 14.0`); Tahoe (macOS 26)
-  adds nothing to File Provider beyond `NSFileProviderSearching` (`SYNTHESIS.md`).
+  Space (`DESIGN.md`). It also means a pinned root has **no known byte total** until its subtree
+  has been enumerated — a completion figure is counted, not predicted.
+- **Deployment target diverges from the research recommendation, deliberately.**
+  `SYNTHESIS.md` says "Target the macOS 15 API set", and `claude-local.md` §1 dates the API
+  freeze to macOS 15 (June 2024). This repo ships `deploymentTarget: macOS 14.0`
+  (`apps/macos/project.yml`), one minor version below that. Nothing this feature uses is
+  macOS 15-only — `MenuBarExtra` is macOS 13+, `NSFileProviderPendingSetEnumerator` macOS 11.3+,
+  `disconnect`/`reconnect` and `globalProgress` macOS 11+ — but the divergence is recorded here
+  rather than glossed, and the macOS 15+ surface named in the corpus (`claimKnownFolders`,
+  `NSFileProviderKnownFolders`, volume-backed domains) is unavailable to this target.
+  `NSFileProviderSearching` is `macos(26.0)` (`SYNTHESIS.md`) — twelve versions above the target
+  — so any reference to it requires an `@available` gate and a macOS 14 fallback path.
 
 ## Requirements
 
@@ -65,101 +86,192 @@ and pause/resume. All sync work happens in the extension; this app owns no autho
 3. The status item renders six visually distinct 18×18pt variants per
    `menubar-icon-states.html`: idle, syncing, complete, paused, error, signed-out. Each is
    distinguishable in monochrome (template rendering) and carries a distinct accessibility label.
-4. The status item's state is derived from, in precedence order: signed-out → error →
-   paused → syncing → complete/idle. Precedence is a pure function over observed state and is
-   unit-testable in `AppCore`.
+4. The status item's state is derived by a pure function in `AppCore` over observed state, in
+   precedence order: signed-out → error → paused (any domain disconnected) → syncing →
+   complete → idle. The final two are separated by a stated predicate, not by taste:
+   **`complete`** means a transfer finished within the last `completeHoldSeconds` (default 5) and
+   nothing is outstanding; **`idle`** is every other quiescent state, including first launch and
+   any time after the hold elapses. `complete` decays to `idle` on a timer, never on a state
+   change, so the two are reachable independently and separately testable.
 5. The host retains a strong reference to `globalProgress(for: .downloading)` and
-   `globalProgress(for: .uploading)` per domain for the process lifetime and observes each via
-   KVO on the main queue (`claude-local.md` §3.1).
-6. Aggregate throughput (bytes/sec, items remaining, estimated time) is computed only from those
-   retained progress objects. When both report a grand total of 0 the header renders the idle
-   copy, never "0 B/s".
+   `globalProgress(for: .uploading)` **per domain** for the process lifetime, holds each in a
+   stored (non-computed, non-optional-after-init) property, and observes each via KVO on the main
+   queue (`claude-local.md` §3.1). Per-domain observation with host-side aggregation is the
+   decision; a single cross-domain readout is not offered.
+6. Aggregate throughput is computed only from those retained progress objects. Bytes/sec is a
+   rate over **two timestamped samples** of `completedUnitCount` (not a snapshot value); items
+   remaining and total bytes come from the same objects. When every retained progress reports a
+   grand total of 0 — which `globalProgress` does whenever it goes idle — the header renders the
+   idle copy and no rate is shown, never "0 B/s".
 7. Transfer rows are read from the shared store's transfer queue (SCR-0001), not from the pending
    set. A queued-but-not-started item renders the mono state `Waiting`.
-8. The pending set is consumed only as a stuck-work signal, and when
-   `NSFileProviderPendingSetEnumerator.isMaximumSizeReached` is true the UI must not present the
-   list as complete (`claude-local.md` §4.1).
+8. The pending set is consumed only as a stuck-work signal, and it is consumed **in the
+   extension**: the extension enumerates it and writes `pendingCount`, `pendingTruncated`
+   (mirroring `NSFileProviderPendingSetEnumerator.isMaximumSizeReached`) and `pendingObservedAt`
+   into the shared store. When `pendingTruncated` is true the UI must not present the list as
+   complete (`claude-local.md` §4.1). The host performs no pending-set enumeration of its own.
 9. Pause calls `NSFileProviderManager.disconnect(reason:options:)` on every active domain with
    the user-facing reason string `"Paused by you in Scrim"`; Resume calls `reconnect()`. No local
    "paused" flag gates transfers.
-10. Commands to the extension (pause, resume, pin, cancel, retry, sign-in refresh) travel over
-    XPC obtained through `NSFileProviderManager.getService(named:for:)`. Every call has an
-    explicit timeout and an extension-not-running path that surfaces as a retryable UI state, not
-    a crash or an indefinite spinner (`claude-local.md` §4.2).
-11. Cold state (pin set, queue, error rows, per-account totals) is read from the shared App Group
-    store; the host caches nothing across a popover open as authoritative and refreshes on a
-    Darwin notification wake plus on popover presentation.
-12. The popover's default (idle) layout matches `menubar-popover-idle.html`: one-line verdict,
-    last-checked time, account section with item count, kept-offline total, Drive storage bar,
-    and the `Open in Finder` / `Settings…` rows. No activity feed when idle.
-13. The syncing popover matches `menubar-popover-syncing.html`: header verdict + throughput +
+10. Pause and Resume are **per-domain operations with per-domain outcomes**. The host records the
+    result for each domain and never collapses a mixed outcome into a boolean: if some domains
+    disconnect and others fail, the popover names the domains still running and offers a retry
+    scoped to those, and the status item resolves to `error` (per clause 4's precedence), not to
+    `paused`. A partial pause is a fault state, not a paused state.
+11. Commands to the extension (pause, resume, pin, unpin, cancel, retry) travel over XPC obtained
+    through `NSFileProviderManager.getService(named:for:)`. Every call has an explicit timeout and
+    an extension-not-running path that surfaces as a retryable UI state, not a crash or an
+    indefinite spinner (`claude-local.md` §4.2). Credential and sign-in operations are **not** in
+    this list — the signed-out surface hands off to SCR-0002 and this feature issues no auth call.
+12. Cold state (pin set, queue, error rows, per-account totals, Drive quota cache, materialized
+    bytes) is read from the shared App Group store; the host caches nothing across a popover open
+    as authoritative and refreshes on a Darwin notification wake plus on popover presentation.
+    These two triggers are the whole refresh cadence — there is no polling timer.
+13. The popover's default (idle) layout matches `menubar-popover-idle.html`: one-line verdict,
+    last-checked time, the `Pause` control, account section with item count, kept-offline total,
+    Drive storage bar, and the `Open in Finder` / `Settings…` rows. No activity feed when idle.
+14. The syncing popover matches `menubar-popover-syncing.html`: header verdict + throughput +
     ETA, per-row direction glyph, name, mono state, inline progress bar for active rows, per-row
     cancel, and a `Show all transfers` affordance.
-14. The paused popover matches `menubar-popover-paused.html`: Resume as the primary action, the
-    reason string shown as what Finder displays, the waiting list, and the statement that files
+15. The paused popover matches `menubar-popover-paused.html`: Resume as the primary action, the
+    reason string shown as what Finder displays, the waiting list — retaining each row's partial
+    progress where it has any, per the mock's `Waiting · 22% done` — and the statement that files
     already on this Mac stay available.
-15. `Show all transfers` opens a separate window (`menubar-transfers-expanded.html`) grouped
+16. `Show all transfers` opens a separate window (`menubar-transfers-expanded.html`) grouped
     Downloading / Uploading / Needs attention / Done, with per-row byte counts and, for failed
     rows, the failure reason plus `Try again` and `Reveal in Finder`. A failed row never reads
-    only "Failed".
-16. The pinned-roots section (`menubar-pinned-roots.html`) lists each pinned root with a real
-    per-root completion figure and byte total sourced from the store's pin set — never an
-    estimate — and states that pins survive a restart.
-17. The storage panel (`menubar-storage.html`) shows Drive quota and local materialized bytes as
+    only "Failed"; the reason text is supplied by SCR-0018 and the row type makes it
+    non-optional, so an empty reason is unrepresentable rather than merely disallowed.
+17. The pinned-roots section (`menubar-pinned-roots.html`) lists each pinned root with a
+    completion figure **counted from the store's pin set** — items done over items known, never a
+    predicted total — and states that pins survive a restart. A root whose subtree has not been
+    enumerated renders its state (`Queued`) with no byte total, drawn as `—` exactly as the mock
+    does; it never renders a guessed figure. Download does not recurse (`SYNTHESIS.md`), so
+    "known" grows as enumeration proceeds and the denominator is allowed to move.
+18. The storage panel (`menubar-storage.html`) shows Drive quota and local materialized bytes as
     two separate figures with two separate bars, splits local into kept-offline (not evictable)
-    and cached (macOS may reclaim), and never combines them into one bar.
-18. Drive quota is fetched via `about.get` and cached, with a visible staleness fallback; the
-    panel never blocks popover presentation on a network call (`claude-local.md` §4.2).
-19. The accounts list (`menubar-accounts.html`) enumerates domains via
+    and cached (macOS may reclaim), and never combines them into one bar. The Drive line renders
+    `usage` of `limit`; the only breakdown the API supports is `usageInDrive` versus the
+    remainder (`usage - usageInDrive`), which may be labelled only as other Google services.
+    **Per-service figures for Gmail and Photos, as drawn in the mock, are not obtainable from
+    `about.get` and must not be implemented** — see B1.
+19. Drive quota is fetched by the **extension** via `about.get`, written to the shared store with
+    a `fetchedAt` stamp, and read by the host; the panel renders the cached value with a visible
+    staleness fallback and never blocks popover presentation on a network call. The host makes no
+    Drive API call and holds no OAuth token — that is SCR-0002's and the extension's, and clause
+    12's read path is the host's only route to this number.
+20. The accounts list (`menubar-accounts.html`) enumerates domains via
     `NSFileProviderManager.domains`, shows per-account item count, usage and state pill, and
-    presents no "active account" mode — all domains are mounted simultaneously.
-20. The signed-out surface (`menubar-signed-out.html`) offers a single `Sign in again` action and
-    states that already-downloaded files stay put and un-uploaded local changes are kept.
-21. The attention section renders error rows supplied by SCR-0018's classification, grouped by
+    presents no "active account" mode — all domains are mounted simultaneously. Usage is omitted
+    (not zeroed) for a domain with no cached quota, which is the signed-out case the mock draws.
+21. The signed-out surface (`menubar-signed-out.html`) offers a single `Sign in again` action
+    that hands off to SCR-0002, and states that already-downloaded files stay put and un-uploaded
+    local changes are kept.
+22. The attention section renders error rows supplied by SCR-0018's classification, grouped by
     cause with that group's own action button; this feature owns the layout and the grouped
     presentation, not the classification or copy.
-22. All UI conforms to `DESIGN.md`: tokens from `packages/design-tokens` (never literal hex), the
+23. All UI conforms to `DESIGN.md`: tokens from `packages/design-tokens` (never literal hex), the
     lamp accent reserved for materialization/progress/pinned/primary action, per-row transfer
-    state always in the mono face with tabular figures, no text below 11px, static-first with
-    motion added only under `prefers-reduced-motion: no-preference`.
-23. No surface implies that quitting stops sync, that Free Up Space and Keep Offline are
+    state always in the mono face with tabular figures, no text below 11pt, and static-first —
+    motion is added only when `NSWorkspace.shared.accessibilityDisplayShouldReduceMotion` is
+    false (SwiftUI: `@Environment(\.accessibilityReduceMotion)`), observed live via
+    `NSWorkspace.accessibilityDisplayOptionsDidChangeNotification`. `prefers-reduced-motion` is a
+    CSS query and has no meaning in this target; the mocks' use of it is a web-mock artefact.
+24. `syncing` is the only animated status-item state (`menubar-icon-states.html`). Its animation
+    is driven by SwiftUI inside the `MenuBarExtra` label, is suspended whenever clause 23's
+    reduce-motion signal is set, and is suspended when no transfer is in flight. If measurement
+    (B2) shows the animation cannot be driven at acceptable idle cost through `MenuBarExtra`, the
+    fallback is a static `syncing` glyph — not a migration to `NSStatusItem` — because
+    `NSStatusItem` is required for custom *drawing* in the status item (`claude-local.md` §4.2,
+    `<MISSING_DATA>`) and this feature draws no live content there.
+25. No surface implies that quitting stops sync, that Free Up Space and Keep Offline are
     opposites, or presents rate limiting / automatic eviction / offline as a fault (`DESIGN.md`).
-24. State derivation, throughput formatting, ETA computation, status-item precedence and
+26. State derivation, throughput formatting, ETA computation, status-item precedence and
     row-state mapping live in the SPM `AppCore` module; `AppMain` stays a thin SwiftUI shell
-    (`docs/TESTING.md`, `apps/macos/project.yml`).
-25. The host target carries App Group, `keychain-access-groups`, App Sandbox and
+    (`docs/TESTING.md`, `apps/macos/project.yml`). Every framework type this feature touches
+    (`NSFileProviderManager`, `Progress`, the XPC proxy, the store reader) is reached through a
+    protocol declared in `AppCore`, so the acceptance criteria below can run under `swift test`
+    with no extension and no signing.
+27. All user-facing strings live in a String Catalog (`Localizable.xcstrings`) in the app target;
+    no user-facing literal is inlined in a view. This exists so clause 25 has an artefact to
+    check against.
+28. The host target carries App Group, `keychain-access-groups`, App Sandbox and
     `network.client` entitlements; `com.apple.developer.fileprovider.testing-mode` is never
     present in a Release build (`SYNTHESIS.md`).
 
 ## Acceptance criteria
 
-1. With the host quit, a download started in Finder runs to completion — asserted by observing
-   file materialization with no host process running.
-2. `AppCore` throughput derived from injected `Progress` fixtures equals the fixture's
-   `completedUnitCount`/`totalUnitCount`; a fixture that mutates emits a changed readout, and a
-   test that drops the strong reference reproduces the frozen readout (regression guard for
-   clause 5).
-3. A store row in state `queued` with zero bytes transferred renders exactly `Waiting`, and does
-   so while `globalProgress` reports a non-zero in-flight total for other items.
-4. Invoking Pause results in `disconnect(reason:options:)` being called once per active domain
-   with the reason string `"Paused by you in Scrim"`; Resume results in one `reconnect()` per
-   domain. Asserted against a fake `NSFileProviderManager` façade.
-5. On-device: with sync paused, Finder displays the passed reason string for the domain.
-6. The storage panel emits two distinct figures — Drive used/total from `about.get` and local
-   materialized bytes from `enumeratorForMaterializedItems()` — and a test asserts they are never
-   rendered from the same source value.
-7. Each of the six status-item states produces a different rendered image hash at 18×18pt and a
-   different accessibility label; a snapshot test covers light, dark and template rendering.
-8. Status-item precedence: given a state fixture that is simultaneously syncing and has an error
-   row, the item renders `error`.
-9. An XPC call to a not-running extension resolves within the configured timeout and produces a
-   retryable UI state; the test asserts no unbounded wait and no unhandled error.
-10. With `isMaximumSizeReached == true`, the transfer list renders its truncation notice and the
-    header does not claim a complete count.
-11. A failed transfer row in the expanded window renders its reason text plus `Try again`; a
-    test asserts no row can render with an empty reason.
-12. Popover copy contains no string implying that quitting stops sync — asserted by a string
-    lint over the localized strings file.
+Each criterion names its lane: **[unit]** runs under `swift test` against `AppCore` protocols;
+**[snapshot]** renders a view and compares images; **[build]** inspects a built product;
+**[device]** is a manual, recorded check on hardware and cannot be automated — it is signed off
+with a dated note and an attached screen recording, not by CI.
+
+1. **[device]** With the host quit (verified by `pgrep -x Scrim` returning nothing), a download
+   started in Finder runs to completion and the file materializes. Recorded run attached.
+2. **[unit]** Given two `Progress` fixtures sampled at t and t+Δ with known
+   `completedUnitCount` deltas, `AppCore`'s rate function returns `(Δbytes / Δt)` within one
+   byte/sec, and its ETA returns `(totalUnitCount - completedUnitCount) / rate`. A fixture whose
+   `completedUnitCount` mutates produces a changed readout on the next sample. A fixture pair
+   both reporting `totalUnitCount == 0` produces the idle readout with no rate string.
+3. **[unit]** The observer type declares its `Progress` handles in stored properties: a test
+   constructs the observer, drops every external reference to the injected progress objects,
+   forces a collection point, mutates them through a retained test handle, and asserts the
+   readout still changes — proving the observer, not the caller, owns the lifetime. (This is the
+   assertable form of clause 5's retain rule; the framework's own KVO behaviour is out of a unit
+   test's reach and is covered by AC 14.)
+4. **[unit]** A store row in state `queued` with zero bytes transferred renders exactly
+   `Waiting`, and does so while injected progress reports a non-zero in-flight total for other
+   items.
+5. **[unit]** Invoking Pause calls `disconnect(reason:options:)` exactly once per active domain
+   with the reason string `"Paused by you in Scrim"`; Resume calls `reconnect()` exactly once per
+   domain. Asserted against a fake conforming to `AppCore`'s domain-manager protocol.
+6. **[unit]** With a two-domain fake where one `disconnect` succeeds and one throws, the derived
+   status is `error` (not `paused`), the view model names the still-running domain, and the retry
+   action it exposes targets only that domain (clause 10).
+7. **[device]** With sync paused, Finder displays the passed reason string for the domain.
+   Recorded screenshot attached.
+8. **[unit]** The storage view model exposes `driveUsedBytes`/`driveLimitBytes` and
+   `localMaterializedBytes` as separate typed fields fed by two separate protocol providers. A
+   test supplies deliberately different values from each provider and asserts each field carries
+   its own provider's value; a second test supplies a quota provider that throws and asserts the
+   local figure still renders. (The original phrasing — "never rendered from the same source
+   value" — was a property no test can quantify over; this is its assertable form.)
+9. **[unit]** The Drive line renders only from `usage`, `limit` and `usageInDrive`; a test
+   asserts the rendered breakdown labels contain no service name other than Drive, guarding
+   clause 18 against the mock's unbuildable Gmail/Photos row.
+10. **[snapshot]** Each of the six status-item states produces a distinct rendered image at
+    18×18pt as a **template** asset (single alpha mask — light and dark are the system's tint of
+    the same mask, so one template snapshot per state is the whole assertion, not three), and a
+    distinct accessibility label. The test asserts pairwise inequality across all fifteen pairs
+    and pairwise label inequality. Perceptual distinguishability in monochrome (clause 3) is a
+    `design-review` judgement, not a hash comparison, and is signed off there.
+11. **[unit]** Precedence: a fixture that is simultaneously syncing and carries an error row
+    resolves to `error`; a fixture that is signed-out and carries an error resolves to
+    `signed-out`; a fixture with a transfer completed 1s ago resolves to `complete` and the same
+    fixture at `completeHoldSeconds + 1` resolves to `idle` (clause 4's separating predicate).
+12. **[unit]** An XPC call against a fake that never replies resolves as a timeout within the
+    configured interval and produces a retryable UI state; the test asserts the call site
+    completes, that the elapsed time is bounded by the configured timeout, and that no error
+    escapes unhandled.
+13. **[unit]** With `pendingTruncated == true` in the store fixture, the transfer list renders its
+    truncation notice and the header renders no total count.
+14. **[device]** On hardware with a real domain, starting a download moves the menu bar readout
+    within 5s and it continues to move for the transfer's duration — the end-to-end check that
+    clause 5's retain rule holds against the real framework, which AC 3 can only approximate.
+15. **[unit]** The failed-row type's reason is a non-optional non-empty-checked value, so a row
+    with no reason does not compile; a test asserts the rendered row contains the reason text and
+    both `Try again` and `Reveal in Finder`.
+16. **[unit]** A string lint over `Localizable.xcstrings` (clause 27) fails on any value matching
+    an explicit denylist — `quit`/`quitting`/`close the app`/`turn off` within the same string as
+    `sync`/`syncing`/`transfer`/`upload`/`download`. This is a substring guard, not a semantic
+    one: it catches regression, and a claim that no copy *implies* quitting stops sync is a
+    `design-review` judgement recorded there.
+17. **[build]** The Release-configuration built product's entitlements contain App Group,
+    `keychain-access-groups`, App Sandbox and `network.client`, and do **not** contain
+    `com.apple.developer.fileprovider.testing-mode` (`codesign -d --entitlements`). Debug may
+    contain it.
+18. **[build]** No Swift source under `apps/macos/Sources` contains a literal hex colour or a
+    `Color(red:green:blue:)` initialiser (clause 23's token rule), asserted by a grep gate.
 
 ## Out of scope
 

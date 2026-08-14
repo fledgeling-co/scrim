@@ -90,26 +90,53 @@ on previews.
 
 ## Requirements
 
-Each clause is testable. **[L]** = verifiable off-device via `swift test` over `AppCore` fakes
-(`docs/TESTING.md` harness map). **[D]** = requires a real domain on a device; delivered as a
-tracked on-device check, not a blocker for this spec's logic.
+**[L]** = verifiable off-device via `swift test` over `AppCore` fakes (`docs/TESTING.md` harness
+map). **[D]** = requires a real domain on a device; delivered as a tracked on-device check, not a
+blocker for this spec's logic. **[B]** = build-time, asserted by the compiler or a structural
+check rather than a runtime test.
 
-1. The replicated extension conforms to `NSFileProviderThumbnailing` and implements
-   `fetchThumbnails(for:requestedSize:perThumbnailCompletionHandler:completionHandler:)`. **[D]**
-2. The thumbnail path never reads local item content and never triggers materialization: it must
-   not call `fetchContents`, must not open the item's replicated storage URL, and must not
-   request a content download for any identifier. **[L]**
-3. For each requested identifier the provider resolves the item's cached Drive metadata and uses
-   `thumbnailLink` as the only image source. **[L]**
+Every clause below is written so that a single named observation decides it, and every clause
+carries an acceptance criterion. Where a property is real but not decidable at the `AppCore`
+seam — process memory, the URLSession connection pool, on-disk datalessness — the clause names
+the proxy that is decidable and the tier that observes it, rather than asserting the
+undecidable form.
+
+1. The replicated extension declares conformance to `NSFileProviderThumbnailing` and implements
+   `fetchThumbnails(for:requestedSize:perThumbnailCompletionHandler:completionHandler:)`, with no
+   `@available` gate (the availability macro is `macos(11.0)`, below the project's macOS 14
+   deployment target in `apps/macos/project.yml`). **[B]** + on-device behaviour in AC14. **[D]**
+2. The thumbnail path never triggers materialization. Decidable form: over the batch, the injected
+   content collaborator records zero calls — no `fetchContents`, no content-download request, no
+   read of any item's replicated-storage URL — where that collaborator is the *only* route from
+   `AppCore` to item content. **[L]** That the on-disk items stay dataless is the [D] half (AC14).
+3. For each requested identifier the provider resolves the item's Drive metadata from the local
+   store (SCR-0005) and uses `thumbnailLink` as the only image source. Where an identifier has no
+   cached metadata, exactly one `files.get` (5 units) is issued for it before the fetch; where the
+   `files.get` also yields no `thumbnailLink`, the item is treated as having no thumbnail. **[L]**
+   3a. **`requestedSize` → URL mapping.** Drive documents no parameter for requesting a thumbnail
+   at a chosen size, so the provider fetches `thumbnailLink` **unmodified** and treats
+   `requestedSize` as a cache-partition key only — it never rewrites the URL, appends a size
+   suffix, or otherwise depends on undocumented Drive URL behaviour. The returned image is handed
+   to the system as-is even where its pixel size differs from `requestedSize`. Revisit only if
+   Open question 6 establishes a documented sizing parameter. **[L]**
 4. Access is decided by presence of `thumbnailLink`, never by `hasThumbnail`. An item whose
    metadata carries `hasThumbnail == true` but no `thumbnailLink` is treated as having no
    thumbnail. **[L]**
 5. `thumbnailLink` GETs carry the account's OAuth bearer credential (credentialed request per the
-   Drive reference) and are issued only to Google-owned hosts; a redirect to any other host is
-   not followed and the item completes as a transient failure. **[L]**
-6. A `thumbnailLink` is treated as short-lived and is never persisted as a durable cache key. On
-   a 401/403/404 from the link, the provider refreshes the item's metadata (`files.get`, 5 units)
-   once and retries the fetch at most once before giving up for that request. **[L]**
+   Drive reference) and are issued only to a host whose name equals, or ends with a dot followed
+   by, one of an explicit allowlist — initially `googleusercontent.com`, `google.com`,
+   `googleapis.com`. A URL or redirect target outside that list is not requested, is not followed,
+   and completes that item as a transient failure. The allowlist is a named constant, not a
+   substring or regex test on the word "google". **[L]**
+6. A `thumbnailLink` is treated as short-lived and is never persisted as a durable cache key.
+   Failure handling splits by cause, because they are different faults:
+   - **401** — the bearer credential, not the link, is stale. The provider refreshes the token
+     through the existing auth collaborator (SCR-0002) and retries the same URL at most once; it
+     issues no `files.get` for a 401.
+   - **403 / 404** — the link itself has expired or the file moved. The provider refreshes the
+     item's metadata (`files.get`, 5 units) once and retries the fetch at most once.
+   In both cases a second failure of the same class ends that item's attempt for this request:
+   at most two network attempts per item per batch, and at most one `files.get`. **[L]**
 7. Every fetched image is written to a disk cache in the shared App Group container, keyed by
    `{driveFileId, thumbnailVersion, requestedSize}`, never inside the File Provider replicated
    storage path. **[L]**
@@ -117,77 +144,150 @@ tracked on-device check, not a blocker for this spec's logic.
 9. Response bytes are validated as a decodable image (Image I/O-supported container, verified
    from the leading bytes, not from the declared content type) before being cached or returned;
    a non-image response is a transient failure for that item. **[L]**
-10. Image bytes are streamed to the cache file and only the finished thumbnail is held in memory;
-    at most `maxInFlightThumbnails` (default 2) response bodies are resident at once. **[L]**
-11. A per-item response larger than `maxThumbnailBytes` (default 2 MB) is abandoned mid-stream and
-    reported as no thumbnail. **[L]**
-12. The disk cache is bounded (default 200 MB) with LRU eviction, and eviction never removes an
-    entry with an in-flight reader. **[L]**
-13. Thumbnail fetches run on a dedicated queue with `maxInFlightThumbnails` concurrency
-    (default 2, `.utility` QoS) that is separate from the content-transfer scheduler and shares no
-    concurrency budget, connection pool, or token bucket with it. **[L]**
-14. While any user-initiated content download is in flight, the thumbnail queue admits no new
-    network request until that download completes or the count of in-flight content transfers
-    drops below its own cap. **[L]**
+10. Image bytes are streamed to the cache file rather than accumulated in a single buffer.
+    Decidable form: for a response of size N, the peak bytes held by any one in-flight fetch does
+    not exceed the injected stream chunk size (default 64 KB) plus a constant, and at most
+    `maxInFlightThumbnails` (default 2) fetches are streaming at once. Asserted through a
+    recording sink that reports peak resident bytes per fetch, not through process RSS. **[L]**
+11. A per-item response larger than `maxThumbnailBytes` (default 2 MB) is abandoned mid-stream —
+    the transport is cancelled before the whole body is read, the partial cache file is removed,
+    and the item is reported as no thumbnail. A declared `Content-Length` over the cap short-cuts
+    the same outcome without opening the body. **[L]**
+12. The disk cache is bounded (default `maxCacheBytes`, 200 MB) with LRU eviction. An entry is
+    protected from eviction while its **read lease** is open — a lease is taken before the entry's
+    bytes are opened and released when the read finishes or fails — and eviction skips leased
+    entries rather than blocking on them. Where every candidate is leased, eviction makes no
+    progress and the cache is permitted to exceed the bound until a lease closes. **[L]**
+13. Thumbnail fetches run on a dedicated scheduler with `maxInFlightThumbnails` concurrency
+    (default 2, `.utility` QoS), constructed with its own token bucket and its own
+    `URLSession` (hence its own connection pool), and sharing no object with the content-transfer
+    scheduler. Decidable form: the two schedulers are separate injected instances, and saturating
+    one leaves the other's admitted-request count unchanged. **[L]**
+14. **Admission control, strict form.** While the count of in-flight *user-initiated* content
+    downloads is greater than zero, the thumbnail scheduler admits no new network request. It
+    resumes when that count reaches zero. Cache hits (R8) are still served while downloads are in
+    flight — they issue no request. This deliberately yields a visible behaviour: during a
+    download, previews not already cached do not appear until it finishes. See the scope note
+    below; it is stronger than the brief's "do not compete for bandwidth" and was chosen because
+    bandwidth sharing is not observable at the `AppCore` seam and so could not be asserted. **[L]**
 15. An item with no thumbnail available in Drive completes with `perThumbnailCompletionHandler(id,
     nil, nil)` — no substitute image, no placeholder render, no error. **[L]**
 16. A transient failure (429, 5xx, offline, timeout, oversize, invalid image, host rejection)
-    completes that item with an `NSError`, not with `(nil, nil)`, so the system does not cache a
-    negative result. Rationale and residual doubt in Assumption A3 / Open question 3. **[L]**
+    completes that item with an `NSError`, not with `(nil, nil)`. The intent is to avoid handing
+    the system a result it may read as "no thumbnail exists"; **whether the system caches a
+    `(nil, nil)` result at all is unknown** (Open question 3), so this is the low-cost safer
+    reading rather than an established mechanism. Rationale in A3. **[L]**
 17. A 429 or `userRateLimitExceeded` applies exponential backoff with jitter to the thumbnail
-    queue only, does not pause content transfers, and does not raise a user-visible error state
-    (`DESIGN.md`: rate limiting is normal operation). **[L]**
-18. `perThumbnailCompletionHandler` is called once and only once per requested identifier, as each
-    result lands, before `completionHandler` is called. **[L]**
-19. `completionHandler` is called exactly once, after every per-item handler, with `nil` on success
-    or an error that applies to the identifiers whose per-item handler was skipped. **[L]**
-20. The returned `NSProgress` reports the batch as `totalUnitCount == itemIdentifiers.count`,
-    incrementing by one per completed item. **[L]**
+    scheduler only, does not pause content transfers, and raises no user-visible error state
+    (`DESIGN.md`: rate limiting is normal operation). If Open question 2 resolves to "metered
+    against the same 325,000 units/min budget", this clause is revisited — a shared budget makes
+    "does not pause content transfers" a choice about which work loses, not a free win. **[L]**
+18. Each requested identifier reaches exactly one terminal outcome per batch, and
+    `perThumbnailCompletionHandler` is called exactly once for each identifier that reaches one,
+    as its result lands and before `completionHandler` is called. The two cases where an
+    identifier reaches no terminal outcome — a global error (R19) and cancellation (R21) — are
+    the only ones in which its per-item handler is never called, and no identifier may be both
+    handled and skipped. **[L]**
+19. `completionHandler` is called exactly once, after every per-item handler that will be called,
+    with `nil` on success or an error that applies to the identifiers whose per-item handler was
+    skipped. **[L]**
+20. The returned `NSProgress` reports `totalUnitCount == itemIdentifiers.count` and increments
+    `completedUnitCount` by exactly one **per per-item handler call** — so a no-thumbnail
+    `(nil, nil)` and a failed item each count as one, and only skipped identifiers (R19, R21)
+    leave the counter short of the total. **[L]**
 21. On `NSProgress.cancel()` the provider cancels every in-flight request for that batch, calls no
-    further per-item handlers, and calls `completionHandler` with `NSUserCancelledError`. **[L]**
-22. The provider is safe under concurrent per-item completion from multiple threads: the cache,
-    the in-flight registry, and the progress counter are synchronised. **[L]**
+    further per-item handlers, and calls `completionHandler` with `NSUserCancelledError`. A
+    per-item handler already in flight at the moment of cancellation may still land; the guarantee
+    is that no *new* one is started after cancellation is observed. **[L]**
+22. The provider is correct under concurrent per-item completion from multiple threads: the cache,
+    the in-flight registry and the progress counter are synchronised. Decidable form: AC11 run
+    under `swift test --sanitize=thread` reports no data race, and its per-item callback count and
+    `completedUnitCount` are exact on every run. **[L]**
 23. Google Workspace items (`application/vnd.google-apps.*`) follow the same path with no special
     case; no `files.export` call is made from the thumbnail path (`files.export` is capped at
     10 MB and is out of scope here). **[L]**
-24. All thumbnail logic lives in `AppCore` behind injected collaborators (Drive client, cache,
-    clock, scheduler); the extension-side conformance is a thin adapter with no policy in it. **[L]**
+24. All thumbnail policy lives in `AppCore` behind injected collaborators (Drive client, cache,
+    clock, scheduler, auth). Decidable form: the extension-side conformance type contains no
+    branch on HTTP status, size, host, cache state or concurrency — it forwards its four
+    parameters to an `AppCore` type and forwards results back — and the whole of AC1–AC13 passes
+    without the extension target being built. **[L]** + **[B]**
+25. Thumbnail cache entries for an account are deleted when that account's domain is removed or
+    the account is signed out, and the deletion is durable across a relaunch. Nothing keeps a
+    disconnected account's previews on disk. **[L]**
 
 ## Acceptance criteria
 
-- **AC1** — Given a folder of dataless items and a fake content-fetcher that records every call,
-  a `fetchThumbnails` batch over all of them yields images and the content-fetcher records zero
-  calls. (R2)
+Every requirement is covered. Configurable bounds are asserted against the injected configuration
+value, never against its default literal (A4), so a retune does not falsify a test.
+
+- **AC1** — Given a folder of dataless items and a fake content collaborator that records every
+  call, a `fetchThumbnails` batch over all of them yields images and the collaborator records zero
+  calls of any kind. (R2)
 - **AC2** — Given a fake Drive client returning `hasThumbnail: true, thumbnailLink: nil`, the
   item completes `(nil, nil)` and no HTTP request is made. (R4, R15)
 - **AC3** — Two batches for the same `{fileId, thumbnailVersion, requestedSize}` produce one HTTP
   request; changing only `thumbnailVersion` produces a second; changing only `requestedSize`
-  produces a second. (R7, R8)
+  produces a second **and the second request URL is byte-identical to the first** — the size is a
+  cache partition, never a URL parameter. (R3a, R7, R8)
+- **AC3b** — An identifier with no cached metadata produces exactly one `files.get` before its
+  fetch; an identifier whose `files.get` returns no `thumbnailLink` completes `(nil, nil)` with no
+  image request. (R3)
 - **AC4** — A link returning 403 triggers exactly one `files.get` refresh and one retry; a second
   403 completes that item with an error and issues no third request. (R6, R16)
+- **AC4b** — A link returning 401 triggers exactly one token refresh through the auth collaborator
+  and one retry of the same URL, and issues **zero** `files.get` calls. (R6)
 - **AC5** — A response whose leading bytes are not a supported image container is not written to
-  the cache and completes with an error. (R9)
+  the cache and completes with an error, even when its `Content-Type` claims `image/png`. (R9)
 - **AC6** — With `maxInFlightThumbnails = 2` and a 50-item batch against a blocking transport,
   the transport observes at most 2 concurrent requests. (R13)
-- **AC7** — With one simulated user-initiated content download in flight, the thumbnail queue
-  issues no new request until it finishes; the download's own scheduler is never blocked by
-  thumbnail work. (R14)
+- **AC6b** — The thumbnail and content schedulers are distinct injected instances holding distinct
+  `URLSession` and token-bucket objects; saturating the thumbnail scheduler to its cap leaves the
+  content scheduler's admitted-request count unchanged, and the reverse. (R13)
+- **AC7** — With one simulated user-initiated content download in flight, the thumbnail scheduler
+  issues no new request until the in-flight download count reaches zero, while a cached item in
+  the same batch is still served from disk; the download's own scheduler is never blocked by
+  thumbnail work. (R14, R8)
 - **AC8** — A 429 with `Retry-After` delays the next thumbnail request by at least that interval,
-  raises no error state on the error surface, and leaves the content scheduler untouched. (R17)
-- **AC9** — For a 10-item batch, exactly 10 per-item callbacks fire, all before a single
-  `completionHandler` call. (R18, R19)
-- **AC10** — Cancelling the returned `NSProgress` mid-batch stops further per-item callbacks and
-  produces exactly one `completionHandler` call carrying `NSUserCancelledError`. (R21)
+  emits no event on the injected error-state collaborator (the surface specified in SCR-0018), and
+  leaves the content scheduler untouched. (R17)
+- **AC9** — For a 10-item batch that completes normally, exactly 10 per-item callbacks fire, one
+  per identifier, all before a single `completionHandler` call. (R18, R19)
+- **AC9b** — On a global transport failure after 3 of 10 items have landed, exactly 3 per-item
+  callbacks fired, `completionHandler` is called once with an error, and the 7 skipped identifiers
+  received no callback — no identifier is both handled and skipped. (R18, R19)
+- **AC10** — Cancelling the returned `NSProgress` mid-batch starts no further per-item callbacks
+  and produces exactly one `completionHandler` call carrying `NSUserCancelledError`. (R21)
 - **AC11** — A 200-item batch driven from 8 threads with a transport that completes out of order
-  produces 200 distinct per-item callbacks, a consistent cache, and `completedUnitCount == 200`.
-  (R20, R22)
-- **AC12** — A cache seeded past its 200 MB bound evicts least-recently-used entries down to the
-  bound and never evicts an entry currently being read. (R12)
+  produces 200 distinct per-item callbacks, a consistent cache, and `completedUnitCount == 200`;
+  the same test run under `--sanitize=thread` reports no data race. (R20, R22)
+- **AC11b** — A 10-item batch in which 4 succeed, 3 return `(nil, nil)` and 3 fail transiently
+  reports `completedUnitCount == 10`. (R20)
+- **AC12** — A cache seeded past its configured `maxCacheBytes` evicts least-recently-used entries
+  down to that bound; an entry holding an open read lease is skipped rather than evicted, and the
+  cache is permitted to exceed the bound while every candidate is leased. (R12)
 - **AC13** — A Google Doc item produces a thumbnail through the same path with zero `files.export`
   calls recorded. (R23)
+- **AC15** — A `thumbnailLink` pointing at a non-allowlisted host, and an allowlisted link that
+  302s to a non-allowlisted host, each complete as a transient failure with no request issued to
+  the foreign host; an allowlisted link carries the bearer credential on the wire. Host matching
+  rejects `googleusercontent.com.attacker.test` and `notgoogle.com`. (R5)
+- **AC16** — For a 4 MB response with `maxThumbnailBytes = 2 MB`, the transport is cancelled
+  before the body is fully read, no cache file survives, and the item completes as no thumbnail; a
+  declared `Content-Length` of 4 MB produces the same outcome with zero body bytes read. (R11)
+- **AC17** — Across a 20-item batch, the recording sink reports peak resident bytes per fetch no
+  greater than the configured chunk size plus a constant, and at most `maxInFlightThumbnails`
+  fetches streaming concurrently. (R10)
+- **AC18** — AC1–AC13 and AC15–AC17 all pass with only the `AppCore` target built; the extension
+  conformance type contains no branch on HTTP status, size, host, cache state or concurrency.
+  (R24)
+- **AC19** — After a domain removal / sign-out signal for an account, no cache entry for any of
+  that account's file ids remains, and none reappears after a store reopen. (R25)
 - **AC14 [D]** — On a real domain, browsing a cloud-only folder in icon view shows previews while
-  `brctl`/Finder reports every item still dataless and the account's byte counters show no content
-  download. (R1, R2)
+  every item still reports dataless — asserted by the `SF_DATALESS` flag via
+  `getattrlist`/`stat -f %Xf` (or `NSFileProviderItem.isDownloaded == false` through
+  `enumeratorForMaterializedItems()`), **not** by `brctl`, which manages iCloud CloudDocs and
+  reports nothing about a third-party File Provider domain — and the account's byte counters show
+  no content download. (R1, R2)
 
 ## Out of scope
 
@@ -197,11 +297,38 @@ Finder badges and decorations (SCR-0009); content materialization and `fetchCont
 thumbnail prefetching or speculative warming ahead of a system request; any menu-bar UI for
 thumbnail state.
 
+### Where this spec goes beyond the brief
+
+The brief (`SCR-thumbnails.md`) asks for three things: previews without downloading, a cache keyed
+by `{id, version, size}`, and no competition with a user-initiated download. Everything else here
+is a deliberate widening, listed so a reviewer can cut it rather than discover it in the diff:
+
+| Clause | Beyond the brief | Why it stays |
+|---|---|---|
+| R5 | Host allowlist, redirect policy | A credentialed GET that follows an unvetted redirect leaks the account's bearer token. Not in any source; standard practice. |
+| R9 | Magic-byte validation | Untrusted bytes decoded in a sandboxed extension; cheap to assert. |
+| R10, R11 | Streaming, per-image cap | `SYNTHESIS.md` "What nobody knows": no documented extension memory limit, and its explicit instruction to *"stream to disk, never buffer file bodies"*. Cited. |
+| R12 | 200 MB bound, LRU, read leases | Unbounded growth in a shared container. No source; our judgement. |
+| R25 | Purge on sign-out | Nothing in the brief covers cache lifecycle; leaving a disconnected account's previews on disk is a defect nobody would have specified. |
+| R14 | Strict admission control | **Stronger than the brief.** See below. |
+
+**R14 is a product decision, not a translation.** The brief says thumbnail fetches "do not compete
+with a user-initiated download for bandwidth". Bandwidth sharing is not observable at the
+`AppCore` seam, so it cannot be asserted; the strict form — no new thumbnail request at all while
+any download is in flight — is assertable, and it is what R14 specifies. The cost is real: during
+a long download, uncached previews in a gallery view do not appear. If that is the wrong trade,
+the alternative is a weighted share (thumbnails admitted at a lower rate rather than zero), which
+needs a measurable definition of "lower rate" before it can be a requirement. Flagged for the
+plan rather than settled here.
+
 ## Assumptions
 
 - **A1** — Drive item metadata (including `thumbnailLink`, `thumbnailVersion`, `hasThumbnail`) is
   already in the local store from enumeration (SCR-0005), so the thumbnail path normally makes no
-  metadata call. Where a requested identifier has no cached metadata, one `files.get` is issued.
+  metadata call. The `files.get` fallback for an uncached identifier is specified in R3, not left
+  to this assumption. **Depends on SCR-0005 persisting these three fields** — they are not part of
+  a minimal Drive `files.list` field mask, so if SCR-0005 ships without them this feature makes one
+  `files.get` per item and the quota risk below becomes the normal case, not the cold-batch case.
 - **A2** — The system's own thumbnail cache invalidates on `itemVersion.contentVersion` (SDK
   header), while Drive's invalidation token is `thumbnailVersion`. Our disk cache keys on
   `thumbnailVersion`; we accept that the system may hold a stale thumbnail until `contentVersion`
@@ -210,10 +337,18 @@ thumbnail state.
 - **A3** — Reporting an `NSError` rather than `(nil, nil)` for transient failures is the safer
   reading: the header documents `(nil, nil)` as "no thumbnail exists" and documents a system-side
   cache, so using it for a temporary failure risks a blank that persists until content changes.
-- **A4** — Concurrency defaults (2 in flight, 2 MB per image, 200 MB cache) are configuration, not
-  measured targets, and are settable without a code change.
+  This is an argument from the header's wording, not from observed behaviour — Open question 3 is
+  what would confirm or kill it.
+- **A4** — Concurrency and size defaults (`maxInFlightThumbnails` 2, `maxThumbnailBytes` 2 MB,
+  `maxCacheBytes` 200 MB, chunk size 64 KB) are configuration, not measured targets, and are
+  settable without a code change. The 2-concurrent figure traces to `openai-gpt56.md`'s scheduler
+  table, which self-tags `<CONFIDENCE:LOW>`; the other three have no source at all and are our
+  judgement. Tests assert against the injected value, never the literal.
 - **A5** — Thumbnail bytes are non-sensitive relative to the file content already synced; the cache
-  inherits the App Group container's protection and gets no extra encryption.
+  inherits the App Group container's protection and gets no extra encryption. This holds only
+  because R25 purges on sign-out — a thumbnail is a legible rendering of a private document, and
+  one left behind after an account is disconnected is a disclosure the file content itself would
+  not have made.
 
 ## Open questions
 
@@ -229,6 +364,14 @@ thumbnail state.
    list and column views? Drives cache cardinality and disk-bound sizing.
 5. Does Drive populate `thumbnailLink` for every Workspace doc type, or only some? Affects whether
    AC13 holds for Sheets and Slides as well as Docs.
+6. **Can a thumbnail be requested at a chosen size at all?** The Drive `files` reference documents
+   no sizing parameter, and the corpus is silent. R3a therefore fetches the link unmodified, which
+   means `requestedSize` partitions the cache while every partition may hold identical bytes —
+   wasted disk proportional to the answer to Open question 4. If a documented sizing mechanism
+   exists, R3a and AC3 both change. Resolve before the plan commits to a cache-sizing model.
+7. Does SCR-0005's enumeration field mask actually persist `thumbnailLink`, `thumbnailVersion` and
+   `hasThumbnail`? A1 assumes so and the whole "normally no metadata call" claim rests on it.
+   Answerable by reading SCR-0005's spec, not by measurement — do it during planning.
 
 ## Risks
 

@@ -1,6 +1,9 @@
 # spec-SCR-0017 — Never overwrite
 
-- **Status:** Triaged — ready to plan
+- **Status:** Triaged — **needs input** (B1 and B2 below must be settled before planning)
+- **Review lane:** adversarial review 2026-08-15 ran **in-family** (Claude reviewing a Claude-authored
+  spec) because the out-of-family codex `gpt-5.6-sol` lane is rate-limited until 2026-08-20. Logged
+  downgrade: the family that wrote this spec checked it. Re-run out-of-family before the plan is trusted.
 - **Surface:** macos (File Provider extension write path + menu bar conflict list)
 - **Priority:** P1
 - **Brief:** `docs/features-to-triage/consumed/SCR-conflict-handling.md`

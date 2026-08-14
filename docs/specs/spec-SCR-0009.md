@@ -77,22 +77,35 @@ slot, so the item must resolve to a single winner before it returns anything, an
 
 ## Requirements
 
-1. The extension shall conform to `NSFileProviderItemDecorating`, and each item returned by enumeration
-   shall expose a `decorations` array of `NSFileProviderItemDecorationIdentifier` values.
-2. Exactly three decorations shall be declared, under `NSExtension` → `NSFileProviderDecorations` in the
+1. The item type returned by enumeration and by `item(for:request:completionHandler:)` shall conform to
+   `NSFileProviderItemDecorating` and expose a `decorations` array of
+   `NSFileProviderItemDecorationIdentifier` values. The conformance is on the item, not on the extension
+   class.
+2. Two decorations shall always be declared, under `NSExtension` → `NSFileProviderDecorations` in the
    File Provider extension's `Info.plist`, each with all four documented keys (`Identifier`,
    `BadgeImageType`, `Category`, `LocalizedTitle`):
    - `app.scrim.mac.fileprovider.keptOffline` — Category `Badge` — "Kept offline"
    - `app.scrim.mac.fileprovider.needsAttention` — Category `Badge` — "Needs attention"
+
+   A third shall be declared **if and only if** clause 12's data-source condition is met:
    - `app.scrim.mac.fileprovider.shared` — Category `Sharing` — "Shared with others"
-3. Three UTIs shall be declared as exported types conforming to `com.apple.icon-decoration.badge`, one per
-   decoration, each carrying its icon. No decoration shall reference an image file path.
-4. Badge artwork shall follow `DESIGN.md`: kept-offline uses `--lamp` (the accent is reserved for
-   materialization and pinned state), needs-attention uses `--bad`, shared uses `--cool` (informational,
-   never success). Each badge shall be legible at Finder's 16pt icon size and at 512pt.
+
+   The shipped count is therefore two or three, and whichever it is, it is decided once at planning time
+   by resolving Q1 — not left variable at build time.
+3. One UTI per shipped decoration shall be declared as an exported type conforming to
+   `com.apple.icon-decoration.badge`, in the **File Provider extension target's** `Info.plist`
+   (`UTExportedTypeDeclarations`), each carrying its icon. No decoration shall reference an image file
+   path, and no badge UTI shall be declared only in the host app (see R4).
+4. Badge artwork shall follow `DESIGN.md`: kept-offline uses `--lamp`, which `DESIGN.md` designates the
+   single warm accent and reserves for materialization and pinned state; needs-attention uses `--bad`;
+   shared uses `--cool` (informational, never success). Colour alone shall not carry the distinction —
+   each badge shall differ from the others in silhouette as well as hue, so it survives greyscale,
+   increased-contrast and the 16pt size where hue is barely readable. AC9 is the gate.
 5. No custom decoration shall be declared or returned for cloud-only, downloading, uploading or
    on-this-Mac. Those states are conveyed by returning correct `isDownloaded` / `isDownloading` /
-   `isUploading` on the item, which the system draws itself.
+   `isUploading` on the item, which Finder draws where it elects to. Because that rendering is documented
+   but not guaranteed for third-party providers (see the `INSUFFICIENT_EVIDENCE` note in Context), the
+   menu-bar surface (SCR-0008) — not Finder — is the surface that must always show transfer state.
 6. Badge resolution shall be a pure function of durable item state, returning **at most one** `Badge`
    identifier per item, with fixed precedence: needs-attention > kept-offline > none.
 7. `Sharing` is an independent category, so an item may return one `Badge` identifier and the `shared`
@@ -100,51 +113,92 @@ slot, so the item must resolve to a single winner before it returns anything, an
 8. Needs-attention shall be returned only for durable, user-actionable failure on that item: revoked
    authorization for the item's domain, `insufficientQuota` (Drive full), local disk exhaustion, or an
    unresolved conflict copy. It shall **not** be returned for rate limiting, automatic eviction, or the
-   host being offline, per `DESIGN.md`.
+   host being offline, per `DESIGN.md`. This list is the contract SCR-0018's error `class` column
+   (SCR-0001 clause 12) must be able to satisfy: exactly these four classes map to needs-attention and
+   no others. If SCR-0018 lands a classification that cannot express the split, that is a defect in the
+   classifier, not a reason to widen this clause.
 9. Needs-attention shall clear when the underlying condition clears (including via
    `signalErrorResolved(_:)` paths owned by SCR-0018), without user action on the badge itself.
 10. Kept-offline shall be returned when, and only when, the item is in the durable pin set (SCR-0001) —
-    either pinned directly or inheriting from a pinned ancestor. It shall not be returned merely because
-    an item happens to be materialized.
+    either pinned directly or inheriting from a pinned ancestor, as resolved by the membership
+    representation in SCR-0001 clause 10. It shall not be returned merely because an item happens to be
+    materialized.
 11. Removing a pin shall remove the kept-offline decoration from the item and from every descendant that
-    was only inheriting it.
-12. The `shared` decoration shall be driven only from a field already obtainable in the existing
-    enumeration/change `fields` mask (SCR-0005), at no additional Drive request per item. If no such field
-    exists, the `shared` decoration is dropped from the release rather than paying `files.get` per item.
+    was only inheriting it, and shall signal the working set so Finder re-reads them (clause 13).
+12. The `shared` decoration shall be driven only from a Drive field obtainable by widening the `fields`
+    selection of an enumeration/change request SCR-0005 already issues, at no additional Drive request
+    per item. **SCR-0005 as written specifies pagination but no `fields` selection at all**, so this
+    clause places an obligation on planning rather than consuming an existing asset: identify the field
+    (Q1), and add it to SCR-0005's request shape. If no field qualifies, or if the no-extra-cost
+    inference in Context proves wrong, the `shared` decoration is dropped from the release rather than
+    paying `files.get` per item, and clause 2 ships two decorations.
 13. A change in an item's decoration set shall be published as a metadata change: the item's
-    `metadataVersion` shall differ from the previously reported value, and the extension shall call
-    `signalEnumerator(for: .workingSet)` so Finder re-reads the item. No Finder relaunch, remount or
-    domain re-add may be required for a badge to update.
-14. `LocalizedTitle` for each decoration shall use `NSStringFormat` with `NSStringFormatValues`
-    referencing `item.userInfo.*` keys, and every referenced key shall be populated by the extension for
-    every item that can carry that decoration.
+    `itemVersion.metadataVersion` (the `NSFileProviderItemVersion` field, not a property on the item)
+    shall differ from the previously reported value, and the extension shall call
+    `signalEnumerator(for: .workingSet)` so Finder re-reads the item. Whether that is *sufficient* to
+    make Finder redraw a decoration is unmeasured (Q2) and unattested in the corpus; AC7 is the
+    measurement, and if it fails, the mechanism changes here rather than the requirement being dropped —
+    no build ships that needs a Finder relaunch, remount or domain re-add for a badge to update.
+14. Each decoration shall carry a `LocalizedTitle` that renders correctly on every item that can carry
+    that decoration. A literal localized string satisfies this. `NSStringFormat` +
+    `NSStringFormatValues` over `item.userInfo.*` keys may be used to make a title specific (for
+    example naming the failing condition) **only** where every referenced key is populated on every item
+    that can carry that decoration — which Q4 must settle first, because the corpus does not document
+    what a missing key renders as. Where Q4 is unresolved at build time, the literal title ships.
 15. All decoration strings visible to the user shall follow `DESIGN.md` writing rules — about the user's
-    Drive and this Mac, never about the sync engine.
+    Drive and this Mac, never about the sync engine. Reviewed against `DESIGN.md` at the same gate as
+    AC9; not machine-assertable.
 
 ## Acceptance criteria
 
+Every AC below names the harness that runs it. AC1–AC6 are automated. AC7–AC9 cannot be automated in
+this release — there is no scripted Finder-render harness — so each names its procedure and its pass
+rule, and each is a gate a human runs and records, not a claim anyone may mark done by inspection.
+
 - **AC1** — Given an item in the pin set with no error, the resolver returns exactly
   `[app.scrim.mac.fileprovider.keptOffline]` in the `Badge` category. Unit-assertable on the pure resolver.
-- **AC2** — Given an item that is both pinned and in a durable error state, the resolver returns exactly
-  one `Badge` identifier and it is `needsAttention`. Assert `count(Badge identifiers) == 1` for the whole
-  state cross-product (pinned × {no error, each of the four error causes} × {shared, not shared}).
+- **AC2** — Two assertions over the same cross-product, pinned × {no error, each of the four clause-8
+  error causes} × {shared, not shared}: (a) `count(Badge identifiers) == 1` in every cell; (b) the single
+  identifier is `needsAttention` in every cell with an error cause and `keptOffline` in every cell
+  without one. Splitting these matters — the single-count assertion alone passes a resolver that returns
+  the wrong winner, and the original wording asserted `needsAttention` over rows where `keptOffline` is
+  correct.
 - **AC3** — Given an item whose only failure signal is rate limiting, eviction, or host-offline, the
   resolver returns no `needsAttention`. Table-driven test over those three causes.
 - **AC4** — Given a shared, pinned item, the resolver returns two identifiers in two distinct categories
-  (`Badge` + `Sharing`).
-- **AC5** — A test over the built extension's `Info.plist` asserts: `NSFileProviderDecorations` exists
-  under `NSExtension`, has exactly three entries, each entry has all four keys, the `Category` values are
-  `Badge`, `Badge`, `Sharing`, and every `BadgeImageType` UTI is declared in the bundle as conforming to
-  `com.apple.icon-decoration.badge`.
-- **AC6** — A test asserts no declared decoration identifier maps to cloud-only, downloading, uploading or
-  on-this-Mac (guards clause 5 against regression).
-- **AC7** — Integration: pin a folder in a live domain, confirm the kept-offline badge appears in Finder
-  without relaunching Finder; inject a quota error on one child, confirm that child's badge becomes
-  needs-attention while its siblings stay kept-offline; clear the error, confirm it reverts.
-- **AC8** — Integration: unpin the folder; the kept-offline badge disappears from the folder and every
-  descendant that had no independent pin.
-- **AC9** — Visual: each badge is distinguishable from the others and from the system's cloud/pie glyphs
-  at 16pt, 32pt and 512pt Finder icon sizes, in both light and dark appearance.
+  (`Badge` + `Sharing`). Skipped, not failed, when clause 12's fallback has cut the Sharing decoration;
+  the test reads the shipped declaration to decide which.
+- **AC5** — A test over the **built File Provider extension target's** `Info.plist` asserts:
+  `NSFileProviderDecorations` exists under `NSExtension`; its entry count equals the count clause 2
+  resolved to (2 or 3) and its `Category` multiset is `{Badge, Badge}` or `{Badge, Badge, Sharing}`
+  accordingly; every entry carries all four keys with non-empty values; and every `BadgeImageType` UTI
+  appears in that same extension target's `UTExportedTypeDeclarations` with
+  `com.apple.icon-decoration.badge` in its `UTTypeConformsTo`. Asserting the extension target
+  specifically is the point — a UTI declared only in the host app is R4's silent failure and would pass a
+  bundle-agnostic check.
+- **AC6** — Guards clause 5, restated as something a test can reach: for every combination of
+  `isDownloaded` / `isDownloading` / `isUploading` with the item absent from the pin set and carrying no
+  clause-8 error, the resolver returns an empty decoration array. Plus a static assertion that the set of
+  identifiers the resolver can emit is exactly the set clause 2 declares. (The previous wording asserted
+  that no identifier "maps to" those states; no artifact carries such a mapping, so nothing could have
+  been asserted.)
+- **AC7** — Manual integration gate, on a live domain, recorded with screenshots in the plan's test log.
+  Pin a folder; the kept-offline badge appears in Finder within 30 seconds with no Finder relaunch,
+  remount or domain re-add. Inject a quota error on one child; that child's badge becomes needs-attention
+  within 30 seconds while its siblings stay kept-offline. Clear the error; it reverts within 30 seconds.
+  This gate is also the measurement that settles Q2 — a failure here is a finding about clause 13's
+  mechanism, and must be resolved before this ships (R2), not filed.
+- **AC8** — Manual integration gate, same session. Unpin the folder; the kept-offline badge disappears
+  from the folder and from every descendant that had no independent pin, within 30 seconds, with no
+  relaunch. Verified against a fixture tree with at least one independently-pinned descendant, which must
+  keep its badge.
+- **AC9** — Manual visual gate, recorded as a contact sheet in the plan's test log. Render every shipped
+  badge over a representative file icon and a folder icon at 16, 32 and 512pt, in light and dark
+  appearance, and once in greyscale. Pass rule, stated so a reviewer cannot pass it on impression:
+  (a) at 16pt each badge is identifiable from silhouette alone in the greyscale sheet, which is what
+  clause 4's shape requirement exists to make possible; (b) no badge is confusable with the system's
+  cloud or pie glyph at any of the three sizes; (c) each badge meets the `DESIGN.md` contrast floor
+  against both light and dark Finder backgrounds. Any cell that fails is a blocker, not a note.
 
 ## Out of scope
 
@@ -158,15 +212,28 @@ slot, so the item must resolve to a single winner before it returns anything, an
 ## Assumptions
 
 - **A1** — A `Badge` decoration renders on directory icons, not only files, so the acceptance sketch's
-  "pinned folder shows the kept-offline badge" is satisfiable without `FolderBadge`. If measurement shows
-  otherwise, directories fall back to a fourth declaration in the `FolderBadge` category with the same
-  artwork and the same resolver output; that is an additive change to clause 2.
+  "pinned folder shows the kept-offline badge" is satisfiable without `FolderBadge`. If measurement (Q3)
+  shows otherwise, directories fall back to an additional declaration in the `FolderBadge` category with
+  the same artwork and the same resolver output; that is an additive change to clause 2 and moves the
+  shipped count to 3 or 4.
 - **A2** — `NSFileProviderItemDecorating` and the three categories are available at the project's macOS
-  14.0 deployment target (`apps/macos/project.yml`). The research corpus does not state an availability
-  floor; if it is above 14.0, the conformance is gated with `@available` and the badges are simply absent
-  below it — no other behaviour changes.
+  14.0 deployment target (`apps/macos/project.yml` sets `deploymentTarget.macOS: "14.0"` — verified). The
+  research corpus does not state an availability floor for this protocol, so this is unattested rather
+  than confirmed, and planning should read the SDK header directly (the method `SYNTHESIS.md` recommends
+  for exactly this class of question, and which already beat the panel once). If the floor is above 14.0
+  the fix is not purely additive: the protocol is a conformance on the item type, so it must be gated
+  with `@available` on the conforming declaration or on a separate decorating item type, and the
+  enumeration path must return the non-decorating type below the floor. Badges are then absent below the
+  floor and nothing else changes, but the type structure is a planning decision, not a runtime branch.
 - **A3** — "Shared with others" means an item the signed-in user owns that is shared outward, not an item
-  shared *with* the user. Items inside a shared drive do not all badge as shared.
+  shared *with* the user. Items inside a shared drive do not all badge as shared. **This diverges from the
+  corpus and the divergence is deliberate:** `claude-local.md` §3.2 names "shared-by-others" among the
+  states worth spending a badge on, and `openai-gpt56.md` §1.9's table reads "Shared item → Shared with
+  others" without saying which direction it means. The corpus is therefore ambiguous-to-contrary on this
+  point, and A3 is a product choice, not a sourced fact: badging shared-*with*-me would light up most of
+  a typical corporate Drive and carry no action, whereas shared-by-me is the state a user is accountable
+  for. Q1 must confirm a field exists that distinguishes the two; if the only cheap field conflates them,
+  clause 12's fallback applies rather than shipping the wrong semantic.
 - **A4** — Badge artwork is authored as vector/PDF or a multi-resolution asset in the extension bundle's
   asset catalog; `packages/design-tokens` supplies the colour values, not literal hex in the asset.
 - **A5** — Durable per-item error state and the pin set are readable synchronously from the shared store
@@ -176,13 +243,21 @@ slot, so the item must resolve to a single winner before it returns anything, an
 
 - **Q1** — Which Drive field carries "shared with others" cheaply enough to satisfy clause 12, and does it
   distinguish shared-by-me from shared-with-me (A3)? Resolve against the Drive v3 files-resource reference
-  during planning; if nothing qualifies, clause 12's fallback applies and the Sharing decoration is cut.
+  during planning; the corpus does not name a candidate field anywhere, so this is a first-party doc read,
+  not a corpus lookup. Also confirm the Context section's inference that widening an issued `files.list`'s
+  `fields` selection costs no extra quota. If either fails, clause 12's fallback applies and the Sharing
+  decoration is cut.
 - **Q2** — Does a decoration change alone reliably cause Finder to redraw, or does the item's content
-  version also have to move? Clause 13 assumes `metadataVersion` + `signalEnumerator` is sufficient; the
-  corpus does not document decoration refresh semantics. Measure on a live domain.
+  version also have to move? Clause 13 assumes `itemVersion.metadataVersion` + `signalEnumerator` is
+  sufficient; the corpus does not document decoration refresh semantics, and because the whole mechanism
+  traces to one Apple page (see Context), no second source is going to settle it. AC7 is the measurement.
 - **Q3** — Is `Badge` drawn on folders (A1)? Same measurement session as Q2.
 - **Q4** — Does a `LocalizedTitle` referencing a `userInfo` key that is absent on some items render an
-  empty string, fall back, or drop the decoration entirely? Determines whether clause 14 needs a default.
+  empty string, fall back, or drop the decoration entirely? Clause 14 now ships literal titles unless this
+  resolves favourably, so this gates an enhancement rather than blocking the release.
+- **Q5** — Does the availability floor for `NSFileProviderItemDecorating` sit at or below macOS 14.0
+  (A2)? Read the SDK header on this machine during planning; if it is above 14.0, A2's type-structure
+  consequence lands in the plan rather than being discovered during implementation.
 
 ## Risks
 
@@ -194,9 +269,37 @@ slot, so the item must resolve to a single winner before it returns anything, an
   generates the support load `DESIGN.md` warns about. Q2 must be settled before this ships, not after.
 - **R3** — Over-badging errors. Rate limiting during a large first sync touches many items at once; if the
   classification in SCR-0018 leaks a transient cause into clause 8's set, a first sync paints the whole
-  Drive red. The table-driven AC3 is the guard.
+  Drive red. **AC3 does not guard this.** AC3 feeds the resolver a cause labelled "rate limiting" and
+  checks it is declined; a classifier that has already mislabelled a 403 as `insufficientQuota` hands the
+  resolver a cause the resolver is *correct* to badge, and AC3 passes while the Drive turns red. The guard
+  has to live at the classifier boundary: clause 8 states the four-class contract, and SCR-0018 owes a
+  test that its own output never maps a 403/429 or an eviction into those four. This spec's own guard is
+  narrower and should be described as such — AC3 only proves the resolver does not invent an error from a
+  transient signal it can see.
 - **R4** — Custom UTI declaration is easy to get silently wrong: a UTI that does not actually conform to
   `com.apple.icon-decoration.badge`, or is declared in the host app rather than the extension bundle,
-  produces no badge and no error. AC5 exists specifically to catch this at build time.
+  produces no badge and no error. AC5 exists specifically to catch this at build time, which is why it
+  asserts against the extension target's own `UTExportedTypeDeclarations` rather than "the bundle".
 - **R5** — The `shared` decoration is the only one with an unresolved data source (Q1). Planning should
   sequence it last so the two decorations with settled sources are not blocked behind it.
+- **R6** — Single-source risk on the whole mechanism. Every load-bearing fact here — the two-halves
+  structure, the four plist keys, the three categories, the first-only rule, the UTI artwork route —
+  traces to one Apple documentation page, read by two research backends and restated by a third
+  document. There is no second witness in the corpus and no shipped-code exemplar was located. If that
+  page is stale or incomplete on any point, nothing in this spec would have caught it. Q2, Q3 and Q5 are
+  all really the same mitigation: measure on the machine before trusting the page.
+
+## Review provenance
+
+Adversarially reviewed 2026-08-15 against the brief and `docs/deep-research/SYNTHESIS.md`.
+
+**Lane: in-family — logged downgrade.** This review would normally run out-of-family on
+`codex gpt-5.6-sol`; that lane is rate-limited until 2026-08-20, so the same model family that wrote
+the spec checked it. Shared-blind-spot risk is unmitigated on this pass. The findings above that turn
+on *reading the corpus against the spec* (the false-independence claim, the `fields`-mask that SCR-0005
+does not define, the `INSUFFICIENT_EVIDENCE` caveat, the A3 divergence, the R3 guard that does not
+guard) are mechanical and would survive any reviewer. The findings that turn on *framework judgement*
+— chiefly that the conformance belongs on the item rather than the extension, and the availability
+floor in A2/Q5 — are the ones an out-of-family reviewer would most likely have caught differently or
+additionally. Re-run this section against gpt-5.6-sol after 2026-08-20 if the plan has not already
+settled Q2/Q3/Q5 by measurement, since measurement supersedes review on all three.

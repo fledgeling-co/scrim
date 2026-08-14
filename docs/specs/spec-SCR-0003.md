@@ -14,8 +14,12 @@ matching the requesting application before the app may leave testing mode.
 
 Everything on the page is copy about a product that has not shipped yet. The spec's main job is
 therefore to fence the claims: every public sentence traces to `OVERVIEW.md` /
-`docs/MARKETING-FEATURES.md`, both of which are currently **empty templates**. That gap, not the
-markup, is what makes this feature blocked at the copy layer rather than the code layer.
+`docs/MARKETING-FEATURES.md`. **Both are authored, not templates** — `OVERVIEW.md` carries the
+positioning, audience and a one-line claim, each research-cited; `docs/MARKETING-FEATURES.md`
+carries eleven feature rows, every one of them at status `spec'd` and none at `shipped`. The
+grounding therefore exists and the constraint runs the other way: the page may not make a claim
+stronger than a `spec'd` row, and the two documents contain an explicit prohibition this feature
+must obey — see the pricing bullet below.
 
 ## Context & evidence
 

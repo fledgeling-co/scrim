@@ -1,7 +1,7 @@
 # ORCHESTRATOR — Scrim remaining-work plan & ledger
 
 **Status:** Running
-**Updated:** 2026-08-15 00:08 — pre-triage complete, 18/18 specs; briefs archived to consumed/.
+**Updated:** 2026-08-15 00:09 — wave 1 running (SCR-0001/0002/0003), wf_907b51c1-a4f.
 
 ## How to resume
 You are the fleet orchestrator (ship-fleet skill). Read this file top to bottom, reconcile
@@ -57,9 +57,9 @@ stalling the fleet.
 ## Ledger
 | ID | Title | Category | Depends on | Deep research | Mock | Lane | Worktree/branch | Status | Notes / outcome |
 |---|---|---|---|---|---|---|---|---|---|
-| SCR-0001 | The durable store both processes share | ready-for-work | — | openai-gpt56.md, claude-local.md | — | opus | — | Ready for work | spec: `docs/features-to-triage/SCR-sync-state-store.md` |
-| SCR-0002 | Google sign-in and shared token storage | ready-for-work | — | claude-local.md, openai-gpt56.md | design/mocks/html/onboarding-connect.html | opus | — | Ready for work | spec: `docs/features-to-triage/SCR-drive-oauth-keychain.md` |
-| SCR-0003 | Port the marketing page into apps/web | ready-for-work | — | — | design/mocks/html/marketing-hero.html | opus | — | Ready for work | spec: `docs/features-to-triage/SCR-marketing-site.md` |
+| SCR-0001 | The durable store both processes share | ready-for-work | — | openai-gpt56.md, claude-local.md | — | opus | wf_907b51c1-a4f (worktree) | Running | spec: `docs/features-to-triage/SCR-sync-state-store.md` |
+| SCR-0002 | Google sign-in and shared token storage | ready-for-work | — | claude-local.md, openai-gpt56.md | design/mocks/html/onboarding-connect.html | opus | wf_907b51c1-a4f (worktree) | Running | spec: `docs/features-to-triage/SCR-drive-oauth-keychain.md` |
+| SCR-0003 | Port the marketing page into apps/web | ready-for-work | — | — | design/mocks/html/marketing-hero.html | opus | wf_907b51c1-a4f (worktree) | Running | spec: `docs/features-to-triage/SCR-marketing-site.md` |
 | SCR-0004 | Finder location per Google account | ready-for-work | SCR-0002 | claude-local.md, openai-gpt56.md | design/mocks/html/finder-sidebar-location.html | opus | — | Ready for work | spec: `docs/features-to-triage/SCR-fileprovider-domain-lifecycle.md` |
 | SCR-0005 | Listing Drive and tracking changes | ready-for-work | SCR-0004, SCR-0001 | claude-local.md, openai-gpt56.md | — | opus | — | Ready for work | spec: `docs/features-to-triage/SCR-enumeration-and-sync-anchor.md` |
 | SCR-0006 | Opening a cloud-only file | ready-for-work | SCR-0005 | claude-local.md | design/mocks/html/finder-item-states.html | opus | — | Ready for work | spec: `docs/features-to-triage/SCR-fetch-contents-materialization.md` |
@@ -90,6 +90,20 @@ stalling the fleet.
   baseline, which a File Provider extension needs either way, so nothing is blocked.
 
 ## Event log (append-only, newest first)
+- 2026-08-15 00:10 LEDGER DRIFT, found and repaired. Setting wave-1 statuses with a regex on
+  `| SCR-000N |` also matched that id where it appears in another row's **Depends on**
+  cell, so SCR-0004 and SCR-0008 were silently marked Running and given worktrees they do
+  not own. An id in a dependency column is indistinguishable from an id column to an
+  unanchored pattern. Both rows restored to `Ready for work`. Status and worktree are now
+  written positionally by `scripts/ledger.py`, which refuses to report success unless the
+  number of rows it changed equals the number of ids it was given. The worktree column for
+  the running three names the workflow rather than a per-item path, because the agent→
+  worktree mapping is assigned by the runtime and has not been verified from this side.
+- 2026-08-15 00:09 wave 1 started — SCR-0001, SCR-0002, SCR-0003 (the three items with no unmerged
+  internal deps), workflow `wf_907b51c1-a4f`. Each runs plan → build → verify as a pipeline
+  in its OWN git worktree, so parallel builds cannot collide; runners commit to their branch
+  and stop before merge. Verify is in-family and logged as a downgrade. Three concurrent is
+  within the 5-cap for implementation runners.
 - 2026-08-15 00:08 pre-triage COMPLETE. 18/18 specs written and adversarially reviewed (in-family —
   codex still rate-limited). Specs run 182-265 lines. Briefs moved to
   `docs/features-to-triage/consumed/` rather than deleted, and each spec's `Brief:`
