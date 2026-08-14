@@ -8,7 +8,7 @@
 | SCR-0004 | Finder location per Google account | Merged |
 | SCR-0005 | Listing Drive and tracking changes | Merged |
 | SCR-0006 | Opening a cloud-only file | Merged |
-| SCR-0007 | Saving, creating, moving and deleting | Running |
+| SCR-0007 | Saving, creating, moving and deleting | Merged |
 | SCR-0008 | The menu bar control plane | Merged |
 | SCR-0009 | The states macOS does not draw | Merged |
 | SCR-0010 | The right-click menu | Running |
