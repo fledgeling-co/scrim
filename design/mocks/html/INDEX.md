@@ -246,7 +246,7 @@ The rule all three cases teach: **when a capture looks wrong, measure the comput
 changing the CSS.** Changing correct code to satisfy a broken renderer is the more expensive error, because
 the result is then wrong in every real browser.
 
-## Judged looking pass — 2026-08-15 (30 of 40)
+## Judged looking pass — 2026-08-15 (36 of 40 — every surface not owned by a live runner)
 
 The gates check what is computable. This records what was checked by *looking*, and at what
 denominator, because a review that does not state its sample reads exactly like one that covered
@@ -259,7 +259,9 @@ everything.
 `settings-workspace-docs`, `state-rate-limited`, `state-offline`, `finder-sidebar-location`, `settings-advanced`,
 `settings-sync`,
 `settings-workspace-docs`, `settings-accounts-remove`, `finder-preflight-alert`, `state-empty-drive`, `onboarding-first-sync`,
-`menubar-pinned-roots`, `finder-workspace-doc` — read from the markup where obscura cannot draw the surface, because obscura draws none of their controls and a capture of them shows labels beside empty space. Sampling basis: the primary task path, then the surfaces most likely to
+`menubar-pinned-roots`, `finder-workspace-doc`, `marketing-how-it-works`, `menubar-diagnostics`,
+`settings-about`, `state-drive-full`, `menubar-popover-paused`, `menubar-accounts`,
+`finder-conflict-copy`, `menubar-transfers-expanded`, `settings-general` — read from the markup where obscura cannot draw the surface, because obscura draws none of their controls and a capture of them shows labels beside empty space. Sampling basis: the primary task path, then the surfaces most likely to
 carry a public claim, avoiding the four a live runner owned.
 
 **The SDK claims were then checked across the whole set, and the pre-flight one was the only
@@ -330,6 +332,12 @@ calls it a badge image.
 cancel a queued upload while offline — but the two surfaces answer it differently, and only a
 product decision settles which is right.
 
-**Not looked at:** the other 10, including most of `settings-*` and every `finder-*` surface bar
-two.
+**Not looked at: four**, and only because SCR-0016's runner owned them while this ran —
+`menubar-storage`, `settings-offline`, `state-disk-full`, `state-partial-eviction`. They should get
+the same pass once it merges.
+
+**Overall.** Six fixes, three findings recorded rather than fixed (the glyph family, the immediacy
+claim, the marketing surfaces' configured state), three exact code-fidelity checks, and five
+suspicions that measured as wrong. The last number is the one to keep: nearly half of what looked
+like a defect was the renderer or my own eye, and each would have been a damaging change.
 
