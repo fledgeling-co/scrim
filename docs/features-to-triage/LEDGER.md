@@ -2,7 +2,7 @@
 
 | ID | Feature | Status |
 |---|---|---|
-| SCR-0001 | The durable store both processes share | Running |
+| SCR-0001 | The durable store both processes share | Merged |
 | SCR-0002 | Google sign-in and shared token storage | Merged |
 | SCR-0003 | Port the marketing page into apps/web | Merged |
 | SCR-0004 | Finder location per Google account | Ready for work |
