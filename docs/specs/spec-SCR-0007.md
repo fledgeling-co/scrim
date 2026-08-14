@@ -166,18 +166,40 @@ paths: a rename or move issues no content bytes.
 15. `modifyItem` uploads the clone URL the system supplies in `contents`, not the item's path in the
     domain, and does not re-stat or re-read the live file.
 16. `createItem` and `modifyItem` complete with the item's final post-operation state, with
-    `contentVersion` derived from Drive `headRevisionId` (falling back to `md5Checksum`) and
+    `contentVersion` **exactly as SCR-0005 clause 5 derives it** — `md5Checksum` where Drive
+    supplies one, else `headRevisionId`; Workspace-native items use SCR-0011 clause 10 — and
     `metadataVersion` from Drive's monotonic `version`, so the system can reconcile local state to
     the server's truth; each also passes the set of fields still pending as the second parameter.
+    This spec does **not** restate or invert that rule. An earlier draft had the two fields the other
+    way round (the research note's order), which SCR-0017 records as its blocker B1: for any binary
+    file carrying both fields the two orders emit different `NSData`, so a `baseVersion` minted by
+    the enumerator and a `contentVersion` minted by this upload path are not comparable, and
+    SCR-0017 clause 1 would report a conflict on files that never diverged. SCR-0005's order is the
+    one that survives a metadata-only rename, and one formula has to win.
     **`deleteItem` completes with an error or `nil` only** — its signature carries no item — so a
     delete reports its outcome through the error alone.
-17. `deleteItem` sets `trashed=true` via `files.update`. **The default is trash, and only the default
-    is load-bearing here.** A per-account setting selecting permanent `files.delete` is proposed
-    (Assumption 2) but is not settled — Open question 1 — and no existing mock carries the control.
-    Build the trash path; build the `files.delete` path behind a setting only once Open question 1 is
-    answered, or that work is speculative.
-18. `deleteItem` completes successfully when Drive reports the item already trashed or already
-    absent (404), so a replayed delete is not an error.
+17. **Trash is a `modifyItem`, not a `deleteItem`.** A `modifyItem` whose `.parentItemIdentifier`
+    becomes `.trashContainer` is Drive trash: `files.update` with `trashed=true` and
+    `supportsAllDrives=true`. A `modifyItem` leaving `.trashContainer` is untrash: `trashed=false`
+    plus `addParents` of the destination. Neither path passes `.trashContainer` to
+    `addParents`/`removeParents` — that identifier is not a Drive folder and has no `fileId`.
+
+    This corrects an earlier draft that mapped Finder's Move to Trash onto `deleteItem`. It could not
+    work: SCR-0004 A5 leaves `supportsSyncingTrash` at its documented default of `YES`, so the system
+    reparents trashed items rather than deleting them (SCR-0005 clause 16 and AC12 already specify
+    exactly that). Under the old wording Finder delete never reached `deleteItem` at all, and the
+    reparent was instead handled as an ordinary move that tried to `addParents` a container with no
+    Drive id — while AC11, written against `deleteItem`, stayed green throughout.
+18. `deleteItem` **permanently removes** the item from Drive with `files.delete`
+    (`supportsAllDrives=true`). The header is explicit about when the system calls it: *"This is
+    called when the user deletes an item that was already in the Trash."* So this is Empty Trash, not
+    Move to Trash. Already-absent (404 / `notFound`) completes success, per the header's
+    already-deleted-remotely guidance. **Already-trashed is the normal input, not a
+    success-without-work case** — the item is still on Drive until this call, and treating it as a
+    no-op (the earlier wording) made permanent deletion unreachable: the file stayed in Drive trash
+    and SCR-0005's trash enumerator kept showing it. Without `NSFileProviderDeleteItemRecursive` in
+    the options, a non-empty directory is rejected with `NSFileProviderError.directoryNotEmpty`
+    rather than passed to `files.delete`, which would take every descendant with it.
 19. Drive API failures map to `NSFileProviderError` cases: `storageQuotaExceeded` →
     `insufficientQuota`; expired or revoked credentials → `notAuthenticated`, but only after the
     single refresh-and-retry in Assumption 4 has itself failed; no route to host or connection
@@ -206,9 +228,21 @@ paths: a rename or move issues no content bytes.
     change. Revisit if a second device ever shares an account. No xattr is synthesised into Drive's
     own file-metadata fields.
 24. A `.contents` change on a Google Workspace-native item (a web-shortcut stub) is **rejected**, not
-    silently dropped: `modifyItem` completes with an error — `NSFileProviderError.excludedFromSync`
-    unless SCR-0011 settles a different disposition — rather than reporting success for bytes that
-    were never sent. Completing successfully would tell Finder the user's edit was saved when it was
+    silently dropped: `modifyItem` completes with `NSFileProviderError.notAuthenticated` — SCR-0011
+    clause 12's disposition, and the exact code stays 0011's to keep — rather than reporting success
+    for bytes that were never sent.
+
+    **Do not use `excludedFromSync` here; it destroys the document.** Verbatim from
+    `NSFileProviderError.h` (read 2026-08-15, shipping SDK): *"When a provider returns this error, it
+    causes the item to be excluded from sync. The system will ensure that the item (and any
+    descendents, in case of a directory), are downloaded, and then issue a `deleteItem` call to the
+    provider for the item."* That code means "keep it on disk, drop it from the cloud", and the drop
+    is a real `deleteItem` — which clause 18 now maps to `files.delete`. An earlier draft named it as
+    the default, so a user who merely edited a Google Doc would have had the Doc permanently removed
+    from Drive, and on a directory the whole subtree downloaded and then deleted. AC17 asserted only
+    "an error, not success and zero bytes", so an implementation returning `excludedFromSync` passed
+    the criterion and deleted the file anyway. `notAuthenticated` presents an error and backs off
+    until `signalErrorResolved`, issuing no `deleteItem`. Completing successfully would tell Finder the user's edit was saved when it was
     discarded. `createItem` of such a stub uploads no content. **SCR-0011 owns stub semantics and
     export**; if it lands a different disposition, that one wins and this requirement follows it.
 25. Drive rejects files above **5 TB**. A content transfer whose total byte count exceeds that limit
@@ -259,9 +293,15 @@ misrepresented how much of this spec can be verified in CI.)
 - **AC9** Every resumable chunk length except the final one is asserted to be a multiple of 262144.
 - **AC10** `createItem`'s completion handler is asserted to pass `false` for the fetch flag, and no
   `fetchContents` is recorded for that identifier within the same test.
-- **AC11 (D)** Deleting an item in Finder results in Drive reporting `trashed: true` for its
-  `fileId`. The permanent-delete half of this criterion is deferred with R17 until Open question 1
-  is answered; asserting a `files.delete` path that has not been agreed would gate on speculation.
+- **AC11 (D)** Three assertions, because the old single one was green while trash was broken.
+  (a) Moving an item to Trash in Finder issues exactly one `modifyItem` whose
+  `.parentItemIdentifier` is `.trashContainer`, and exactly one `files.update` whose body carries
+  `trashed: true` and no `uploadType`; Drive then reports `trashed: true`. **No `deleteItem` is
+  issued and no `addParents` names `.trashContainer`.**
+  (b) Emptying that item from Trash issues exactly one `deleteItem` and one `files.delete`, and a
+  subsequent `files.get` returns 404.
+  (c) A `deleteItem` against a non-empty directory *without* `NSFileProviderDeleteItemRecursive`
+  returns `directoryNotEmpty` and issues **zero** `files.delete` calls. (R17, R18)
 - **AC12** A Drive `storageQuotaExceeded` response is asserted to surface as
   `NSFileProviderError.insufficientQuota`. **Conditional second half:** once a real 750 GB cap
   rejection has been captured (Open question 2), a double replaying it is asserted to surface as a
@@ -281,8 +321,12 @@ misrepresented how much of this spec can be verified in CI.)
   operations and no correlation record — the guard on R3, the brief's headline rule, which the
   previous draft left with no acceptance criterion at all. Asserted by the R26 grep gate plus a unit
   test that no state survives between the three calls.
-- **AC17** A `.contents` change on a Workspace-native stub is asserted to complete with an error,
-  not with success and zero bytes (R24).
+- **AC17** A `.contents` change on a Workspace-native stub completes with
+  `NSFileProviderError.notAuthenticated` **specifically** — the code is pinned, not left as "an
+  error" — and the same case issues **zero** `deleteItem` calls and **zero** Drive write requests.
+  The old form asserted only "an error, not success and zero bytes", which an implementation
+  returning `excludedFromSync` satisfies while the system downloads the item and then deletes the
+  Google Doc from Drive. The zero-`deleteItem` assertion is the one that actually guards R24. (R24)
 - **AC18** A transfer whose total byte count exceeds 5 TB is asserted to fail its queue row with the
   size-limit reason before any request is issued (R25).
 
@@ -308,8 +352,10 @@ misrepresented how much of this spec can be verified in CI.)
    cross-process round trip whose failure mode is *the host process is not running* — the normal case
    when `fileproviderd` launches the extension. That changes R8's hot path and its error handling,
    not merely a storage location. Re-open R8 and R9 if the spike fails.
-2. "Per the configured policy" in the brief is read as a per-account setting defaulting to trash,
-   since trash is recoverable and permanent delete is not. **No mock carries this control** —
+2. **Withdrawn 2026-08-15.** "Per the configured policy" in the brief was read as a per-account
+   setting defaulting to trash. There is no setting: Finder's own Move to Trash and Empty Trash are
+   the policy, and they arrive as two distinct framework calls (clauses 17 and 18). The rest of this
+   assumption is kept only as the record of what was checked. **No mock carries this control** —
    `settings-sync.html`, `settings-general.html` and `settings-advanced.html` were checked on
    2026-08-15 and contain no trash/delete panel. (An earlier draft cited `settings-sync.html` for it;
    that citation was false.) The surface has to be designed before the setting can be built, which is
@@ -332,10 +378,13 @@ misrepresented how much of this spec can be verified in CI.)
 
 ## Open questions
 
-1. **Trash or permanent delete, and where does the control live?** Recommended: default to trash with
-   a per-account setting, per Assumption 2. Two things are unsettled — whether the setting exists at
-   all, and which settings surface carries it, since no current mock does. R17 ships the default only
-   until this is answered.
+1. ~~**Trash or permanent delete, and where does the control live?**~~ **Settled 2026-08-15 — it was
+   the wrong question.** Finder already *is* the control: Move to Trash and Empty Trash are two
+   different user actions that arrive as two different framework calls (a `modifyItem` reparent and a
+   `deleteItem`, clauses 17 and 18). There is no setting to add, and a setting that overrode the
+   distinction would fight the framework — a user who emptied the Trash would find the file still in
+   Drive, or one who trashed a file would find it gone. Assumption 2's per-account setting is
+   withdrawn. Nothing here is deferred: both paths are specified and both are asserted by AC11.
 2. **Is the 750 GB/day cap even distinguishable in the response?** The corpus documents the cap and
    its 24-hour block and nothing about the error Drive returns when it trips. Until a real rejection
    is captured, R20 and half of AC12 are conditional. How it is *surfaced* is SCR-0018's
