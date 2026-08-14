@@ -1,6 +1,6 @@
 # SCR-0013 — Finding cloud-only files
 
-**Status:** Triaged — ready to plan; the blocking question settled 2026-08-15 (see Decisions) · **Surface:** macos
+**Status:** In Review — built 2026-08-15 (see Progress); the blocking question settled 2026-08-15 (see Decisions) · **Surface:** macos
 **Pipeline:** native / device-gated · **Priority:** P2
 **Brief:** `docs/features-to-triage/consumed/SCR-spotlight-search.md`
 **Depends on:** SCR-0004 (domain registration), SCR-0005 (enumeration + local store), SCR-0002
@@ -553,3 +553,73 @@ silently.
   not verifiable there is an assumption or an open question, deliberately — and the header pass
   itself missed `supportsStringSearchRequest` on the first attempt, so "verified against the SDK"
   means "grepped one header", not "read the framework".
+
+## Progress — built 2026-08-15
+
+**Status:** In Review · branch `scr-0013-search` · gate green
+(`pnpm install --frozen-lockfile` + `turbo run typecheck build --force`, 5/5 tasks, 0 cached;
+`swift build` + `swift test` → **Executed 452 tests, with 21 tests skipped and 0 failures**,
+against a base-of-branch (`6548ba3`) baseline of 375 / 16 / 0. No test present at the baseline is
+absent here — the two lists were diffed, not eyeballed).
+
+### Where it lives
+
+| Layer | Files |
+| --- | --- |
+| Pure search | `apps/macos/Sources/AppCore/Search/` — `SearchAvailability`, `SearchQuery`, `SearchHit`, `SearchPage` (+ `SearchPageCursor`), `SearchBudget` (+ `SearchBudgetKeeper`), `SearchCounters`, `SearchResultSink`, `SearchItemInsert`, `SearchSession` |
+| Drive boundary | `DriveListing.searchFiles(_:)` + `DriveSearchRequest`; `DriveClient` applies `corpora=allDrives`, `spaces=drive` and the shared field mask once |
+| Extension shell | `apps/macos/Sources/FileProviderExtension/Search/DriveSearchEnumerator.swift` and the `@available(macOS 26.0, *)` `NSFileProviderSearching` conformance in `FileProviderExtension.swift` |
+| Schema | `counters` (schema **v2**, the first forward migration) — `Migrations.swift`, `CounterRecord` / `CounterKey`, `StoreReading.counter(_:)`, `ExtensionStoring.incrementCounter(_:)` |
+| Domain opt-in | `FileProviderDomainManager.makeDomain(identifier:displayName:useTestingMode:)` (SCR-0004's factory) |
+
+### Acceptance criteria
+
+| AC | State | Where |
+| --- | --- | --- |
+| AC1 never-materialized item is findable | **partial [device]** | `SearchDeviceLaneTests.testAC1…` — needs a macOS 26 host, a signed build, a registered domain and a real account |
+| AC2 the boolean, literally | met | `SearchQueryTests` — the exact expression, plus `shape(of:)` over the AND form as the control that the checker can fail |
+| AC3 escape round trip | met | `SearchQueryTests` — the awkward query and a 16-case fuzz set; refusal is decided by the round trip rather than a denylist |
+| AC4 the crash bound | met | `SearchPageTests` (slicing) and `SearchSessionTests` (50 rows against a bound of 10 → five deliveries, none over 10) |
+| AC5 ≤ 500 bytes over a two-page fixture | met | `SearchSessionTests` — a 400-byte token inline and a 900-byte token through the store spill, both producing a second `files.list` |
+| AC6 resume, exactly two calls | met | `SearchSessionTests.testATwoPageResultSetEmitsANonNilPageAndResumesFromIt` |
+| AC7 terminal flag + cancellation | met | `SearchSessionTests` — the double holds the request open until cancelled, so `invalidate` lands mid-call |
+| AC8 short query, zero calls | met | `SearchSessionTests` + `SearchQueryTests` |
+| AC9 exhausted budget | met | `SearchSessionTests` — frozen clock, bucket too small for one call |
+| AC10 rate limiting is not an error | met | `SearchSessionTests` — 429 and 403 `userRateLimitExceeded`, one retry each, no `finishEnumeratingWithError`, plus the success-on-retry case so the retry is a retry |
+| AC11 nil-when-absent | met | `SearchHitTests` — a folder and a shortcut as the no-size fixtures (not a Workspace doc, per the corrected schema), and the mask asserted alongside |
+| AC12 insert-if-absent, byte-identical otherwise | met | `SearchSessionTests` — the (b) half feeds a default-field-set row at an enumerated row and asserts the whole `Item` unchanged |
+| AC13a 14.0 build gate | met (build) / **partial [device]** (runtime) | `swift build` is the gate; `SearchGatingScanTests` pins the target and the `@available` guards. Launch on macOS 14/15 is unrun — this machine is 26.6 |
+| AC13b availability value | met | `SearchAvailabilityTests` — 14.0, 14.7, 15.0, 15.6, 26.0, 26.6, 27.0 |
+| AC14 nothing materializes | met | `SearchSessionTests` — no transfer row, `is_materialized` unchanged, working set empty |
+| AC15 returns without a call | met | `SearchClientTests.SearchExtensionSurfaceTests` — the real principal class, on this macOS 26 host |
+| AC16 one in flight | met | `SearchSessionTests` — the double holds each call 20 ms and records peak concurrency |
+| AC17 the `min` table | met | `SearchPageTests` — 8 rows including 0 and negatives, dropped from the `min` rather than floored |
+| AC18 counters, never the query | met | `SearchSessionTests` — a sentinel query, a positive control that a known key does appear, and a per-fragment sweep |
+| AC19 truncation counted | met | `SearchSessionTests` — a tombstoned domain makes the spill fail, plus the healthy-long-token control |
+| AC20 `notAuthenticated`, no prompt, no write | met | `SearchSessionTests` — both the `DriveFailure` and the `AuthError` route, with a credential-store recorder that carries its own positive control |
+| AC21 the domain flag | met (factory) / **partial [device]** | `SearchAvailabilityTests` asserts the object the factory hands `add`, with a bare-domain control proving the framework default is NO. That the system *kept* it is only observable on a device |
+| R23 credential binding | met | `SearchClientTests` — the `Authorization` header on the wire, per domain |
+| `incompleteSearch` (review's addition) | met | `SearchSessionTests` — counted, still delivered, and not retried against a narrower corpus |
+
+### Decisions taken during the build
+
+- **SCR-0004's factory did not set `supportsStringSearchRequest`**, though its own clause 4 requires
+  it. Added there rather than here, with domain construction split out of `add` so there is
+  something to assert: the property cannot be read back off a registered domain. Without this the
+  feature would have shipped inert, which is exactly the failure the spec's Risks section names.
+- **`createdTime` and `viewedByMeTime` joined SCR-0005's shared field mask.** R16 says search sends
+  the shared mask, and the shared mask carried neither — so `creationDate` and `lastUsedDate` would
+  have been nil on every result, with AC11 green either way. Widening costs nothing.
+- **`UTType(mimeType:)` does not return nil for an unknown type.** Measured against SDK 26.5: it
+  synthesises a *dynamic* type (`dyn.…`) that is declared nowhere and has no icon, so the `?? .data`
+  escape R9 asks for never fires. The mapping filters on `isDynamic` instead, and the test carries a
+  control asserting that Google's own MIME types really do produce a dynamic type.
+- **A transient failure takes the rate-limit shape, not the error shape.** R18 covers 403/429
+  explicitly; a 500 is not named. `DESIGN.md` classes offline as normal operation and the search
+  header does not retry an error, so a transient failure ends the page with zero results and a
+  `searchFailed` counter rather than reaching `finishEnumeratingWithError:`.
+- **A `maximumNumberOfResultsPerPage` of zero delivers nothing and spends no quota.** Any non-empty
+  delivery to an observer advertising a bound of zero is the documented crash, so an empty page is
+  the only answer that is not fatal.
+- **Overlapping enumerations serialise rather than being refused.** R8 is "at most one in-flight
+  `files.list` per enumerator"; chaining answers both calls without ever holding two.
