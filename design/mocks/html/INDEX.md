@@ -261,6 +261,17 @@ everything.
 `settings-workspace-docs`, `settings-accounts-remove`, `finder-preflight-alert` — read from the markup where obscura cannot draw the surface, because obscura draws none of their controls and a capture of them shows labels beside empty space. Sampling basis: the primary task path, then the surfaces most likely to
 carry a public claim, avoiding the four a live runner owned.
 
+**The SDK claims were then checked across the whole set, and the pre-flight one was the only
+false one.** Every mock rationale making a framework claim was read against the shipping headers and
+the built code: `isDownloaded`/`isDownloading` ignored on a replicated extension (`finder-item-states`),
+the pending set never reporting a new local file (`menubar-popover-syncing`), `about.get` for Drive
+quota against `enumeratorForMaterializedItems` for local bytes (`menubar-storage`),
+`removeDomain(.preserveDirtyUserData)` (`settings-accounts-remove`), an action with no predicate
+never appearing and UI-bearing actions living in a separate extension (`finder-context-menu`), and
+the token needing to be readable after first unlock (`menubar-signed-out`). All hold. *Caveat: these
+were checked against the header facts this project has already established and against the shipped
+code, not by re-reading every header from scratch.*
+
 **Fixed — and this one was a claim about the SDK, not about pixels:** `finder-preflight-alert`
 said *"the framework lets an action declare an alert before it runs."* It does not.
 `NSFileProviderUserInteractions` takes a closed set of `action` values and Keep Offline is not among
