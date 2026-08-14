@@ -296,8 +296,9 @@ public enum Migrations {
     /// **The guard is a schema trigger rather than a Swift check in the coordinator, deliberately.**
     /// R4a asks for the coordinator to consult the tombstone on every sync-state write, but the
     /// coordinator receives an opaque closure and never learns which domain the write is for —
-    /// several `ExtensionStoring` members (`deleteItems(fileIds:)`, `setLocalState(fileId:)`,
-    /// `heartbeatTransfer(id:)`) do not carry a domain at all. A `BEFORE INSERT` / `BEFORE UPDATE`
+    /// one `ExtensionStoring` member (`heartbeatTransfer(id:)`) does not carry a domain at all —
+    /// `deleteItems` and `setLocalState` were two more until they were re-keyed on
+    /// `(domain_id, file_id)`, and the trigger covered them while they were not. A `BEFORE INSERT` / `BEFORE UPDATE`
     /// trigger keyed on the row's own `domain_id` covers every one of them, including a raw
     /// `db.execute` inside a `writeSyncState` block, and cannot be forgotten by a future write
     /// member. The rejection still surfaces through the coordinator as `StoreError`

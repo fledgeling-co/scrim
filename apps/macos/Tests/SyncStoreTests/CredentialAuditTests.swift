@@ -31,6 +31,7 @@ final class CredentialAuditTests: StoreTestCase {
             expectedLocations.insert("items.name")
 
             try fixture.extensionStore.setLocalState(
+                domainId: TestData.domain,
                 fileId: "sentinel-item",
                 isMaterialized: true,
                 localBytes: 42

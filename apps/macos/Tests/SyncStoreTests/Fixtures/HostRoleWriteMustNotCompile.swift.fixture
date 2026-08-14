@@ -18,8 +18,8 @@ import SyncStore
 func hostRoleMustNotWriteSyncState(host: HostStore) throws {
     // items
     try host.upsertItems([])
-    try host.deleteItems(fileIds: ["a"])
-    try host.setLocalState(fileId: "a", isMaterialized: true, localBytes: 0)
+    try host.deleteItems(domainId: "d", fileIds: ["a"])
+    try host.setLocalState(domainId: "d", fileId: "a", isMaterialized: true, localBytes: 0)
 
     // anchors
     try host.upsertAnchor(SyncAnchor(domainId: "d", scope: "root", anchorCursor: "c"))

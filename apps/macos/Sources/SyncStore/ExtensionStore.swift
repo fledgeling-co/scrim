@@ -8,8 +8,8 @@ import GRDB
 /// one coordinator on `SyncStore`.
 public protocol ExtensionStoring: StoreReading {
     func upsertItems(_ items: [Item]) throws
-    func deleteItems(fileIds: [String]) throws
-    func setLocalState(fileId: String, isMaterialized: Bool, localBytes: Int64) throws
+    func deleteItems(domainId: String, fileIds: [String]) throws
+    func setLocalState(domainId: String, fileId: String, isMaterialized: Bool, localBytes: Int64) throws
     func upsertAnchor(_ anchor: SyncAnchor) throws
     func invalidateAnchor(domainId: String, scope: String) throws
     @discardableResult func enqueueTransfer(_ transfer: Transfer) throws -> Transfer
@@ -152,23 +152,37 @@ public final class ExtensionStore: ExtensionStoring {
         }
     }
 
-    public func deleteItems(fileIds: [String]) throws {
+    /// Drive's `fileId` is unique per *resource*, not per account, so two accounts that both see one
+    /// Shared Drive hold rows with the same `file_id` under different `domain_id`s. Every write here
+    /// is therefore keyed on the composite primary key. An earlier form took `fileIds` alone and
+    /// passed them to `Item.deleteAll(db, keys:)` as single-column keys against a composite key —
+    /// which is a cross-domain delete, and the shape the `(domain_id, file_id)` migration exists to
+    /// make unrepresentable.
+    public func deleteItems(domainId: String, fileIds: [String]) throws {
         guard !fileIds.isEmpty else { return }
         try store.writeSyncState("deleteItems") { db in
-            _ = try Item.deleteAll(db, keys: fileIds)
+            _ = try Item.deleteAll(
+                db,
+                keys: fileIds.map { ["domain_id": domainId, "file_id": $0] }
+            )
         }
     }
 
     /// Updates the columns that cache what macOS owns (R5). Reconciliation, not truth.
-    public func setLocalState(fileId: String, isMaterialized: Bool, localBytes: Int64) throws {
+    public func setLocalState(
+        domainId: String,
+        fileId: String,
+        isMaterialized: Bool,
+        localBytes: Int64
+    ) throws {
         try store.writeSyncState("setLocalState") { db in
             try db.execute(
                 sql: """
                     UPDATE items
                     SET is_materialized = ?, local_bytes = ?, updated_at = ?
-                    WHERE file_id = ?
+                    WHERE domain_id = ? AND file_id = ?
                     """,
-                arguments: [isMaterialized, localBytes, store.clock.now(), fileId]
+                arguments: [isMaterialized, localBytes, store.clock.now(), domainId, fileId]
             )
         }
     }
