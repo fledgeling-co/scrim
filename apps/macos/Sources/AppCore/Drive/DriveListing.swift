@@ -90,8 +90,28 @@ public struct DriveFileListPage: Sendable, Equatable {
     }
 }
 
-public struct DriveChangeListRequest: Sendable, Equatable {
-    public var scope: ChangeLogScope
+/// SCR-0013 R5 — one search request.
+///
+/// It carries the composed `q` expression and nothing that decides *which corpus* is searched:
+/// `corpora`, `spaces`, `supportsAllDrives`, `includeItemsFromAllDrives` and the field mask are
+/// applied in the client, once, for the same reason the listing parameters are. Leaving them at
+/// their defaults searches the wrong tree — Drive defaults `corpora` to `user`, which returns
+/// Shared-with-me files that have **no Finder location at all** and misses files the user can
+/// already see inside a shared drive.
+public struct DriveSearchRequest: Sendable, Equatable {
+    /// The whole `q` expression, already escaped by `SearchQuery`. Never a raw user string.
+    public var query: String
+    public var pageSize: Int
+    public var pageToken: String?
+
+    public init(query: String, pageSize: Int, pageToken: String? = nil) {
+        self.query = query
+        self.pageSize = pageSize
+        self.pageToken = pageToken
+    }
+}
+
+public struct DriveChangeListRequest: Sendable, Equatable {    public var scope: ChangeLogScope
     public var pageToken: String
     public var pageSize: Int
 
@@ -137,6 +157,8 @@ public struct DriveSharedDrivePage: Sendable, Equatable {
 /// applied in one place cannot be forgotten in four.
 public protocol DriveListing: Sendable {
     func listFiles(_ request: DriveFileListRequest) async throws -> DriveFileListPage
+    /// SCR-0013 R5 — a search over the whole corpus the domain enumerates.
+    func searchFiles(_ request: DriveSearchRequest) async throws -> DriveFileListPage
     func listSharedDrives(pageToken: String?, pageSize: Int) async throws -> DriveSharedDrivePage
     /// Clause 13 — called **once per change log**: with no `driveId` for the user log, and once
     /// per shared drive with that drive's id.

@@ -57,6 +57,13 @@ enum EnumerationFixtures {
 final class RecordingDriveClient: DriveListing, @unchecked Sendable {
     struct Recorded {
         var fileListRequests: [DriveFileListRequest] = []
+        var searchRequests: [DriveSearchRequest] = []
+        /// The largest number of search calls that were inside `searchFiles` at once. R8 says at
+        /// most one per enumerator, and a count of 1 is only meaningful because the double takes
+        /// long enough for a concurrent implementation to overlap.
+        var maximumConcurrentSearches = 0
+        /// How many times a search call was cancelled while in flight (AC7).
+        var searchCancellations = 0
         var changeListRequests: [DriveChangeListRequest] = []
         var startPageTokenScopes: [ChangeLogScope] = []
         var sharedDriveRequests = 0
@@ -77,6 +84,18 @@ final class RecordingDriveClient: DriveListing, @unchecked Sendable {
     var startPageTokens: [String: String] = [:]
     /// Change pages per log scope, taken in order.
     var changePages: [String: [DriveChangePage]] = [:]
+    /// Search pages, taken in order. An exhausted queue answers with an empty final page.
+    var searchPages: [DriveFileListPage] = []
+    /// Failures to raise from `searchFiles` instead of answering, taken in order.
+    var searchFailures: [DriveFailure?] = []
+    /// How long `searchFiles` takes before answering. Non-zero by default so a concurrency
+    /// assertion has a window in which to observe an overlap — with an instantaneous double,
+    /// "never two in flight" is true of every implementation.
+    var searchDelay: TimeInterval = 0.02
+    /// When true, `searchFiles` never answers: it waits until the task is cancelled, records the
+    /// cancellation and throws. AC7's instrument.
+    var searchHoldsUntilCancelled = false
+    private var inFlightSearches = 0
     /// Failures to raise instead of answering, per call kind. Each is taken once, in order.
     var changeListFailures: [DriveFailure] = []
     var sharedDriveFailure: DriveFailure?
@@ -110,8 +129,47 @@ final class RecordingDriveClient: DriveListing, @unchecked Sendable {
         return page ?? DriveFileListPage(files: [])
     }
 
-    func listSharedDrives(pageToken: String?, pageSize: Int) async throws -> DriveSharedDrivePage {
+    func searchFiles(_ request: DriveSearchRequest) async throws -> DriveFileListPage {
         lock.lock()
+        recorded.searchRequests.append(request)
+        inFlightSearches += 1
+        recorded.maximumConcurrentSearches = max(
+            recorded.maximumConcurrentSearches,
+            inFlightSearches
+        )
+        let holds = searchHoldsUntilCancelled
+        let delay = searchDelay
+        let failure = searchFailures.isEmpty ? nil : searchFailures.removeFirst()
+        // A call that fails takes no page off the queue: the page it would have answered with is
+        // what the retry is for, and consuming it here would make every retry answer empty.
+        let page = failure == nil && !searchPages.isEmpty ? searchPages.removeFirst() : nil
+        lock.unlock()
+
+        defer {
+            lock.lock()
+            inFlightSearches -= 1
+            lock.unlock()
+        }
+
+        if holds {
+            await withTaskCancellationHandler {
+                while !Task.isCancelled {
+                    try? await Task.sleep(nanoseconds: 1_000_000)
+                }
+            } onCancel: {
+                lock.lock()
+                recorded.searchCancellations += 1
+                lock.unlock()
+            }
+            throw CancellationError()
+        }
+
+        if delay > 0 { try? await Task.sleep(nanoseconds: UInt64(delay * 1_000_000_000)) }
+        if let failure { throw failure }
+        return page ?? DriveFileListPage(files: [])
+    }
+
+    func listSharedDrives(pageToken: String?, pageSize: Int) async throws -> DriveSharedDrivePage {        lock.lock()
         recorded.sharedDriveRequests += 1
         let failure = sharedDriveFailure
         let drives = sharedDrives

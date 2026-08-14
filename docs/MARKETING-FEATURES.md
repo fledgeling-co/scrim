@@ -18,7 +18,7 @@ Each row pairs the feature with its benefit in the reader's terms and the proof 
 | A menu bar that tells the truth | See what's actually transferring, including what's queued | Queued work comes from our own store, because the system's pending set excludes newly created local files even during a long upload | Free | spec'd (SCR-0008) |
 | Errors you can act on | Four different problems get four different fixes | Rate limiting, full Drive, full disk and revoked token are distinguished; three of them are labelled as normal operation | Free | spec'd (SCR-0018) |
 | Multiple accounts, side by side | Personal and work Drive both mounted, no switching | One domain per account — two Finder sidebar entries, added and removed independently, with `disconnect`/`reconnect` scoped per account. There is no "current account" anywhere in the product | Pro | partly shipped — the lifecycle is shipped (SCR-0004, merged); the entries only carry files once SCR-0005 enumerates |
-| Find cloud-only files in Spotlight | Search finds files that were never downloaded | `NSFileProviderSearching`, verified present in the macOS 26.5 SDK; macOS 26+ only | Pro | spec'd (SCR-0013) |
+| Find cloud-only files in Spotlight | Search finds files that were never downloaded | `NSFileProviderSearching`, verified present in the macOS 26.5 SDK; macOS 26+ only | Pro | built, unconfirmed on device (SCR-0013, merged) — the whole path is unit-tested and the domain opt-in is set at registration, but **that the system actually asks us, and that a never-enumerated result renders**, are macOS 26 device checks that have not been run. Do not publish this row as a working feature until AC1 is recorded |
 
 ## Pricing (recommendation)
 

@@ -31,6 +31,13 @@ public enum DriveFieldMask {
         "resourceKey", "webViewLink",
         "thumbnailLink", "thumbnailVersion", "hasThumbnail",
         "shared", "ownedByMe",
+        // SCR-0013 R9 — `NSFileProviderSearchResult` declares `creationDate` and `lastUsedDate`,
+        // and nothing else in the mask carries either. Both are nullable in the protocol and are
+        // left nil when Drive omits them rather than defaulted to a substituted date, so a mask
+        // that omitted them would report every search hit as having no dates at all — with every
+        // criterion in that spec green, because "absent from the response" and "absent on the
+        // file" are the same thing from inside it.
+        "createdTime", "viewedByMeTime",
     ]
 
     static var fileGroup: String { fileFields.joined(separator: ",") }
@@ -63,6 +70,11 @@ public struct DriveFile: Sendable, Equatable, Decodable {
     /// `metadataVersion` and never `contentVersion` (clause 5).
     public var version: Int64?
     public var modifiedTime: String?
+    /// SCR-0013 R9 — `NSFileProviderSearchResult.creationDate`. Nullable there, so nil here when
+    /// Drive omits it rather than substituted with anything.
+    public var createdTime: String?
+    /// SCR-0013 R9 — `NSFileProviderSearchResult.lastUsedDate`.
+    public var viewedByMeTime: String?
     public var size: Int64?
     public var md5Checksum: String?
     public var sha256Checksum: String?
@@ -86,6 +98,8 @@ public struct DriveFile: Sendable, Equatable, Decodable {
         driveId: String? = nil,
         version: Int64? = nil,
         modifiedTime: String? = nil,
+        createdTime: String? = nil,
+        viewedByMeTime: String? = nil,
         size: Int64? = nil,
         md5Checksum: String? = nil,
         sha256Checksum: String? = nil,
@@ -108,6 +122,8 @@ public struct DriveFile: Sendable, Equatable, Decodable {
         self.driveId = driveId
         self.version = version
         self.modifiedTime = modifiedTime
+        self.createdTime = createdTime
+        self.viewedByMeTime = viewedByMeTime
         self.size = size
         self.md5Checksum = md5Checksum
         self.sha256Checksum = sha256Checksum
@@ -135,6 +151,8 @@ public struct DriveFile: Sendable, Equatable, Decodable {
         // document), not numbers. Decoding them as Int would fail on every real response.
         version = try container.decodeInt64IfPresent(forKey: .version)
         modifiedTime = try container.decodeIfPresent(String.self, forKey: .modifiedTime)
+        createdTime = try container.decodeIfPresent(String.self, forKey: .createdTime)
+        viewedByMeTime = try container.decodeIfPresent(String.self, forKey: .viewedByMeTime)
         size = try container.decodeInt64IfPresent(forKey: .size)
         md5Checksum = try container.decodeIfPresent(String.self, forKey: .md5Checksum)
         sha256Checksum = try container.decodeIfPresent(String.self, forKey: .sha256Checksum)
@@ -155,6 +173,7 @@ public struct DriveFile: Sendable, Equatable, Decodable {
 
     enum CodingKeys: String, CodingKey {
         case id, name, mimeType, parents, trashed, driveId, version, modifiedTime, size
+        case createdTime, viewedByMeTime
         case md5Checksum, sha256Checksum, headRevisionId, resourceKey, webViewLink
         case thumbnailLink, thumbnailVersion, hasThumbnail, shared, ownedByMe
         case shortcutDetails, capabilities

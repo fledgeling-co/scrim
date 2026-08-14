@@ -34,6 +34,8 @@ final class DriveFieldContractTests: XCTestCase {
         ("ownedByMe", "SCR-0009 Q1 — shared-by-me, not shared-with-me"),
         ("shortcutDetails", "SCR-0005 clause 7 — symlinkTargetPath"),
         ("capabilities", "SCR-0005 clause 5 — the metadataVersion subset"),
+        ("createdTime", "SCR-0013 R9 — NSFileProviderSearchResult.creationDate"),
+        ("viewedByMeTime", "SCR-0013 R9 — NSFileProviderSearchResult.lastUsedDate"),
     ]
 
     func testTheFileMaskRequestsEveryFieldADownstreamSpecDependsOn() {

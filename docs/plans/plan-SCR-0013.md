@@ -192,3 +192,33 @@ rather than shipping a search that looks like it simply found nothing. `isDownlo
 `isDownloading` are not read anywhere on this path; they are ignored on a replicated extension
 (`NSFileProviderItem.h`), which SCR-0006, SCR-0009 and SCR-0012 each carry too. A2's operators are
 first-party and settled, so nothing here waits on "confirm at implementation time".
+
+## Manual checklist — the device lane
+
+Every item is `XCTSkip`ped in `apps/macos/Tests/AppCoreTests/Search/SearchDeviceLaneTests.swift`
+with its reason named, and none of them gates merge. Together they are the reason this feature is
+reported as **built, unconfirmed on device**: the unit suite proves that what we send and deliver is
+right, and cannot prove that the system asks us at all.
+
+1. **AC1 — a never-materialized item is findable.** macOS 26 host, signed build, registered domain,
+   real Google account. Search for a distinctive term matching a file that has never been
+   downloaded. Record the results screenshot, that the `fetchContents` spy saw nothing for it, and
+   that it is still absent from `enumeratorForMaterializedItems` afterwards. If a never-enumerated
+   identifier does *not* render, R16 grows into working-set signalling and the feature grows with it
+   — do not build that first.
+2. **AC21 device half — the domain is actually asked.** Register a domain on macOS 26 with a build
+   carrying the factory change, then confirm `searchEnumerator(for:)` is invoked for a Finder or
+   Spotlight query. A domain registered by an earlier build stays inert until its next genuine
+   remove-and-re-add; this spec never removes a live domain to flip the flag.
+3. **AC13a runtime half — macOS 14 and 15 launch normally.** The build gate covers the compile-time
+   half on every `swift build`. Confirm launch and normal operation by hand, and confirm no UI
+   anywhere implies Drive search on those hosts (R3).
+4. **OQ1 — what a typing session actually costs.** Type a ten-character query against a real account
+   and count the `files.list` calls. A3 (3 characters, 250 ms) and A4 (3,000 units/min) are
+   constants and are tunable without a spec change; the ceiling that matters is the project's, not
+   this user's.
+5. **OQ4 — duplicates.** Note, alongside AC1, whether a *materialized* file appears once or twice in
+   the results window. Both sources report the same identifier, which is what should let the system
+   treat them as one item. Filtering the working set out of Drive results is the one-line fix if it
+   does not — and it is not applied first, because a missing hit is the failure this feature exists
+   to prevent.

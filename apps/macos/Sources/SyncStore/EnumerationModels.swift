@@ -221,3 +221,51 @@ public struct PageCursorRecord: Codable, FetchableRecord, PersistableRecord, Equ
         self.createdAt = createdAt
     }
 }
+
+/// One diagnostics counter (SCR-0013 R21/R25).
+///
+/// The key is a **closed vocabulary declared in code** — `CounterKey` — rather than free text.
+/// That is the structural half of "the user's search query never reaches diagnostics": there is
+/// no member on any write path that accepts a caller-supplied string, so a query cannot be
+/// recorded even by mistake.
+public struct CounterRecord: Codable, FetchableRecord, PersistableRecord, Equatable, Sendable {
+    public static let databaseTableName = "counters"
+
+    public static let databaseColumnEncodingStrategy = DatabaseColumnEncodingStrategy.convertToSnakeCase
+    public static let databaseColumnDecodingStrategy = DatabaseColumnDecodingStrategy.convertFromSnakeCase
+
+    public var domainId: String
+    public var key: String
+    public var value: Int64
+    public var updatedAt: Date
+
+    public init(domainId: String, key: String, value: Int64, updatedAt: Date = Date()) {
+        self.domainId = domainId
+        self.key = key
+        self.value = value
+        self.updatedAt = updatedAt
+    }
+}
+
+/// Every counter this product records, in one enum.
+///
+/// A counter surface whose keys are strings from the call site drifts into free text the first
+/// time someone wants "a bit more detail", and free text on this path is the user's search query.
+/// Adding a case here is the only way to add a counter.
+public enum CounterKey: String, CaseIterable, Sendable {
+    /// SCR-0013 R21 — one per search that reached Drive.
+    case searchQueries
+    /// SCR-0013 R21 — `files.list` quota units the search path spent.
+    case searchQuotaUnits
+    /// SCR-0013 R18 — a search page Drive rate-limited, after its one retry.
+    case searchRateLimited
+    /// SCR-0013 R25 — a search enumeration ended early because the continuation could not be
+    /// persisted, so the result set the user saw is truncated and must be attributable.
+    case searchPageTruncated
+    /// SCR-0013 R5 — Drive set `incompleteSearch` on a page: the corpus was not fully searched.
+    case searchIncomplete
+    /// SCR-0013 R17 — a search that found the per-domain quota budget empty.
+    case searchBudgetExhausted
+    /// SCR-0013 — a search page that failed for a reason that is neither auth nor rate limiting.
+    case searchFailed
+}

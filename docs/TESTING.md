@@ -41,6 +41,7 @@ the action, and the wrong plist nesting hides all seven at once. So the arrangem
   `NSPasteboard.general` is writable from the `fileproviderd` sandbox, whether
   `extensionContext.open` launches a browser from a view service, AC12's process-list half, AC13's
   signed-binary half, and Q6's grouping question.
+| `apps/macos` search (SCR-0013) | XCTest over SPM `AppCore`, plus a source scan | `cd apps/macos && swift test` | `NSFileProviderSearching` is macOS 26+ and macOS-only, so the framework never reaches the tested layer: the run loop delivers through `SearchResultSink` and every decision — query translation, the slice to `maximumNumberOfResultsPerPage`, paging, the budget, the single rate-limit retry, insert-if-absent — is asserted against doubles at the macOS 14 deployment target. `swift build` **is** the 14.0 gate (it compiles every source at that target, so an ungated macOS 26 symbol fails the build rather than a user's Mac), and `SearchGatingScanTests` fails if the target is raised or a search declaration loses its `@available`. Three checks do run against the real framework on a macOS 26 host and skip below it: the domain factory's `supportsStringSearchRequest`, the observer adapter, and the principal class's `searchEnumerator(for:)` |
 
 ## The [SPM] / [ENTITLED] split (macOS shared store)
 
@@ -74,6 +75,8 @@ message rather than being deleted:
 - **Device-verified criteria** (SCR-0002 A14/A15; SCR-0004 AC4a/AC5/AC10b and R5's rendered sidebar
   string; SCR-0008 AC1/AC7/AC14/AC17 and its B2 measurement; SCR-0014 AC12/AC14's real kill and
   its `reimportItems` behaviour) need a reboot, a signed build with a
+  string; SCR-0008 AC1/AC7/AC14/AC17 and its B2 measurement; SCR-0013 AC1/AC13a and AC21's device
+  half) need a reboot, a signed build with a
   real team prefix, the File Provider testing-mode entitlement, a registered domain, or a real
   Google account. They are `XCTSkip`ped and recorded in the owning plan's manual checklist.
   **SCR-0004 AC5 is the one to watch**: it is not a regression test but the experiment that settles

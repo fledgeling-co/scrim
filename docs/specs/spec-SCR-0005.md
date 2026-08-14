@@ -368,6 +368,28 @@ file's non-canonical parents (clause 7). Working-set membership reasons other th
 written by those features, not this one (clause 20). Workspace-native `contentVersion` and stub
 representation (SCR-0011). No server-side webhook relay: polling is the shipped mechanism.
 
+**One exception, agreed with SCR-0013 and recorded here so it is owned rather than disclaimed by
+both specs.** SCR-0013 R16 writes `items` rows from its search path. Search is out of scope above,
+which — with SCR-0013's own out-of-scope line disclaiming changes to enumeration — left an
+extension-role write to this feature's table belonging to neither document. The exception is narrow,
+and it is these four properties:
+
+- **Insert-if-absent only, in one statement.** A search hit on a row that already exists writes
+  nothing. There is no update path on the writer, so "never overwrite an enumerated row" is a
+  structural fact rather than a discipline anybody has to remember, and the insert is a single
+  `INSERT … ON CONFLICT DO NOTHING` (`ExtensionStoring.insertItemsIfAbsent`) rather than a read
+  followed by a write — a check-then-upsert has a window in which an enumeration commits the row,
+  and the search write would then replace its disambiguated name (clause 6) with the raw one. An
+  upsert would also null that row's checksums and its derived `contentVersion`, after which
+  SCR-0006 would fetch against a version clause 5 would never have emitted.
+- **Through this feature's mapper.** The insert goes through `ItemMapping.item(from:…)` and clause
+  3's identifier, so the column set, the identifier form and the version derivation are this
+  feature's by construction rather than by agreement.
+- **The shared field mask.** Search sends `DriveFieldMask.filesList`, not a mask of its own. A mask
+  correct for *resolving* an item is short for *persisting* one.
+- **Never `signalEnumerator`.** A search result is not a change anybody is behind on: the system was
+  handed the item by the search enumerator itself.
+
 ## Assumptions
 
 - **A1** Shared drives are folders inside the account domain, not separate domains — implied by

@@ -60,8 +60,34 @@ public struct DriveClient: DriveListing {
         return try Self.decodeFileListPage(data)
     }
 
-    public func listSharedDrives(
-        pageToken: String?,
+    /// SCR-0013 R5 — the search call.
+    ///
+    /// **The corpus parameters are the correction, and they live here rather than at the call
+    /// site.** `corpora=allDrives` + `spaces=drive` (with `supportsAllDrives` and
+    /// `includeItemsFromAllDrives` from the shared request path) is the tree Finder shows: My Drive
+    /// plus every shared drive. Drive's defaults are `corpora=user` and both all-drives flags
+    /// false, which searches a *different* tree from the one on screen — Shared-with-me files the
+    /// user has no Finder location for appear, and files inside a shared drive they are looking at
+    /// do not.
+    ///
+    /// The field mask is `DriveFieldMask.filesList`, the same one enumeration sends, because this
+    /// call's results are persisted (R16). A mask correct for resolving an item is short for
+    /// storing one, and widening it costs nothing: a `files.list` is 100 quota units whatever it
+    /// returns.
+    public func searchFiles(_ request: DriveSearchRequest) async throws -> DriveFileListPage {
+        var query: [String: String] = [
+            "q": request.query,
+            "fields": DriveFieldMask.filesList,
+            "pageSize": String(min(max(request.pageSize, 1), DriveLimits.maximumPageSize)),
+            "corpora": "allDrives",
+            "spaces": "drive",
+        ]
+        if let pageToken = request.pageToken { query["pageToken"] = pageToken }
+        let data = try await get("files", query: query, resourceKeys: [:])
+        return try Self.decodeFileListPage(data)
+    }
+
+    public func listSharedDrives(        pageToken: String?,
         pageSize: Int
     ) async throws -> DriveSharedDrivePage {
         var query: [String: String] = [

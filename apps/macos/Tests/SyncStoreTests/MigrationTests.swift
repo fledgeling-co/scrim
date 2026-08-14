@@ -34,22 +34,23 @@ final class MigrationTests: StoreTestCase {
         XCTAssertEqual(
             tables,
             [
-                "change_journal", "commands", "conflicts", "domain_tombstones", "errors",
-                "item_attributes", "items", "page_cursors", "pin_membership", "pins",
+                "change_journal", "commands", "conflicts", "counters", "domain_tombstones",
+                "errors", "item_attributes", "items", "page_cursors", "pin_membership", "pins",
                 "sync_anchors", "sync_settings", "sync_status", "transfers",
                 "working_set_membership",
             ],
             """
-            the head schema must carry every table the requirements name (R5–R13, R4a) plus the             five SCR-0005 added: working-set membership with its reason column (clause 20), the             poll interval (clause 22), the per-domain enumeration scalars (clauses 9/18/26), the             change journal `enumerateChanges` answers from (clauses 15/16) and the spill for an             oversized page (clause 8) — plus `item_attributes`, SCR-0007 R23's xattr and \
-            Finder-tag storage
+            the head schema must carry every table the requirements name (R5-R13, R4a), the five \
+            SCR-0005 added, `item_attributes` from SCR-0007 R23 (v3), and `counters` from \
+            SCR-0013 R21/R25 (v4).
             """
         )
     }
 
     // MARK: - AC2 — the fixture mechanism, proven
 
-    /// AC2's synthetic two-version case: capture a fixture at v1, add a v2 migration, migrate the
-    /// captured fixture forward, assert its rows survived.
+    /// AC2's synthetic two-version case: capture a fixture at v1, migrate it forward across the
+    /// real v2 migration **and** a synthetic v3, assert its rows survived.
     ///
     /// The fixture is written to disk and reopened rather than kept in memory, because the thing
     /// under test is whether a *stored* database from an older version can be carried forward.
@@ -78,6 +79,16 @@ final class MigrationTests: StoreTestCase {
 
         let before = try pool.read { db in try MigrationFixtures.rowCounts(db) }
         XCTAssertGreaterThan(before["items"] ?? 0, 0, "the fixture must carry rows to preserve")
+        // The pre-condition that still means something. This asserted `counters` was absent, from
+        // when the fixture materialised at v1 and `counters` was the v2 migration; the fixture is
+        // materialised at `SchemaVersion.head` now, so every shipped table exists and the check
+        // read 0 rather than nil. What the test is actually about is the *synthetic* migration
+        // layered above head, so the honest pre-condition is that its column is not there yet —
+        // and `hasNewColumn` below is what proves the migration then added it.
+        XCTAssertFalse(
+            try pool.read { db in try db.columns(in: "items").contains { $0.name == "starred" } },
+            "the fixture must predate the synthetic migration, or the assertion below proves nothing"
+        )
 
         try migrator.migrate(pool)
 
