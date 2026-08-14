@@ -36,8 +36,20 @@ must obey — see the pricing bullet below.
   a directory recurses natively — how recursive offline actually behaves is an open P0 spike
   (SCR-0015), so the how-it-works panel 3 promise ("downloads in the background, resumes after a
   restart, and is never removed to save space") is currently unproven.
-- **Version floor.** SYNTHESIS.md: target the macOS 15 API set, Tahoe is macOS 26, and the project
-  targets macOS 14+. The hero's compatibility line "macOS 14 or later" is correct as written.
+- **Pricing is prohibited copy, not an open question.** Two authored repo documents settle it in the
+  same direction. `docs/MARKETING-FEATURES.md` § Pricing: "There is no pricing recommendation yet,
+  and the two-tier split shown in `design/mocks/html/marketing-pricing.html` is a placeholder, not a
+  decision… keep it off the site", conditioned on three things that have not happened (a commercial
+  research pass with vendor-verified pricing, a distribution decision, and the OAuth scope
+  decision). `OVERVIEW.md` § Market context: "Before any pricing or competitive claim reaches the
+  marketing site, a separate commercial research pass has to happen." This governs R26 and A3.
+- **Version floor.** Two separate sources, not one. `apps/macos/project.yml:8-9` sets
+  `deploymentTarget: macOS "14.0"` — that, not SYNTHESIS.md, is where the macOS 14 floor comes from.
+  SYNTHESIS.md separately says to target the **macOS 15 API set** and that Tahoe is macOS 26. Those
+  two are not yet reconciled: a 14.0 deployment target with a 15 API set requires `@available`
+  fencing that has not been written, and `docs/MARKETING-FEATURES.md` already marks one shipped-list
+  capability (`NSFileProviderSearching`) macOS 26+ only. "macOS 14 or later" is therefore the
+  *intended* floor and not yet a verified property of a build — see R19.
 - **Design authority.** `DESIGN.md` — the lamp (`--lamp`) is reserved for materialization and the
   primary action; headings are claims a reader could disagree with; copy is about Drive and this
   Mac, never our sync engine; motion is semantic or cut, with reduced-motion as the baseline. Its
@@ -49,9 +61,20 @@ must obey — see the pricing bullet below.
   (App Router: `<Link>` for internal nav, `rel="noopener noreferrer"` on `target="_blank"`,
   `next/image` needs `alt` + dimensions, no `'use client'` without client reactivity).
 - **Existing state.** `apps/web/app/privacy/page.tsx` and `app/terms/page.tsx` exist as drafts
-  marked owner-review-required (`docs/LAUNCH.md` § Legal). `packages/design-tokens/src/tokens.mjs`
+  marked owner-review-required (`docs/LAUNCH.md` § Legal). Their content is not neutral scaffold: the
+  privacy draft collects "Account email addresses" and processes data "to sign you in", and the terms
+  draft has an `Accounts` section. `packages/design-tokens/src/tokens.mjs`
   still carries slipway scaffold placeholders (`accent: '#2f6fed'`) that contradict DESIGN.md.
+  `apps/web/app/globals.css` is a five-line reset and defines **no** tokens.
   `docs/LAUNCH.md` § Analytics events names `cta_click` on the marketing hero and pricing.
+  `OVERVIEW.md` and `docs/MARKETING-FEATURES.md` are both fully authored (see Summary).
+
+**Scope added beyond the brief.** The brief asks for the three mocks ported, real copy, the download
+link and the legal pages. These are deliberate additions, named so a reviewer can cut them: R8/R11
+(the shared `packages/design-tokens` rewrite — a cross-surface package the brief never mentions),
+R21 (analytics wiring, grounded in `docs/LAUNCH.md` rather than the brief), R25 (keyboard and
+heading-order conformance, where the brief asked only for contrast), and the `<title>` / meta /
+canonical / Open Graph tags admitted by the last Out-of-scope bullet.
 
 ## Requirements
 
@@ -83,12 +106,24 @@ must obey — see the pricing bullet below.
   `@media (prefers-color-scheme: dark)` guarded as `:root:not([data-theme="light"])`, and again
   under `:root[data-theme="dark"]` — so an explicit toggle wins in both directions (DESIGN.md,
   Palette). No token gets its only definition inside a dark block.
-- **R11.** A new token for the primary-button fill is added because the shipped lamp cannot carry
-  AA-normal text. Measured on the mock's `.btn-primary` (`_scrim.css:171`, `#fff` on `--lamp`):
-  **3.99:1 in light** (`#FFFFFF` on `#C4661F`) and **2.65:1 in dark** (`#FFFFFF` on `#E08A3C`) —
-  both fail WCAG AA 4.5:1 for 13.5px text. `--ink` on light `--lamp` is 4.42:1, also short. Light
-  mode needs a darker lamp fill (relative luminance ≤ 0.183 to carry white at 4.5:1); dark mode
-  passes with `--ink` on `--lamp` at 6.63:1. The chosen values are recorded in `tokens.mjs`.
+- **R11.** The primary button's **foreground** is tokenised per mode; `--lamp` itself is not changed.
+  Measured against the real palette (DESIGN.md § Palette line 58 and `_scrim.css:25,49`, which agree:
+  light `--lamp` `#AD5615`, dark `--lamp` `#E08A3C`) on `.btn-primary` (`_scrim.css:171`, `#fff` on
+  `--lamp`, at `font-size:13.5px` in the hero, so the 4.5:1 threshold applies):
+  - light — `#FFFFFF` on `#AD5615` = **5.10:1**. **Passes.** No change needed.
+  - dark — `#FFFFFF` on `#E08A3C` = **2.67:1**. **Fails.** `#17191C` (the light-mode `--ink`) on
+    `#E08A3C` = **6.60:1** and is the fix. Note that the dark-mode `--ink` is `#ECEAE6`, which on
+    `#E08A3C` is **2.22:1** and also fails — the token must resolve to the near-black value in dark,
+    not to whatever `--ink` currently holds.
+  - light hover — `.btn-primary:hover` swaps in `--lamp-2`, which in light is `#E08A3C`; `#FFFFFF`
+    on it is **2.67:1**. The hover state fails in light for the same reason dark does and takes the
+    same fix.
+
+  So one new token (`--lamp-fg`, or equivalent) carrying `#FFFFFF` in light-rest and `#17191C`
+  in dark and in any state whose fill is `--lamp-2`. The chosen values are recorded in `tokens.mjs`.
+  This supersedes an earlier draft of this requirement that measured `#C4661F` — a colour that
+  appears in neither DESIGN.md nor `_scrim.css` — and on that basis called for darkening the
+  reserved accent. It does not need darkening.
 - **R12.** The hero, panel and pricing marks are inline SVG using `currentColor` and a token-driven
   colour, matching the mocks' gauze-pattern construction. No raster hero image.
 - **R13.** Type uses the native stack from DESIGN.md (`-apple-system, "SF Pro Text"`, mono
@@ -100,12 +135,18 @@ must obey — see the pricing bullet below.
 
 **Copy and claims**
 
-- **R15.** Every product claim on the page traces to a row in `docs/MARKETING-FEATURES.md`. Rows
-  for the claims this page makes are added in the same change (CLAUDE.md documentation map: a stale
-  row becomes a false public claim).
+- **R15.** Every product claim on the page maps to an **existing** row in
+  `docs/MARKETING-FEATURES.md`, and no sentence claims more than that row's status supports. All
+  eleven rows are currently `spec'd`, meaning "a spec exists and nothing is built" — so no sentence
+  may be written in a tense that asserts shipped behaviour to a reader who has not downloaded
+  anything. No row is added, and **no row's status is advanced to `shipped` by this feature**, since
+  that vocabulary is reserved for a merged feature (`docs/MARKETING-FEATURES.md`, Status vocabulary).
+  A claim with no row is cut, not accommodated by writing a row for it.
 - **R16.** The Pro bullet "Exported copies of Google Docs" is reworded to name the limit: export is
-  a separate read-only copy, capped at 10 MB per file (SYNTHESIS.md). It must not read as offline
-  editing of a Google Doc (DESIGN.md, "must never imply").
+  a separate read-only copy, capped at 10 MB per file (SYNTHESIS.md; matching the "Google Docs that
+  don't lie" row in `docs/MARKETING-FEATURES.md`). It must not read as offline
+  editing of a Google Doc (DESIGN.md, "must never imply"). Subject to R26 — if the Pro column does
+  not ship, this bullet does not ship either and the constraint moves to wherever export is named.
 - **R17.** Claims whose mechanism is not yet settled are marked as forward-looking or cut. The
   how-it-works panel 3 sentence about background download, restart-resume and never being evicted
   depends on SCR-0015; ship it only if it is stated as what Scrim does when the folder is kept

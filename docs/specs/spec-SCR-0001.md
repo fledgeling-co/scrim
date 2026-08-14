@@ -130,9 +130,11 @@ answer.
    obtained and a validity flag so an expired token can be marked rather than deleted.
 8. **`transfers`.** A durable bounded work queue: direction (upload/download), Drive `fileId`,
    requested content version, byte progress, resumable-upload session URI and its expiry, attempt
-   count, next-attempt time, state, and a claim lease (owner id + heartbeat time). A partial unique
-   index on `(fileId, direction, requested_version)` over non-terminal rows makes a duplicate
-   in-flight transfer impossible to insert.
+   count, next-attempt time, state, and a claim lease (owner id + heartbeat time). The session-URI
+   expiry column exists because a Drive resumable-upload session URI expires after about a week
+   (`SYNTHESIS.md`, "Drive economics"). A partial unique index on
+   `(fileId, direction, requested_version)` over non-terminal rows makes a duplicate in-flight
+   transfer impossible to insert.
 9. **Lease reclaim.** A row whose lease heartbeat is older than the lease timeout returns to
    `pending` on the next queue scan, so an extension killed mid-transfer resumes rather than
    stranding work.
@@ -151,25 +153,36 @@ answer.
     state, and the extension's acknowledgement. `pauseDomain`, `pinRoot`, `unpinRoot` and
     `retryTransfer` are representable (`openai-gpt56.md` §1.2). Commands are records of intent, not
     RPC — a command enqueued while the extension is not running is executed when it next runs.
+    *Scope note:* the brief's "What" does not enumerate a command queue. It is added deliberately
+    because the brief's second open question makes the host's write surface part of the ownership
+    rule, and the `openai-gpt56.md` §1.2 ownership table places the command queue in shared SQLite.
+    This spec owns the table, its schema and its enqueue/ack transitions; **it does not own the
+    semantics of any command**, which belong to the features that execute them (SCR-0008, SCR-0015).
 14. **Migrations.** Schema version is tracked in the database; migrations run forward only, in
     order, inside a transaction, from an empty database and from every previously released version.
     A migration that fails leaves the database at its prior version.
 15. **WAL bound.** The access layer keeps the `-wal` file bounded under sustained writes via
     `wal_autocheckpoint` plus an explicit checkpoint on quiescence, and long-lived write
     transactions are prohibited — writes are short and committed, never held open across a File
-    Provider callback (`gemini.md` §1).
+    Provider callback (`gemini.md` §1). "Quiescence" is a named, testable trigger: no write has been
+    committed through the access layer for the configured quiescence interval.
 16. **No credential material.** No table, column or index holds an OAuth access token, refresh
     token, client secret or authorization code. Credentials live only in the Keychain
     (`openai-gpt56.md` §1.2 ownership table).
 17. **Pin occupancy in one query.** A single query answers "what is pinned and what does it
     occupy", returning each pin root with its item count and summed resident local bytes.
-18. **Change notification is a hint, not truth.** UI refresh is driven by database observation plus
-    a coalesced app-group notification; a polling fallback keeps the UI correct if a notification is
-    missed, and no correctness decision is made on a notification alone (`openai-gpt56.md` §1.2 IPC
-    table).
+18. **Observation is a hint, not truth.** The access layer exposes (a) a change-observation API over
+    the store and (b) a coalesced app-group notification emitted after a committed write, and it
+    documents that a missed notification is expected — consumers must be correct under a polling
+    fallback, and no correctness decision may be made on a notification alone (`openai-gpt56.md`
+    §1.2 IPC table). *Scope boundary:* this spec ships the observation API and the notification, and
+    the statement that consumers may not trust it. Which consumer polls, how often, and how the UI
+    refreshes belong to SCR-0008 and are out of scope here.
 19. **Scale.** Schema and indices support a 100,000-item domain with paginated reads: every
     enumeration-facing read is bounded by a page size and an ordering key, and no API returns an
-    unbounded row set (`SYNTHESIS.md`, "design as though a memory limit exists").
+    unbounded row set (`SYNTHESIS.md`, "design as though a memory limit exists"; the 100,000-item
+    figure is the benchmark scenario in `openai-gpt56.md` §1.13, whose pass condition is "no crash;
+    bounded queue; resumable enumeration" rather than a published platform number).
 20. **Fallback shape.** If the spike (R1) finds shared WAL unsafe, the same access-layer API is
     served by a per-process store with an XPC control plane for cross-process reads and commands
     (the shape Nextcloud ships, `claude-local.md` §1.3). Callers of the access layer are unchanged;

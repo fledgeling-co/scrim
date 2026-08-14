@@ -369,9 +369,14 @@ plan rather than settled here.
    means `requestedSize` partitions the cache while every partition may hold identical bytes —
    wasted disk proportional to the answer to Open question 4. If a documented sizing mechanism
    exists, R3a and AC3 both change. Resolve before the plan commits to a cache-sizing model.
-7. Does SCR-0005's enumeration field mask actually persist `thumbnailLink`, `thumbnailVersion` and
-   `hasThumbnail`? A1 assumes so and the whole "normally no metadata call" claim rests on it.
-   Answerable by reading SCR-0005's spec, not by measurement — do it during planning.
+7. **Resolved during adversarial review, and it went the wrong way.** `spec-SCR-0005.md` mentions
+   thumbnails exactly once — in its own *out of scope* line — and specifies no field mask carrying
+   `thumbnailLink`, `thumbnailVersion` or `hasThumbnail`. So A1's premise is **not currently true**:
+   as SCR-0005 stands, this feature issues one `files.get` per item on every cold batch rather than
+   "normally no metadata call". The feature is still correct (R3's fallback covers it) but its
+   quota profile changes from ~0 to 5 units × items. Fix is one line in SCR-0005's field mask, and
+   belongs there rather than here; carry it into the plan as a cross-spec dependency, not as work
+   in this spec.
 
 ## Risks
 
@@ -381,17 +386,26 @@ plan rather than settled here.
   previews without a content change.
 - **Expired links produce 403 storms.** `thumbnailLink` lasts hours; a large cold batch after a
   long idle period could turn into one `files.get` per item. Mitigation: R6's single-refresh cap
-  plus batching refreshes through the existing metadata path.
+  bounds it to one per item per batch. **No requirement batches those refreshes** — the earlier
+  draft claimed batching as a mitigation that nothing in the spec provides. If Open question 7's
+  answer stands (SCR-0005 does not persist the thumbnail fields), this is not an edge case but the
+  steady state, and a `files.get` batching path becomes worth specifying.
 - **Thumbnail traffic competes with real work.** A gallery-view scroll over thousands of items is
-  a burst the sync engine never asked for. Mitigation: R13, R14, R17 — separate queue, admission
-  control, own backoff.
+  a burst the sync engine never asked for. Mitigation: R13, R14, R17 — separate scheduler,
+  admission control, own backoff. Counter-risk: R14's strict form means previews visibly stall
+  during any download (see the scope note).
 - **Extension memory.** No documented macOS memory limit exists for File Provider extensions
   (`SYNTHESIS.md`, "What nobody knows"), and an unattributable crash is the failure mode.
-  Mitigation: R10, R11 — stream to disk, cap in-flight and per-image size.
+  Mitigation: R10, R11 — stream to disk, cap in-flight and per-image size. Note the mitigation is
+  asserted at the `AppCore` seam (peak bytes per fetch), not against process RSS; a leak elsewhere
+  in the extension would not be caught by AC17.
 - **Untrusted bytes decoded in the extension process.** Image data arrives over the network into a
-  sandboxed extension. Mitigation: R5 host restriction, R9 magic-byte validation, R11 size cap; we
-  hand `NSData` to the system rather than decoding it ourselves.
+  sandboxed extension. Mitigation: R5 host allowlist, R9 magic-byte validation, R11 size cap; we
+  hand `NSData` to the system rather than decoding it ourselves. Residual: the system decodes it,
+  so we have moved the decode out of our process, not out of the machine.
 - **The system may cancel slow batches.** The header warns the system cancels operations taking
-  "more than a few tens seconds"; a low concurrency cap over a large batch can hit that.
-  Mitigation: R18's streaming per-item completion means partial results still land, and R21
-  guarantees a clean cancellation.
+  "more than a few tens seconds"; `maxInFlightThumbnails = 2` over a large batch will hit that —
+  at 2 concurrent fetches, a 200-item icon-view batch cannot plausibly finish inside the window.
+  Mitigation: R18's per-item completion as each result lands means partial results still land and
+  are cached, and R21 guarantees a clean cancellation, so the next batch starts warm. This is the
+  clause most likely to force the default up from 2 once measured (A4).

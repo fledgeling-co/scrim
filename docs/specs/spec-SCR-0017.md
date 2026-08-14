@@ -41,14 +41,28 @@ discard the local copy.
 - Same section, the framework trap: "collision checks are case-insensitive even on case-sensitive APFS
   volumes … Drive is case-*sensitive* and permits two files named `Report.pdf` and `report.pdf` in one
   folder. You must detect and disambiguate these yourself or the system will report `filenameCollision`."
+  **Provenance grade:** `claude-local.md` sources the case-insensitive-on-case-sensitive-volumes behaviour
+  to an Apple **Developer Forums thread** (713615), not to reference documentation. `openai-gpt56.md` §1.12
+  cites an Apple doc ("Handling Errors with User-Driven Actions") only for the weaker guidance that name
+  comparisons *should* be case-insensitive. Clauses 10–12, AC6 and AC7 therefore rest on a forum post;
+  Q3 is widened to verify the base behaviour, not only its Unicode-normalisation edge.
 - Signalling vocabulary, same section: `NSFileProviderError.localVersionConflictingWithServer`,
   `versionNoLongerAvailable`, `filenameCollision`, cleared with `signalErrorResolved(_:)`.
-- `docs/deep-research/openai-gpt56.md` §1.12 supplies the condition table this spec's clauses 1–4 follow
-  (name collision before remote creation → `filenameCollision`; local content changed while remote differs
-  from base → surface `localVersionConflictingWithServer` and **retain local data**; remote change while a
-  local upload is pending → create conflict record, do not silently overwrite; case rename collision →
-  compare case-insensitively; Google Docs export mismatch → do not treat the exported representation as an
-  original-content conflict).
+- `docs/deep-research/openai-gpt56.md` §1.12 supplies a five-row condition table. Its rows map to this
+  spec as: name collision before remote creation → `filenameCollision` → **no clause; deferred to Q4**;
+  local content changed while remote differs from base → clauses 3 and 8; remote change while a local
+  upload is pending → clause 4; case rename collision → clauses 7 and 10; Google Docs export mismatch →
+  clause 13. (An earlier draft claimed the table drove "clauses 1–4"; it does not — clause 1 is a version
+  read the table does not describe.)
+- **Declared divergence from that table (D1).** Its second row requires that the base-version-mismatch
+  condition "return or surface `localVersionConflictingWithServer`; retain local data". Clause 9 does not:
+  on the success path this spec completes `modifyItem` *without* an error, having preserved the local bytes
+  as a committed Drive file instead of retaining them locally. This follows `claude-local.md` §5.5's
+  server-wins-with-preservation strategy, which is the primary authority here and is explicit that the
+  server item is returned as the final state. The divergence is deliberate: the row's "retain local data"
+  intent is satisfied by durable remote preservation rather than by holding the local copy. Clause 8 is
+  the only path that raises the error. Clause 15's "where a File Provider error was raised" hedge exists
+  because of this divergence — it is not accidental.
 - Same section, the constraint that forbids calling this atomic: "Google Drive exposes a monotonically
   increasing file `version`, but the public `files.update` reference does not document a request parameter
   for 'update only if current version equals X.' Do not represent read-then-write version comparison as a
@@ -62,12 +76,31 @@ discard the local copy.
   `files.get` 5, `files.update` 50 against 325,000 units/min/user; 750 GB/day upload; resumable above
   5 MB in 256 KB multiples, and any 4xx mid-session restarts the whole upload.
 - `docs/deep-research/claude-local.md` §5.4 for version identity: `headRevisionId` (or `md5Checksum`) →
-  `contentVersion`, Drive's monotonic `version` → `metadataVersion`. This spec compares the same fields
-  SCR-0007 already stores.
+  `contentVersion`, Drive's monotonic `version` → `metadataVersion`.
+- **B1 — BLOCKER: three specs define `contentVersion` three different ways, and clause 1 cannot be
+  implemented until one wins.** An earlier draft asserted here that "this spec compares the same fields
+  SCR-0007 already stores"; that is false. `spec-SCR-0005.md` clause 5: `contentVersion` derives from
+  `fileId + version` **plus** `md5Checksum` where Drive supplies one. `spec-SCR-0007.md` clause 15:
+  `contentVersion` derived from `headRevisionId`, **falling back to** `md5Checksum`. This spec's clause 9:
+  derived from `headRevisionId`. These are not the same value. Clause 1 reads `headRevisionId` and compares
+  it against the `baseVersion` the system supplied — but `baseVersion` is whatever *we* previously returned,
+  which under SCR-0005's formula contains no `headRevisionId` at all. As written, clause 1's comparison is
+  a category error and would either never match (opening a conflict on every save) or never differ. One
+  canonical `contentVersion` derivation must be fixed across SCR-0005 / SCR-0007 / SCR-0017 before this
+  spec is planned. Clause 1 and clause 9 are written against a placeholder until it is.
 - `DESIGN.md`, "What the interface must never imply": "That a conflict was resolved by choosing. Both
   versions survive; the user deletes one." Plus: never blame the user, name the fix, buttons say the
   outcome; copy is about Drive and this Mac, never our sync engine; `--lamp` is reserved for
   materialization and pinned state.
+- **B2 — BLOCKER: the `both kept` pill's colour contradicts `DESIGN.md` and SCR-0009.** `DESIGN.md`
+  reserves `--lamp` for "materialization — progress, the fill boundary, pinned state, the primary action.
+  Spending it on decoration spends the one thing that means something." A conflict pill is none of those.
+  `spec-SCR-0009.md` clause 4 already pins needs-attention to `--bad` and restates the lamp reservation
+  verbatim, so as drawn the *same* condition would badge `--bad` in Finder and pill `--lamp` in the menu
+  bar. `finder-conflict-copy.html` agrees with SCR-0009: it draws the conflict-copy row with `--bad`.
+  `menubar-conflicts.html` uses `pill-lamp`. The mock and the design system disagree; the mock is not
+  authority over `DESIGN.md`. Resolve before planning — either the mock's pill moves off `--lamp`, or
+  `DESIGN.md`'s reservation is amended in the same change. Clause 19 no longer ratifies the mock.
 - `design/mocks/html/finder-conflict-copy.html` fixes the user-visible name shape:
   `Quarterly plan (conflicted copy — MacBook — 14 Aug).pdf`, sitting beside the untouched original.
 - `design/mocks/html/menubar-conflicts.html` fixes the list: header "N conflicts / Nothing was
@@ -78,18 +111,26 @@ discard the local copy.
 
 ### Detection
 
-1. On `modifyItem` carrying `.contents`, the extension shall read the item's current Drive
-   `headRevisionId` and `version` immediately before commit and compare them to the `baseVersion` the
-   system supplied. A match means no conflict and the normal SCR-0007 upload proceeds.
+1. On `modifyItem` carrying `.contents`, the extension shall read the item's current Drive content-identity
+   fields immediately before commit and compare them to the `baseVersion` the system supplied. A match
+   means no conflict and the normal SCR-0007 upload proceeds. **The comparison shall use the single
+   canonical `contentVersion` derivation settled under B1 — the same bytes SCR-0005 emits and SCR-0007
+   stores — not a field read this spec picks independently.** Until B1 is settled this clause is
+   unimplementable as stated.
 2. Where the remote content identity has moved but the local clone's `md5Checksum` equals the remote
    `md5Checksum`, no conflict shall be opened. The operation completes as a metadata-only reconciliation.
-   This is the atomic-save suppression path and shall be exercised by clause 2's test regardless of how
-   the change reached us.
+   This is the atomic-save suppression path, and **AC2** exercises it regardless of how the change reached
+   us.
+2a. The local clone's `md5Checksum` shall be computed by streaming the local file, never by buffering it
+   (`SYNTHESIS.md`: "stream to disk, never buffer file bodies"), and the result shall be cached against
+   the local file's `(size, mtime, inode)` so a repeated conflict check on an unchanged clone does not
+   re-hash it. Clause 2 is on the hot path of every save of an item whose remote identity moved, so an
+   un-cached full read of a multi-gigabyte file is a foreseeable stall rather than an edge case.
 3. Where the remote content identity has moved and the checksums differ, the conflict path (clauses 5–9)
    shall run.
 4. Where a remote change is observed for an item with a local upload already in flight, a conflict record
    shall be opened and the in-flight upload shall not overwrite the remote file; the local bytes take the
-   conflict path instead.
+   conflict path instead. **AC13** is the guard.
 
 ### The conflict copy
 

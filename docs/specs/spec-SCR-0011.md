@@ -1,6 +1,6 @@
 # spec-SCR-0011 — Google Docs, Sheets and Slides
 
-**Status:** Triaged · **Surface:** macos · **Pipeline:** native / logic-only · **Priority:** P1
+**Status:** Triaged — blocked on Open questions 3 and 8 · **Surface:** macos · **Pipeline:** native / logic-only · **Priority:** P1
 **Brief:** `docs/features-to-triage/consumed/SCR-workspace-docs.md` · **Mocks:** `design/mocks/html/finder-workspace-doc.html`, `settings-workspace-docs.html`, `finder-context-menu.html` (Google Doc specimen)
 
 ## Summary
@@ -219,19 +219,26 @@ Drive's 10 MB export ceiling. Drive shortcuts (`vnd.google-apps.shortcut`) resol
 
 ## Assumptions
 
-- The `.gdoc`-family JSON stub is preferable to `.webloc` because it yields the correct Finder Kind and
-  interoperates with Google Drive for desktop; `openai-gpt56.md` §1.8 permits either ("`.webloc`-like link
-  or a dedicated URL shortcut item").
+- The `.gdoc`-family JSON stub is preferable to `.webloc` because it yields the correct Finder Kind;
+  `openai-gpt56.md` §1.8 permits either ("`.webloc`-like link or a dedicated URL shortcut item").
+  Interoperability with Google Drive for desktop is **not** assumed — the corpus does not document that
+  client's stub schema (Open question 6).
 - "Beside the original" in the brief means the document's own Drive folder, so an export is a Drive upload
-  rather than a local-only artifact — a replicated domain has no local-only items.
+  rather than a local-only artifact — a replicated domain has no local-only items. This is the reading the
+  spec builds on and it is the widest single scope step in it, because it pulls in SCR-0007's upload path,
+  the 750 GB/day budget and shared-folder write permission. Open question 3 is the check on it, and until
+  it is answered clause 19 is provisional.
 - "Marked read-only" is implemented as `fileSystemFlags` without `.userWritable`, not as a Drive permission
   change.
 - Drive returns no `size` for Docs Editors files ("only applicable to files with binary content",
   `claude-local.md` §2.4), so the export sheet cannot state the document's size before exporting. The
   mock's "This one is 1.4 MB" line is therefore only truthful post-export; the shipped sheet states the
   cap without a document size unless one is already known.
-- Export quota is charged as a download (200 units, `SYNTHESIS.md`); one export per user action is
-  quota-trivial and needs no throttling in this feature.
+- One export per user action is quota-trivial and needs no throttling in this feature. **Note the
+  provenance:** `SYNTHESIS.md` documents `download = 200` units but says nothing about how `files.export`
+  is charged. That an export is billed as a download is an inference, not a cited fact. The conclusion —
+  no throttling needed — holds under any plausible per-call charge at one call per user action, so nothing
+  downstream depends on the inference being right.
 
 ## Open questions
 
@@ -240,23 +247,46 @@ Drive's 10 MB export ceiling. Drive shortcuts (`vnd.google-apps.shortcut`) resol
 2. Can a File Provider custom action render as disabled, or is presence the only lever? The mock greys out
    Keep Offline on a Doc; the framework documents predicate-driven presence only. Resolution belongs to
    SCR-0010 and changes clause 14.
-3. Should the export copy land in the Drive folder (uploaded, against the 750 GB/day budget and possibly a
-   shared folder the user cannot write to) or outside the domain in Downloads?
+3. **Blocking clause 19.** Should the export copy land in the Drive folder (uploaded, against the
+   750 GB/day budget and possibly a shared folder the user cannot write to) or outside the domain in
+   Downloads? Note the tension the brief itself creates: its "Why" warns that presenting an export as the
+   authoritative document causes "misleading edit semantics and silent data loss", and placing the export
+   in the same Drive folder as the original is the arrangement most likely to produce exactly that.
 4. What share of a real Drive is Workspace-native? It bounds what "offline" can honestly promise
    (`SYNTHESIS.md`: audit a real corpus before promising offline).
 5. Does the mirrored-export mode ship at all, and under which feature id?
+6. What schema does Google Drive for desktop actually write into a `.gdoc`, and which extensions does it
+   use for forms, sites, maps and Apps Script? Nothing in the corpus establishes either. Until this is
+   answered from a real installation, clause 3 writes only `url` and `doc_id`, `resource_key`/`email` are
+   not written, and no interoperability claim is made in copy or marketing.
+7. Should Scrim claim the `.gdoc` family in LaunchServices at all when Google Drive for desktop is
+   installed, or defer entirely and open stubs via the host app's own double-click handling? Bears on
+   clause 5 and on the LaunchServices risk below.
+8. **Blocking the clause-18 constant and its acceptance criterion.** Is Google's "10 MB" export cap
+   10,000,000 or 10,485,760 bytes? The spec previously asserted the MiB reading with no source. Measure it.
 
 ## Risks
 
 - **LaunchServices contention.** A machine with Google Drive for desktop installed already claims the
-  `.gdoc` family; the stub may open the wrong handler or none. Needs a check on a machine with both.
+  `.gdoc` family; the stub may open the wrong handler or none. Needs a check on a machine with both, and
+  the mitigation in clause 5 (imported type, no forced association) is untested.
 - **The sheet promises a number the API cannot supply.** Docs Editors files have no `size`, so any
   pre-export size claim is unobtainable — a fidelity trap between mock and implementation.
 - **Export into a shared folder can fail on permissions** after the export has already been paid for in
   quota and time; the failure lands at the end of the operation, not the start.
-- **Stale `targetMimeType`** makes a shortcut render as the wrong class until the live `files.get`; a
-  cached mis-resolution would persist across restarts.
+- **Stale `targetMimeType`** makes a shortcut render as the wrong class until the `files.get`; clause 22's
+  cache is what makes a mis-resolution persist across restarts, so its invalidation rules are the
+  load-bearing part, not the resolution itself.
 - **contentVersion basis.** Tying it to `modifiedTime` would cause a refetch storm on active documents;
   tying it to nothing would leave a renamed/relinked document pointing at a stale URL forever.
 - **Streaming discipline.** Buffering a near-10 MB export in the extension process risks an unattributable
   crash — no documented macOS memory limit exists for File Provider extensions (`SYNTHESIS.md`).
+
+## Review log
+
+- **2026-08-15 — adversarial spec review, in-family lane (logged downgrade).** The out-of-family reviewer
+  (codex `gpt-5.6-sol`) is rate-limited until 2026-08-20, so this spec was reviewed by the same model
+  family that wrote it. Findings on internal contradictions, uncited claims and untestable acceptance
+  criteria were applied above; the shared-family blind spot — a shared prior about how the File Provider
+  and Drive APIs behave — is *not* covered by this pass. Re-run out-of-family before the plan is trusted,
+  particularly clauses 5, 12, 16 and 22, where the spec asserts framework behaviour no cited source states.

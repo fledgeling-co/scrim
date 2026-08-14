@@ -18,6 +18,11 @@ The host app: a `LSUIElement` menu-bar agent that **observes and commands** the 
 extension and is never required for sync to run. It ships a status item with distinct states, a
 popover (transfers, pinned roots, storage, attention, accounts), an expanded transfers window,
 and pause/resume. All sync work happens in the extension; this app owns no authoritative state.
+Concretely, that means every number this app renders is either read from the shared store, read
+from a retained `globalProgress`, or read from `NSFileProviderManager.domains` — the host issues
+no network call, holds no credential, and enumerates neither the pending set nor the materialized
+set. The two framework calls it makes on its own behalf are `disconnect`/`reconnect` and the XPC
+command channel.
 
 ## Context & evidence
 
@@ -282,59 +287,100 @@ with a dated note and an attached screen recording, not by CI.
 - The sync-status checklist / diagnostics surface — `SCR-diagnostics-and-rebuild.md`
   (`menubar-diagnostics.html`).
 - The Settings window and all `settings-*.html` surfaces.
-- Onboarding, OAuth and Keychain storage — SCR-0002 (`SCR-drive-oauth-keychain.md`).
+- Onboarding, OAuth, Keychain storage and any credential refresh — SCR-0002
+  (`SCR-drive-oauth-keychain.md`). This feature issues no auth call and holds no token.
 - The shared store schema, migrations and write-ownership rule — SCR-0001.
 - Executing pin/eviction work; this feature issues the command and renders the result.
+- Enumerating the pending set or the materialized-item set; both are extension-side work whose
+  results this feature reads from the store (clauses 8, 19).
+- Calling any Drive API; `about.get` is the extension's call (clause 19).
 - Finder badges, custom actions and pre-flight alerts — SCR-0009, SCR-0010.
 
 ## Assumptions
 
 - **A1.** `menubar-icon-states.html` is the authority for the status-item set, so `complete` is a
-  real sixth variant. `INDEX.md` row 1 names `offline` as the sixth; offline is treated per
-  `DESIGN.md` as normal operation, surfaced in popover copy rather than as its own glyph.
+  real sixth variant — verified against the mock, which names exactly idle · syncing · complete ·
+  paused · error · signed-out. `INDEX.md` row 1 still names `offline` as the sixth and is stale
+  against the built mock; that is an `INDEX.md` defect to correct, not an open design question.
+  Offline is treated per `DESIGN.md` as normal operation, surfaced in popover copy.
 - **A2.** `MenuBarExtra` with `.menuBarExtraStyle(.window)` is the implementation, matching the
   existing scaffold and the research note that it is the higher-fidelity route for progress bars
-  and lists (`claude-local.md` §4.2). An `NSStatusItem` fallback is a measured decision, not a
-  default (see Open questions).
-- **A3.** The shared store (SCR-0001) exposes a read API for the transfer queue, pin set and
-  attention rows before this feature integrates; until it lands, the host reads a protocol-backed
-  fake so `AppCore` tests run without the extension.
+  and lists (`claude-local.md` §4.2). `NSStatusItem` is not a fallback for cost: the corpus names
+  it as necessary only for custom *drawing* in the status item, which clause 24 declines to do.
+  A migration would be a re-architecture, so B2's outcome changes the animation, not the host.
+- **A3.** The shared store (SCR-0001) exposes a read API for the transfer queue, pin set,
+  attention rows, quota cache and pending-set summary before this feature integrates; until it
+  lands, the host reads a protocol-backed fake so every `[unit]` criterion runs without the
+  extension (clause 26).
 - **A4.** The expanded transfers list is a separate `Window` scene, not a popover variant — the
   mock draws a titlebar window.
 - **A5.** Per-row `Cancel` is expressed as a store-level queue mutation plus, for in-flight items,
   `Progress.cancel()`; there is no framework call to cancel an arbitrary queued transfer.
-- **A6.** Popover refresh cadence follows the pending set enumerator's `refreshInterval` rather
-  than a fixed timer.
+- **A6.** Refresh is event-driven only — Darwin notification wake plus popover presentation
+  (clause 12). The pending set enumerator's `refreshInterval` is **not** repurposed as the UI
+  cadence: it describes how often that one extension-side enumerator refreshes, the host does not
+  hold the enumerator (clause 8), and transfer rows change far faster than it. An earlier draft
+  of this spec asserted the opposite and contradicted its own clause 12.
+- **A7.** A timeout talking to a not-running extension is **not** a status-item state. Clause 3
+  fixes the set at six variants, so a timeout renders as in-popover copy plus the retry
+  affordance while the status item holds its last known state; it escalates to `error` only if
+  the store's own error rows say so.
 
 ## Open questions
 
-- `MenuBarExtra` vs a hand-rolled `NSStatusItem`: no published idle CPU/memory benchmark exists
-  for macOS 14–26 (`claude-local.md` §4.2, `<MISSING_DATA>`). Measure under Instruments with a
-  10k-item pending set before committing.
+Two are blocking (**B**); the rest are plannable and carry a stated default.
+
+- **B1 — the storage mock draws a figure the API cannot supply.** `menubar-storage.html` renders
+  `Drive 38.4 GB · Gmail 2.4 GB · Photos 0.4 GB`, but `about.get`'s `storageQuota` has exactly
+  `limit`, `usage`, `usageInDrive`, `usageInDriveTrash` and no per-service split
+  ([Drive API v3 About reference](https://developers.google.com/workspace/drive/api/reference/rest/v3/about),
+  retrieved 2026-08-15). Clause 18 forbids inventing the split. The replacement copy is a design
+  call: drop the line, or render `Drive 38.4 GB · Other Google services 2.8 GB` by subtraction.
+  Needs a decision plus a mock edit before this section is built.
+- **B2 — animated `syncing` glyph, unmeasured.** No published idle CPU/memory benchmark exists
+  for `MenuBarExtra` on macOS 14–26 (`claude-local.md` §4.2, `<MISSING_DATA>`), and the mock makes
+  `syncing` the one animated state. Measure a continuously animating `MenuBarExtra` label under
+  Instruments with a 10k-item pending set; if idle cost is unacceptable, clause 24's static
+  fallback applies. This is a spike with a defined fallback, so it blocks the animation only.
 - Does the transfer list need a window-style popover variant, or is the separate window (A4) the
-  right split for a list that can run to hundreds of rows?
-- Is `offline` a distinct status-item glyph (INDEX row 1) or popover copy only (A1)? Needs a
-  design-review call.
-- Does the host observe `globalProgress` per domain and aggregate, or is a single cross-domain
-  readout acceptable when two accounts are transferring at once?
-- What is the not-running-extension XPC timeout, and does a timeout render as `error` or as a
-  neutral "checking" state on the status item?
+  right split for a list that can run to hundreds of rows? *Default: A4, the separate window.*
+- What is the not-running-extension XPC timeout? *Default: 2s, tunable; AC 12 is written against
+  a configured value so the number does not block planning.* Timeout presentation is settled by
+  A7.
+- Does `complete` deserve its own glyph at all, given how close it reads to `idle`? Clause 4 now
+  separates them by a hold timer; if `design-review` judges the two glyphs indistinguishable in
+  monochrome, collapsing to five states is a smaller change than inventing a distinction.
 
 ## Risks
 
 - **Frozen readout.** Failing to retain `globalProgress` produces a menu bar that never moves and
-  looks like a sync failure (`claude-local.md` §3.1). Mitigated by clause 5 and acceptance 2.
+  looks like a sync failure (`claude-local.md` §3.1). Mitigated by clause 5, AC 3 (ownership) and
+  AC 14 (the on-device check that a unit test cannot stand in for).
 - **Empty queue mid-transfer.** Any drift back to the pending set as the queue source reproduces
   the documented empty-queue-during-upload bug (`claude-local.md` §4.1).
-- **Store dependency.** Clauses 7, 11, 16 and 21 depend on SCR-0001, whose shared-WAL-across-App-
-  Group premise is the run's one contested design point (`SYNTHESIS.md`, disagreement 3). If the
-  spike lands on XPC-only, the host's read path changes shape.
+- **Store dependency, and it is load-bearing.** Clauses 7, 8, 12, 17, 18, 19 and 22 now all read
+  through SCR-0001, whose shared-WAL-across-App-Group premise is the research run's one contested
+  design point (`SYNTHESIS.md`, disagreement 3 — `claude-local` returns INSUFFICIENT_EVIDENCE and
+  notes Nextcloud ships XPC rather than a shared DB). Moving the quota, materialized-bytes and
+  pending-set figures out of the host into the store (the correct fix for their evidence
+  contradiction) *increases* this exposure. If the spike lands on XPC-only, every one of those
+  clauses changes its read path, and this feature should not be planned before that spike
+  resolves.
 - **Extension not running.** `fileproviderd` launches the extension on demand; a control plane
-  that assumes a live peer will hang the popover (`claude-local.md` §4.2).
+  that assumes a live peer will hang the popover (`claude-local.md` §4.2). It also means the
+  store's quota and materialized-bytes figures can be arbitrarily stale on a cold boot, which is
+  what clause 19's staleness fallback exists for.
 - **Quota cost and staleness.** `about.get` is 5 units against the 325,000 units/min/user ceiling
-  (`SYNTHESIS.md`); an uncached poll on every popover open is both wasteful and a latency risk.
+  (`SYNTHESIS.md`), and it is now charged once per domain, so a multi-account user multiplies it.
 - **Pause semantics.** `disconnect(reason:)` is domain-wide; with multiple accounts a partial
-  failure leaves some domains disconnected and some not, and the UI must report that honestly
-  rather than as a boolean.
+  failure leaves some domains disconnected and some not. Covered by clause 10 and AC 6 — the
+  earlier draft named this risk while its requirements and its single `paused` status state made
+  it unrepresentable.
+- **Deployment-target divergence.** The repo targets macOS 14.0 while the research corpus
+  recommends building against the macOS 15 API set. Nothing here needs a macOS 15 symbol, but any
+  later clause that reaches for one (known-folder sync, volume-backed domains,
+  `NSFileProviderSearching` at `macos(26.0)`) needs an `@available` gate and a macOS 14 path.
 - **Design drift.** Ten mocks and one popover: implementing them as ten independent SwiftUI views
-  invites token and spacing divergence. Route the built UI through `design-review` before sign-off.
+  invites token and spacing divergence. Route the built UI through `design-review` before
+  sign-off — it also owns the two judgements this spec deliberately declined to fake into tests
+  (monochrome distinguishability, AC 10; "implies quitting stops sync", AC 16).

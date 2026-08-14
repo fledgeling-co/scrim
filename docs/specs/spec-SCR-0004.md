@@ -314,52 +314,93 @@ badges and decorations (SCR-0009); `claimKnownFolders` / Desktop & Documents rep
 `NSFileProviderDomain(displayName:userInfo:volumeURL:)` external-volume domains; a user-editable
 display label; Shared Drives as separate domains.
 
+Deferred out of this spec but present in the mocks, so the mocks render without them: the removal
+dialog's on-disk byte total (clause 12, follow-up on SCR-0016), the unsynced-changes count (clause 18,
+follow-up on SCR-0007), and the account rows' item counts and storage figures (clause 23, SCR-0005 /
+SCR-0016). `settings-accounts-remove.html` also needs a copy revision before implementation — see
+clause 14.
+
 ## Assumptions
 
 - **A1** Shared Drives are enumerated as containers beneath the account's `.rootContainer`, not as
-  separate domains (`openai-gpt56.md` §1.4). One domain per Google account, always.
+  separate domains. One domain per Google account, always. This is a **product decision**, not a
+  research finding — the corpus is not unanimous (`openai-gpt56.md` §1.3 allows per-account-plus-root
+  domains; `perplexity.md` names a My Drive / Shared Drives split). §1.4's container table is the
+  layout adopted; the rationale is in Context & evidence. Reversing it later is expensive: domain
+  identity is minted at sign-in and a domain cannot be split without a remove-and-re-add.
 - **A2** Display name is the account email, not a user-editable label. The mechanism for a label
-  later is free — `addDomain` updates `displayName` on re-add with the same identifier — so this is
-  deferrable without rework.
+  later is *probably* free — `addDomain` is documented to update `displayName` on re-add with the
+  same identifier — but that path is unverified until AC5 runs (see Context & evidence), so "free"
+  is a forecast, not a guarantee.
 - **A3** The host app is the only process that registers or removes domains; the extension never
-  calls `add` or `remove`.
+  calls `add` or `remove`. `NSFileProviderManager.h` permits both processes to use the manager, so
+  this is our constraint, not the framework's, and nothing enforces it but code review.
 - **A4** `.preserveDirtyUserData` preserves locally-modified content on macOS. The header comment
   ("keeps the at least all the dirty corresponding user data around") supports this; the exact
   boundary between "dirty" and "current" is untested and is why `.removeAll` is banned rather than
-  merely discouraged.
-- **A5** `supportsSyncingTrash` is left at its documented default of `YES` (`macos(13.0)`); trash
-  behaviour is not specified here.
+  merely discouraged. AC7 is the experiment; until it runs, clause 14's user-facing copy must not
+  promise the space is fully reclaimed.
+- **A5** `supportsSyncingTrash` is left at its documented default of `YES` (`macos(13.0)`, verified in
+  `NSFileProviderDomain.h`); trash behaviour is not specified here. Note the consequence: with it
+  `YES`, the system reparents trashed files to `NSFileProviderTrashContainerItemIdentifier`, which
+  SCR-0005 must handle even though this spec does not.
 - **A6** `docs/CODING_PRACTICES.md` has no Swift section; its cross-cutting rules (no force-unwrap on
   a boundary, explicit error handling, CP §7 self-review) apply, and Swift specifics take the
   `docs/NEW_PROJECT_BEST_PRACTICES.md` default.
 
 ## Open questions
 
-- Does `.removeAll` in fact destroy dirty user data, or does the framework preserve it regardless?
+These are decisions for a human; the first two change shipped behaviour and the third changes the
+copy.
+
+- **Does `.removeAll` in fact destroy dirty user data, or does the framework preserve it regardless?**
   Answering it empirically would let the "Remove downloaded files too" path use the mode its name
-  implies; until then clause 14 stands.
+  implies; until then clause 14 stands and the option's copy overstates what it frees (clause 14).
+  Blocked on SCR-0007 for a dirty item to test with.
 - Should a signed-out-but-not-removed account keep its domain registered (browsable but
   disconnected) or deregister it? `settings-accounts.html` shows "signed out · local files kept",
-  which reads as *registered and disconnected*, but the mock does not settle it.
+  which reads as *registered and disconnected*, but the mock does not settle it. This is load-bearing
+  for clause 8's reconciliation: a deregistered signed-out account looks identical to an orphan.
 - What is the correct behaviour when the user disables the domain in System Settings
-  (`NSFileProviderDomain.userEnabled == NO`)? It is readable but not writable by us.
+  (`NSFileProviderDomain.userEnabled == NO`)? It is readable but not writable by us
+  (`NSFileProviderDomain.h`), so the only available response is copy in the account row.
+- **Do AC6 and AC7 gate this spec, or does it ship with them deferred to SCR-0006/SCR-0007?** They
+  are the only criteria covering whether files actually survive a removal, which is the promise the
+  removal dialog makes. Shipping without them means the file-preservation guarantee is unasserted at
+  merge. This is a sequencing call, not a technical one.
 
 ## Risks
 
 - **The `NSFileWriteFileExistsError` path is unreproducible without a real disk-state fixture.**
-  Getting AC4 to run requires deregistering a domain while leaving `~/Library/CloudStorage`
-  artefacts in place; if that cannot be forced, the highest-value clause in the spec ships untested.
+  Getting AC4a to run requires deregistering a domain while leaving its replication artefacts in
+  place. The replication directory is understood to live under `~/Library/CloudStorage`, which is
+  **observed convention, not documented API** — no Apple source in the corpus states the path, and
+  nothing should depend on it beyond building the fixture. AC4b exists so the clause is tested
+  regardless.
+- **The re-registration inference is the spec's largest single dependency.** If AC5 shows that
+  re-adding a live domain throws rather than updates, clauses 8, 9 and 21 collapse into one path and
+  A2's "free later" claim goes with them. It is cheap to check first and expensive to discover
+  during implementation.
 - **Testing mode is fixed at `add()`** (`claude-local.md` §6.1) — a Debug build that registers a
   domain with testing modes and a Release build that does not are not the same domain, so switching
   builds against the same account forces a remove-and-re-add and resets local state. Developers will
   hit this and read it as data loss.
-- **Two File Provider domains overlapping user directories is a known race class** — `claude-local.md`
+- **Two File Provider domains overlapping user directories is a plausible race class.** `claude-local.md`
   §6.4 reports `fileproviderd` silently reverting shell operations under iCloud Drive's
-  Desktop & Documents sync. It is the reason `claimKnownFolders` is out of scope; a later feature that
-  turns it on inherits this risk.
+  Desktop & Documents sync, but marks its own source `[SECONDARY: single-reporter]` — one public
+  GitHub issue, not an Apple statement or a reproduction we have run. It is a reason to keep
+  `claimKnownFolders` out of scope, not a demonstrated fact; a later feature that turns it on should
+  reproduce it before designing around it.
 - **A half-completed removal is the worst state in the feature**: domain gone, token present, rows
-  present, files orphaned. Clause 16's ordering and repair state are the mitigation, and the failure
-  is silent if that ordering is not respected.
+  present, files orphaned. Clause 16's ordering, its recorded step, and the repair state are the
+  mitigation, AC8's injected-failure half is what proves it, and the failure is silent if either is
+  skipped.
 - **`preservedLocation` may be `nil`** on a path the tests do not cover, and a UI that assumes a URL
   would present a dead "Reveal in Finder". Clause 17 handles it; a regression here is invisible until
   a user removes an account with nothing materialized.
+- **This spec was reviewed in-family.** The adversarial review that produced the corrections above
+  ran on the same model family that drafted the spec, because the out-of-family lane (codex
+  gpt-5.6-sol) is rate-limited until 2026-08-20. Shared blind spots are unexcluded; the SDK-header
+  claims were re-derived from the headers directly rather than taken from the draft, but the
+  *reasoning* was not independently checked. Re-run the out-of-family pass after 2026-08-20 if this
+  spec is still unimplemented.
