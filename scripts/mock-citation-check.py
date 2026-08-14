@@ -1,5 +1,10 @@
 #!/usr/bin/env python3
-"""Fail when code or docs cite a mock file that does not exist.
+"""Fail when a mock reference and the mock set disagree — in either direction.
+
+Two invariants, same family:
+
+1. Every backticked `*.html` in code or docs resolves to a real mock.
+2. `INDEX.md`'s inventory table and the files on disk are a bijection.
 
 The Swift cites mocks by path on purpose — `ExportFormatCatalog` names
 `finder-workspace-doc.html`, `EnumerationModels` names `settings-sync.html` — and those
@@ -67,4 +72,17 @@ if __name__ == "__main__":
     print(f"mock citations: {resolved} resolved, {len(broken)} broken")
     for f, name in broken:
         print(f"  BROKEN CITATION  {f} -> {name}")
-    sys.exit(1 if broken else 0)
+
+    # The inventory is a deliverable (goal G-005), so a mock added without an INDEX row is a
+    # gap in it. Checked as a bijection because both directions rot: a new mock nobody indexed,
+    # and a row left behind by a rename.
+    files = {p.name for p in MOCKS.glob("*.html")}
+    rows = set(re.findall(r"\|\s*`([A-Za-z0-9_-]+\.html)`\s*\|", (MOCKS / "INDEX.md").read_text()))
+    unindexed, orphaned = sorted(files - rows), sorted(rows - files)
+    print(f"mock inventory: {len(files)} on disk, {len(rows)} in INDEX.md")
+    for n in unindexed:
+        print(f"  NOT IN THE INVENTORY  {n}")
+    for n in orphaned:
+        print(f"  INVENTORY ROW WITH NO FILE  {n}")
+
+    sys.exit(1 if (broken or unindexed or orphaned) else 0)
