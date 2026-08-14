@@ -114,6 +114,44 @@ answer.
    through one transaction coordinator in shared code (`openai-gpt56.md` §1.2). The access layer
    enforces the role split in the type system: the host-role handle has no write member for
    sync-state tables to call.
+
+4a. **`purgeDomain(_:)` is the one documented exception, and it is not a bare `DELETE`.** SCR-0004
+   clause 16 needs it: after `removeDomain` no extension instance remains to delete that domain's
+   rows, clause 2 mints a fresh UUID at the next sign-in, and without a host purge a
+   removed-and-re-added 100,000-item account leaves a permanent 100,000-row corpse that an
+   account-record-only assertion stays green over. The *reason* is sound. The naive form is not, on
+   two counts, and both were caught by out-of-family review of this spec:
+
+   - **`removeDomain` returning does not mean the extension has exited.** Apple calls `invalidate()`
+     "just before terminating your extension process", so in-flight `createItem` / `modifyItem` /
+     delta-apply callbacks can still commit afterwards. A `DELETE` racing a dying writer either
+     blocks on `BEGIN IMMEDIATE` until that writer commits — and is then followed by its inserts — or
+     completes and is followed by them anyway. "No extension can be racing it" is not a property of
+     `removeDomain` and nothing may be built on it.
+   - **One `DELETE` over 100k rows is a very large write transaction**, which is exactly the `-wal`
+     growth mode R15 exists to prevent. The purge would produce the multi-GB WAL this spec is about.
+
+   The safe form, all six parts required:
+
+   1. **A durable tombstone, written first and host-legal.** `purgeDomain` begins by inserting
+      `(domain_id, purged_at)` into a `domain_tombstones` table that the transaction coordinator
+      consults on **every** sync-state write; a write to a tombstoned domain is rejected through the
+      same runtime path AC9 already requires. The tombstone outlives the delete, so a late insert
+      cannot resurrect the corpse. A new sign-in mints a new UUID, so it never blocks the next account.
+   2. **Batched domain-scoped deletes**, each its own short `BEGIN IMMEDIATE`, never one transaction
+      spanning the domain. A `TRUNCATE` checkpoint after the last chunk.
+   3. **Tombstone before `removeDomain`, deletes after it.** SCR-0004 calls `purgeDomain` at both
+      points; a remove-then-purge order alone leaves the entire teardown window uncovered.
+   4. **AC9 carve-out in the type system:** the host-role handle exposes `purgeDomain` and no other
+      sync-state write. The compile-fail fixture still covers `insertItem`.
+   5. **Callable from SCR-0004 clause 21a (orphan remove) as well as clause 16**, or the orphan path
+      leaves the same corpse. **Never on sign-out** (clause 16a) — the account keeps its rows.
+   6. **An explicit, written exception to R15**, not an implicit one: purge may issue many short
+      deletes in sequence; it may not hold one transaction open across the domain.
+
+   New AC: with rows for domains A and B and an extension-role writer still committing A's items,
+   `purgeDomain(A)` ends with zero A rows **and** a tombstone that rejects a subsequent A insert,
+   while B is untouched.
 5. **`items`.** Keyed by the Drive `fileId` as the stable identity — never a path
    (`SYNTHESIS.md`). Carries parent id, name, mime type, remote modified time, remote size,
    Drive `version`, a content-version token, trashed/shortcut flags, a
@@ -190,6 +228,29 @@ answer.
     served by a per-process store with an XPC control plane for cross-process reads and commands
     (the shape Nextcloud ships, `claude-local.md` §1.3). Callers of the access layer are unchanged;
     only its implementation and the transport differ.
+
+## The SQLite build is part of the contract
+
+**This machine's system SQLite sits inside the WAL-reset data-race window, and this architecture is
+the documented trigger.** Official WAL documentation §11 records a race present from 3.7.0 through
+3.51.2, fixed in 3.51.3 (2026-03-13) with backports to 3.44.6 and 3.50.7. Its trigger is "two or more
+database connections open on the same file, in separate threads or processes, [attempting] to write
+or checkpoint at the same instant" — which is precisely host + N extension writers +
+`wal_autocheckpoint`.
+
+Measured here on 2026-08-15: `/usr/bin/sqlite3 --version` reports **3.51.0** (`…dcaapl`). GRDB on
+Apple platforms links the system `libsqlite3` unless a custom SQLite is linked in. Apple may have
+backported the March 2026 fix into its `aapl` fork without moving the public version number — that is
+plausible and it is **not** something to assume.
+
+Two consequences, both binding:
+
+- The spike verdict in `docs/spikes/SCR-0001-wal-spike.md` records the running `sqlite_version()` and
+  states whether the linked binary contains the WAL-reset fix. **A spike that passes on an unpatched
+  3.51.0 is not a verdict** — it is a run that happened not to lose the race.
+- If the system library cannot be shown to carry the fix, pin a SQLite ≥ 3.51.3 (or 3.50.7 / 3.44.6)
+  rather than shipping onto an unknown one. Which of those two applies is a measurement, not a
+  preference, and it is cheap to take.
 
 ## Acceptance criteria
 

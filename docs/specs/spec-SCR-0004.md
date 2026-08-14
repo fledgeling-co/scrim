@@ -195,9 +195,24 @@ No "current account" concept may exist anywhere in the product.
     the deleting, and clause 2 mints a *fresh* UUID when the same Google account signs in again, so
     without this the old rows become permanently unreachable. A removed-and-re-added 100,000-item
     account otherwise leaves a 100,000-row corpse in the store, and an acceptance criterion that only
-    checks the account record stays green over it. Purge is the one host write to those tables, it
-    happens only after the domain is deregistered (so no extension can be racing it), and it is
-    scoped by domain identifier.
+    checks the account record stays green over it. Purge is the one host write to those tables, and
+    it is scoped by domain identifier.
+
+    **An earlier version of this clause justified the exception with "it happens only after the
+    domain is deregistered, so no extension can be racing it". That is false and must not be built
+    on.** `removeDomain`'s completion means the domain is unregistered; it does not mean the
+    extension process has exited — Apple calls `invalidate()` "just before terminating your extension
+    process", and in-flight `createItem` / `modifyItem` / delta-apply callbacks can still commit
+    after the host's `removeDomain` returns. A bare `DELETE` racing a dying writer either blocks on
+    `BEGIN IMMEDIATE` until that writer commits and then has its rows reinserted behind it, or
+    completes and is followed by those inserts. Either way the corpse survives the purge.
+
+    **SCR-0001 owns the safe form and this clause defers to it**: a durable, host-legal tombstone
+    written *before* `removeDomain` (so the whole teardown window is covered) and consulted on every
+    sync-state write, then batched domain-scoped deletes rather than one 100k-row transaction —
+    which would itself be the very large write transaction SCR-0001 R15 exists to prevent. Clause 21a
+    (orphan remove) calls `purgeDomain` too, or the orphan path leaves the same corpse. Sign-out
+    (clause 16a) never purges.
 
 16a. **Sign-out is not removal.** Signing out of an account that is not being removed leaves the
     domain registered. The host calls `disconnect(reason:options:[])` (non-temporary — "preparation
