@@ -24,3 +24,6 @@ apps/ios/build/
 
 # Rust
 /target
+
+# agent worktrees — never part of the tree
+.claude/worktrees/
