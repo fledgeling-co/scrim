@@ -99,6 +99,22 @@ stalling the fleet.
   baseline, which a File Provider extension needs either way, so nothing is blocked.
 
 ## Event log (append-only, newest first)
+- 2026-08-15 02:30 **Out-of-family reviews are the work that fits alongside a build wave.** They run
+  on xAI via the grok CLI, so they cost the exhausted Anthropic gateway nothing and cannot starve the
+  three build agents — which is why this is the right parallel work rather than more builders.
+  SCR-0004 done and applied (six defects, four decisions, `f1ce434`); SCR-0001, SCR-0007 and SCR-0008
+  running. **SCR-0001 is being built while it is reviewed**, deliberately: its findings are held for
+  merge rather than edited into the spec underneath a running agent, because editing a spec mid-build
+  is how the earlier stale-spec risk was created.
+  Still unreviewed after these: SCR-0009 to SCR-0013.
+- 2026-08-15 02:20 **SCR-0004 reviewed out-of-family and all four open questions decided.** Six
+  defects, three of them contradictions with *other* specs that no single-spec pass could catch. The
+  worst was silent: removal deleted the account record but never the domain-scoped sync rows, and
+  SCR-0001 R4 forbids the host from writing them — so a removed-and-re-added 100k-item account left a
+  100k-row corpse in the store while AC8 stayed green. Requires a `purgeDomain(_:)` host exception in
+  SCR-0001 and a `domainIdentifier` field in SCR-0002; both are recorded in SCR-0004's own
+  "Cross-spec changes this review requires" section rather than applied, because both specs are
+  currently being built.
 - 2026-08-15 16:10 **Capacity returned; wave 1 resumed in place, not restarted.** A one-agent
   probe (`wf_cd89e44c-d3c`) came back `{"alive": true}`, so the three parked items are building
   again as `wf_4d05619b-b0f`. Each agent is pinned to the worktree and branch its salvaged
