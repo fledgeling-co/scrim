@@ -1,6 +1,6 @@
 # SCR-0013 — Finding cloud-only files
 
-**Status:** Needs input (1 blocking question — see Essential questions) · **Surface:** macos
+**Status:** Triaged — ready to plan; the blocking question settled 2026-08-15 (see Decisions) · **Surface:** macos
 **Pipeline:** native / device-gated · **Priority:** P2
 **Brief:** `docs/features-to-triage/consumed/SCR-spotlight-search.md`
 **Depends on:** SCR-0004 (domain registration), SCR-0005 (enumeration + local store), SCR-0002
@@ -310,6 +310,23 @@ not automatable in this repo's harness (`docs/TESTING.md` — the macOS lane is 
   requirement is only that the identifier be resolvable through the extension's own API. This is an
   inference from the header's wording, not a documented guarantee, and open question 3 is the test
   that would falsify it. R16 and AC12 rest on it.
+
+## Decisions
+
+Settled 2026-08-15 by out-of-family review (`docs/reviews/review-SCR-0013.md`).
+
+- **EQ1 — who sets `supportsStringSearchRequest`, and what happens to existing domains?**
+  **SCR-0004 sets the flag on the `NSFileProviderDomain` at its first `add()`, on macOS 26+ only.**
+  A re-`add` does **not** migrate it: `addDomain` is documented to update "the display name and hidden
+  state" and nothing else, and there is no manager setter for this flag. This spec therefore never
+  removes and re-adds a live domain to turn search on — that would be a destructive operation to
+  enable a search feature.
+
+  Until SCR-0004's domain factory sets it, **this feature fails closed**: search is inert and AC21
+  fails, rather than shipping a silent no-op that looks like search simply finding nothing. The
+  upgrade case does not exist yet — `apps/macos/project.yml` had no extension target when this was
+  decided, so there is no install carrying a registered domain — which makes it a future SCR-0004
+  concern rather than a migration this spec must design.
 
 ## Essential questions
 
