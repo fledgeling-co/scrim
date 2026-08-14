@@ -110,18 +110,18 @@ code), `Sources/AppMain/App.swift` (own the object graph; the placeholder popove
 
 1. `ProgressReadout`, `DomainInput`, `DomainActivity`, `StatusItemState` — value types first, so
    everything after them is testable with no framework.
-2. `StatusDerivation` + its table tests, including the two-domain and mid-hold fixtures. This is the
-   feature's most-corrected logic; it lands before anything renders it.
-3. `ThroughputSampler` (AC2) and `ProgressObserving` + `GlobalProgressObserver` (AC3).
+2. `StatusDerivation` + its table tests, including the two-domain and mid-hold fixtures. The
+   most-corrected logic in the spec lands before anything renders it.
+3. `ThroughputSampler` (AC2), then `ProgressObserving` + `GlobalProgressObserver` (AC3).
 4. `PauseController` (AC5, AC6) against SCR-0004's `RecordingDomainManager`.
-5. `CommandDispatcher` (AC5a) against a real `HostStore` over a temp directory — the store is
-   merged, so the command path needs no fake.
-6. `RefreshCoordinator` (poll + observer + forced reread).
-7. `TransferRowModel`, `PinnedRootModel`, `StorageModel`, `MenuBarAccountsModel`.
-8. The token generator + `AuthPalette` refactor + AC18's scan — before the views, so no view is
+5. `CommandDispatcher` (AC5a) against a real `HostStore` over a temp directory — the store is merged,
+   so the command path needs no fake.
+6. `RefreshCoordinator`; then `TransferRowModel`, `PinnedRootModel`, `StorageModel`,
+   `MenuBarAccountsModel`.
+7. The token generator, the `AuthPalette` refactor and AC18's scan — before the views, so no view is
    written against a literal.
-9. `StatusItemGlyphs` + the alpha-mask harness (AC10); then the popover, the window and the sections.
-10. `Localizable.xcstrings` + AC16's lint; `AppMain` wiring; entitlements, `project.yml`, docs.
+8. `StatusItemGlyphs` + the alpha-mask harness (AC10); then the popover, the window and the sections.
+9. `Localizable.xcstrings` + AC16's lint; `AppMain` wiring; entitlements, `project.yml`, docs.
 
 ## Tests (`Tests/AppCoreTests/MenuBar/`, `Tests/AppUITests/MenuBar/`)
 
@@ -132,8 +132,10 @@ code), `Sources/AppMain/App.swift` (own the object graph; the placeholder popove
 - **AC3** construct the observer, drop every external reference to the injected progress objects,
   force a collection point, mutate through a retained test handle, assert the readout still changes.
   Proves the observer owns the lifetime; framework KVO delivery is AC14's.
-- **AC4** a `queued` transfer with zero bytes renders exactly `Waiting`, while injected progress
-  reports a non-zero in-flight total for other items.
+- **AC4 / AC9 / AC13** a `queued` transfer with zero bytes renders exactly `Waiting` while injected
+  progress reports a non-zero in-flight total for other items; the Drive breakdown labels contain no
+  service name other than Drive; `pendingTruncated == true` ⇒ the truncation notice and no header
+  total count.
 - **AC5** eligible domains get exactly one `disconnect` with `"Paused by you in Scrim"` and one
   `reconnect`; a `signedOut` account and a `userEnabled == false` domain get **zero** of each. Those
   two zeros are the criterion — asserted positively off the recorder's ordered call log, so "zero
@@ -147,9 +149,8 @@ code), `Sources/AppMain/App.swift` (own the object graph; the placeholder popove
   still-running domain named, retry scoped to it alone.
 - **AC8** two providers supplying deliberately different values ⇒ each field carries its own
   provider's value; a throwing quota provider still renders the local figure.
-- **AC9** the rendered Drive breakdown labels contain no service name other than Drive.
 - **AC10** each glyph rendered at 18×18pt through `ImageRenderer`, reduced to its alpha mask, all
-  fifteen pairs asserted unequal, plus fifteen label inequalities. No snapshot library and no golden
+  fifteen pairs asserted unequal plus fifteen label inequalities. No snapshot library and no golden
   images: the criterion is pairwise inequality, and template rendering makes one mask per state the
   whole assertion.
 - **AC11** syncing+error ⇒ `error`; signed-out+error ⇒ `signed-out`; the hold at 1s ⇒ `complete` and
@@ -157,14 +158,12 @@ code), `Sources/AppMain/App.swift` (own the object graph; the placeholder popove
   new transfer during the hold ⇒ `syncing`.
 - **AC12** a never-replying fake resolves as a timeout within the configured interval, bounded
   elapsed time, no escaping error. Scoped to `ExtensionWaking` — pause and resume are not XPC.
-- **AC13** `pendingTruncated == true` ⇒ truncation notice, header renders no total count.
 - **AC15** the failed row's reason is non-optional (a construction without one does not compile); the
   rendered row contains the reason text, `Try again` and `Reveal in Finder`.
-- **AC16** the catalog lint, **extended** per the review with `free up space` in the same string as
-  `keep offline` / `make available offline`. A positive control asserts it fires on a seeded bad
-  string, so an unparsed catalog fails rather than passes.
-- **AC18** the hex-literal and `Color(red:green:blue:)` scan, exempting exactly
-  `Generated/DesignTokens.swift`, with a positive control that finds the expected token references.
+- **AC16 / AC18** the catalog lint, **extended** per the review with `free up space` in the same
+  string as `keep offline` / `make available offline`; and the hex-literal /
+  `Color(red:green:blue:)` scan, exempting exactly `Generated/DesignTokens.swift`. Both carry a
+  positive control, so an unparsed catalog or an unscanned tree fails rather than passes.
 - **Four criteria the review flagged as missing and the spec has not yet added**, written here
   regardless: clause 17 (three pin-set snapshots with a growing known count ⇒ the fraction uses the
   current denominator; a zero-known root renders `Queued` and `—`); clause 25 (the storage panel
@@ -193,30 +192,29 @@ code), `Sources/AppMain/App.swift` (own the object graph; the placeholder popove
 - **AC1** — quit the host, confirm `pgrep -x Scrim` is empty, start a download in Finder, watch it
   complete and materialize. Recorded run attached.
 - **AC7** — pause, confirm Finder displays `"Paused by you in Scrim"` for the domain. Screenshot.
-- **AC14** — start a download and confirm the readout moves within 5s and keeps moving. This is the
-  only check that the retain rule holds against the real framework.
+- **AC14** — start a download, confirm the readout moves within 5s and keeps moving. The only check
+  that the retain rule holds against the real framework.
 - **AC17** — `codesign -d --entitlements - --xml` on the Release binary: four keys present,
   testing-mode absent. A read yielding no entitlements fails rather than passes.
 - **B2** — Instruments on a continuously animating `MenuBarExtra` label with a 10k-item pending set.
   If idle cost is unacceptable, clause 24's static glyph applies; the host does not change.
-- **`design-review`** — the two judgements this plan deliberately does not fake into tests:
-  monochrome distinguishability of the six glyphs (AC10's other half) and "no copy implies quitting
-  stops sync" (AC16's other half). Also the ten-mock token/spacing conformance pass.
+- **`design-review`** — the ten-mock token and spacing pass, plus the two judgements this plan
+  deliberately does not fake into tests: monochrome distinguishability of the six glyphs (AC10's
+  other half) and "no copy implies quitting stops sync" (AC16's other half).
 
 ## Carried decisions
 
 **The review's Job 2 decisions are not yet in the spec.** Findings 1–5 landed; the decided open
-questions did not — the spec's status line still reads "Needs input — two blocking items", clause 18
-still says "see B1", and the XPC timeout default still says 2s. Build to the review, and apply these
-to the spec in the same change: **B1** renders `Drive <usageInDrive>` and
-`Other Google services <usage − usageInDrive>` (with the `menubar-storage.html` edit — the Gmail and
-Photos figures are deleted, not implemented); **B2** is not a blocker and is measured during
-implementation; **A4** stands, the expanded transfers list is a `Window`; the timeout default is
-**5s**, and it now applies only to the optional extension wake; **six** status-item glyphs stay, with
-accessibility labels phrased as activity rather than materialization.
+questions did not — the status line still reads "Needs input — two blocking items", clause 18 still
+says "see B1", and the XPC timeout default still says 2s. Build to the review, and apply these to the
+spec in the same change: **B1** renders `Drive <usageInDrive>` and
+`Other Google services <usage − usageInDrive>`, with the mock edit (Gmail and Photos deleted, not
+implemented); **B2** is not a blocker and is measured during implementation; **A4** stands; the
+timeout default is **5s** and now applies only to the optional extension wake; **six** glyphs stay,
+labelled as activity rather than materialization.
 
-Three cross-spec prerequisites, in the same spirit as plan-SCR-0004's: SCR-0001 gains the accounts
-table, quota cache, pending summary, materialized-bytes read and `cancelTransfer`, and drops
+Three cross-spec prerequisites, in plan-SCR-0004's spirit: SCR-0001 gains the accounts table, quota
+cache, pending summary, materialized-bytes read and `cancelTransfer`, and drops
 `pauseDomain`/`resumeDomain`; SCR-0018 settles how a failed transfer reaches its non-optional reason
 text; SCR-0007 OQ3 is answered — a system pause does not move queue rows to a paused state.
 **If any is unapplied when this item starts, apply it first**: each is a contradiction between
