@@ -19,7 +19,7 @@ extension and is never required for sync to run. It ships a status item with dis
 popover (transfers, pinned roots, storage, attention, accounts), an expanded transfers window,
 and pause/resume. All sync work happens in the extension; this app owns no authoritative state.
 Concretely, that means every number this app renders is either read from the shared store, read
-from a retained `globalProgress`, or read from `NSFileProviderManager.domains` — the host issues
+from a retained `globalProgress`, or read from `getDomainsWithCompletionHandler` — the host issues
 no network call, holds no credential, and enumerates neither the pending set nor the materialized
 set. The two framework calls it makes on its own behalf are `disconnect`/`reconnect` and the XPC
 command channel.
@@ -30,11 +30,20 @@ command channel.
   Keychain access group, and *neither process's in-memory state may be authoritative*
   (`SYNTHESIS.md`, "What all five agree on"). `DESIGN.md` makes it a hard UI rule: the interface
   must never imply that quitting the menu bar app stops sync.
-- **Throughput.** `globalProgress(for:)` accepts only `.uploading` and `.downloading`, gives item
-  counts + bytes transferred + total bytes, **resets its grand total to 0 when idle**, updates on
-  the main queue, and "you must retain the progress item, and observe its changes through
-  key-value observing" — not retaining it is the classic cause of a readout that never moves
-  (`claude-local.md` §3.1, §4.2).
+- **Throughput.** `globalProgress(for:)` accepts only `.uploading` and `.downloading`, gives two
+  series — item counts (`fileTotalCount` / `fileCompletedCount`) *and* bytes
+  (`totalUnitCount` / `completedUnitCount`) — updates on the main queue, and "you must retain the
+  progress item, and observe its changes through key-value observing"; not retaining it is the
+  classic cause of a readout that never moves (`claude-local.md` §3.1, §4.2).
+
+  **It does NOT reset to 0 when idle, and an earlier draft of this spec said it did.** Verbatim from
+  `NSFileProviderManager.h` (read 2026-08-15, shipping SDK): *"`totalUnitCount` will only be reset
+  when there are no operations left."* and *"By default, when no matching kind operations are active,
+  the progress has its values set to **1** and its state set to **finished**."* The "resets to 0"
+  claim came from `claude-local.md` §3.1 and is not in the header. This mattered: an idle test of
+  `totalUnitCount == 0` never fires on a real manager, and treating any non-zero total as in-flight
+  renders "1 B" and "0 B/s" forever — the exact readout clause 6 exists to forbid. **Idle is
+  `isFinished == true` on every retained progress.** The first-party header outranks the corpus.
 - **The pending set is a stuck-work view.** Items join it only when the change is **more than one
   second old** and still unsynced, and "a new file in the local storage won't appear in the
   pending set, even if the upload to the remote storage takes several minutes to complete". It
@@ -91,13 +100,31 @@ command channel.
 3. The status item renders six visually distinct 18×18pt variants per
    `menubar-icon-states.html`: idle, syncing, complete, paused, error, signed-out. Each is
    distinguishable in monochrome (template rendering) and carries a distinct accessibility label.
-4. The status item's state is derived by a pure function in `AppCore` over observed state, in
-   precedence order: signed-out → error → paused (any domain disconnected) → syncing →
-   complete → idle. The final two are separated by a stated predicate, not by taste:
+4. The status item's state is derived by a pure function in `AppCore` over observed state. **It is
+   computed per domain first, then aggregated** — an earlier draft used a single-account precedence
+   chain, which on a two-account Mac made one signed-out account hide the other's syncing or error,
+   and left the signed-out account's still-registered domain (SCR-0004 clause 16a keeps it
+   registered and `isDisconnected == true`) tripping "any domain disconnected" so the working
+   account read as paused. Per domain, from that domain's account row, its freshly fetched
+   `NSFileProviderDomain`, its store error rows and its retained progress: signed-out, error,
+   paused, syncing, complete, idle. Then aggregate:
+
+   - **signed-out** only when there is no eligible (signed-in) domain;
+   - **error** if any eligible domain is in error, including a partial pause (clause 10);
+   - **paused** only when *every* eligible domain is disconnected;
+   - **syncing** if any eligible connected domain has in-flight progress;
+   - then the complete/idle hold below.
+
+   This matches SCR-0018 A6 ("one signed-out account produces one entry and does not affect the
+   other's presentation") and clause 10's own refusal to collapse a mixed outcome into a boolean.
+   The final two are separated by a stated predicate, not by taste:
    **`complete`** means a transfer finished within the last `completeHoldSeconds` (default 5) and
    nothing is outstanding; **`idle`** is every other quiescent state, including first launch and
-   any time after the hold elapses. `complete` decays to `idle` on a timer, never on a state
-   change, so the two are reachable independently and separately testable.
+   any time after the hold elapses. `complete` decays to `idle` on a timer rather than on a state
+   change, so the two are reachable independently and separately testable — but that applies **only
+   to the complete → idle decay, and only while nothing higher-precedence is true**. A transfer
+   starting during the hold makes the state `syncing`; read literally, the earlier wording froze it
+   at `complete`.
 5. The host retains a strong reference to `globalProgress(for: .downloading)` and
    `globalProgress(for: .uploading)` **per domain** for the process lifetime, holds each in a
    stored (non-computed, non-optional-after-init) property, and observes each via KVO on the main
@@ -105,9 +132,12 @@ command channel.
    decision; a single cross-domain readout is not offered.
 6. Aggregate throughput is computed only from those retained progress objects. Bytes/sec is a
    rate over **two timestamped samples** of `completedUnitCount` (not a snapshot value); items
-   remaining and total bytes come from the same objects. When every retained progress reports a
-   grand total of 0 — which `globalProgress` does whenever it goes idle — the header renders the
-   idle copy and no rate is shown, never "0 B/s".
+   remaining comes from `fileTotalCount`/`fileCompletedCount` and bytes from
+   `totalUnitCount`/`completedUnitCount` — the same objects, but not the same properties. **Idle is
+   `isFinished == true` on every retained progress**, never `totalUnitCount == 0`: the header
+   documents that an idle progress sits at 1 and `finished`, so a zero test never fires and a
+   non-zero test renders "1 B" and "0 B/s" forever. When idle, the header renders the idle copy and
+   no rate is shown. Bytes/sec is sampled only while `isFinished == false`.
 7. Transfer rows are read from the shared store's transfer queue (SCR-0001), not from the pending
    set. A queued-but-not-started item renders the mono state `Waiting`.
 8. The pending set is consumed only as a stuck-work signal, and it is consumed **in the
@@ -115,23 +145,51 @@ command channel.
    (mirroring `NSFileProviderPendingSetEnumerator.isMaximumSizeReached`) and `pendingObservedAt`
    into the shared store. When `pendingTruncated` is true the UI must not present the list as
    complete (`claude-local.md` §4.1). The host performs no pending-set enumeration of its own.
-9. Pause calls `NSFileProviderManager.disconnect(reason:options:)` on every active domain with
-   the user-facing reason string `"Paused by you in Scrim"`; Resume calls `reconnect()`. No local
-   "paused" flag gates transfers.
+9. Pause calls `NSFileProviderManager.disconnect(reason:options:)` on every **eligible** domain
+   with the user-facing reason string `"Paused by you in Scrim"`; Resume calls `reconnect()`. No
+   local "paused" flag gates transfers. **Eligible** means the account's connection state is not
+   `signed-out` and the freshly fetched domain has `userEnabled == YES`. Both exclusions come from
+   SCR-0004: clause 16a leaves a signed-out account registered and disconnected, so reconnecting it
+   wakes a token-less extension into the authentication-failing state clause 16's ordering exists to
+   avoid; clause 24 forbids `reconnect` on a domain the user disabled in System Settings, which we
+   cannot write anyway.
 10. Pause and Resume are **per-domain operations with per-domain outcomes**. The host records the
     result for each domain and never collapses a mixed outcome into a boolean: if some domains
     disconnect and others fail, the popover names the domains still running and offers a retry
     scoped to those, and the status item resolves to `error` (per clause 4's precedence), not to
     `paused`. A partial pause is a fault state, not a paused state.
-11. Commands to the extension (pause, resume, pin, unpin, cancel, retry) travel over XPC obtained
-    through `NSFileProviderManager.getService(named:for:)`. Every call has an explicit timeout and
-    an extension-not-running path that surfaces as a retryable UI state, not a crash or an
-    indefinite spinner (`claude-local.md` §4.2). Credential and sign-in operations are **not** in
-    this list — the signed-out surface hands off to SCR-0002 and this feature issues no auth call.
+11. **The control plane splits by destination; it is not all XPC.** An earlier draft routed pause
+    and resume over XPC, which contradicts clause 9 and SCR-0004 clause 22 ("nowhere else — no
+    custom XPC command"). It is also self-defeating: `disconnect` is host → system and does not need
+    the extension running, so routing pause through XPC makes the extension-not-running path the way
+    you *fail to pause*.
+
+    - **Pause / Resume** are `disconnect` / `reconnect` on each eligible domain's manager (clause 9).
+      No XPC, no command row, no `getService`.
+    - **Pin, unpin, cancel, retry**, and the eviction run SCR-0016 asks this feature to request, are
+      host-legal writes to SCR-0001's `commands` table — durable intent, executed when the extension
+      next runs (SCR-0001 R4, R13). The not-running path is *"the row is queued, the UI shows
+      accepted intent"*, never *"timed out, please retry"*, which would silently drop the intent and
+      take SCR-0016's Free Up Space down with it. An XPC wake to make it prompt is optional and must
+      never be the only write.
+
+    Every XPC call that does exist has an explicit timeout and a not-running path that surfaces as a
+    retryable UI state rather than a crash or an indefinite spinner (`claude-local.md` §4.2).
+    Credential and sign-in operations are **not** in this list — the signed-out surface hands off to
+    SCR-0002 and this feature issues no auth call.
 12. Cold state (pin set, queue, error rows, per-account totals, Drive quota cache, materialized
     bytes) is read from the shared App Group store; the host caches nothing across a popover open
     as authoritative and refreshes on a Darwin notification wake plus on popover presentation.
-    These two triggers are the whole refresh cadence — there is no polling timer.
+    These are hints, not the correctness path. SCR-0001 R18 states that **a missed notification is
+    expected** and that "no correctness decision may be made on a notification alone", and it exposes
+    a change-observation API over the store for exactly this. So the inputs are three: a
+    process-lifetime subscription to that observation API (the correctness path, and not a timer), the
+    Darwin notification as a hint to poke it, and popover presentation as a forced reread. Where the
+    observer is unavailable, a slow ~30s correctness poll of the status-item derivation is the R18
+    fallback. Throughput stays KVO on the retained progress and is never polled. An earlier draft said
+    "there is no polling timer" as a correctness claim; that would leave the always-visible status
+    item reading idle over a `signedOut` or `driveFull` row until the user happened to open the
+    popover.
 13. The popover's default (idle) layout matches `menubar-popover-idle.html`: one-line verdict,
     last-checked time, the `Pause` control, account section with item count, kept-offline total,
     Drive storage bar, and the `Open in Finder` / `Settings…` rows. No activity feed when idle.
@@ -165,10 +223,17 @@ command channel.
     staleness fallback and never blocks popover presentation on a network call. The host makes no
     Drive API call and holds no OAuth token — that is SCR-0002's and the extension's, and clause
     12's read path is the host's only route to this number.
-20. The accounts list (`menubar-accounts.html`) enumerates domains via
-    `NSFileProviderManager.domains`, shows per-account item count, usage and state pill, and
-    presents no "active account" mode — all domains are mounted simultaneously. Usage is omitted
-    (not zeroed) for a domain with no cached quota, which is the signed-out case the mock draws.
+20. The accounts list (`menubar-accounts.html`) renders the **same union SCR-0004 clause 23 defines**
+    — account rows from the shared store plus this provider's domains from
+    `getDomainsWithCompletionHandler` — shows per-account item count, usage and state pill, and
+    presents no "active account" mode; all domains are mounted simultaneously. An earlier draft named
+    a `NSFileProviderManager.domains` property, which **does not exist** (the call is
+    `+[NSFileProviderManager getDomainsWithCompletionHandler:]`), and reading only registered domains
+    would hide the repair row in exactly the case that needs it: `NSFileWriteFileExistsError` is the
+    state where the domain is *not* registered. The mock's "Signed out · local files kept" row is an
+    account record, not a `getDomains` hit. Usage is omitted (not zeroed) whenever the quota cache is
+    empty — first launch and a cold cache as much as sign-out; signed-out is the account row's
+    connection state, not a missing `about.get`.
 21. The signed-out surface (`menubar-signed-out.html`) offers a single `Sign in again` action
     that hands off to SCR-0002, and states that already-downloaded files stay put and un-uploaded
     local changes are kept.
@@ -216,8 +281,13 @@ with a dated note and an attached screen recording, not by CI.
 2. **[unit]** Given two `Progress` fixtures sampled at t and t+Δ with known
    `completedUnitCount` deltas, `AppCore`'s rate function returns `(Δbytes / Δt)` within one
    byte/sec, and its ETA returns `(totalUnitCount - completedUnitCount) / rate`. A fixture whose
-   `completedUnitCount` mutates produces a changed readout on the next sample. A fixture pair
-   both reporting `totalUnitCount == 0` produces the idle readout with no rate string.
+   `completedUnitCount` mutates produces a changed readout on the next sample. **Idle is asserted
+   the way the framework actually reports it:** a fixture with `totalUnitCount == 1`,
+   `completedUnitCount == 1` and `isFinished == true` produces the idle readout and no rate string,
+   and a second fixture with `isFinished == false` and a non-zero `completedUnitCount` delta still
+   produces a rate. The earlier form asserted `totalUnitCount == 0`, which the header says never
+   happens — that fixture was green against a state the framework does not produce, and the failure
+   would have surfaced only at AC14, on a device, late.
 3. **[unit]** The observer type declares its `Progress` handles in stored properties: a test
    constructs the observer, drops every external reference to the injected progress objects,
    forces a collection point, mutates them through a retained test handle, and asserts the
@@ -227,9 +297,20 @@ with a dated note and an attached screen recording, not by CI.
 4. **[unit]** A store row in state `queued` with zero bytes transferred renders exactly
    `Waiting`, and does so while injected progress reports a non-zero in-flight total for other
    items.
-5. **[unit]** Invoking Pause calls `disconnect(reason:options:)` exactly once per active domain
-   with the reason string `"Paused by you in Scrim"`; Resume calls `reconnect()` exactly once per
-   domain. Asserted against a fake conforming to `AppCore`'s domain-manager protocol.
+5. **[unit]** Invoking Pause calls `disconnect(reason:options:)` exactly once per **eligible**
+   domain with the reason string `"Paused by you in Scrim"`; Resume calls `reconnect()` exactly once
+   per eligible domain, and **zero** times for an account whose connection state is `signed-out` and
+   zero times for a domain with `userEnabled == NO` (SCR-0004 clauses 16a and 24). The two zero
+   assertions are the point of this criterion, not an addendum: a global Resume over every registered
+   domain is the natural implementation and it is the wrong one. Asserted against a fake conforming
+   to `AppCore`'s domain-manager protocol.
+5a. **[unit]** Pin, unpin, cancel and retry each write exactly one row to SCR-0001's `commands`
+   table and issue no `getService` call. With the extension not running, the row is still written and
+   the view model reports accepted intent rather than a retryable failure (clause 11).
+5b. **[unit]** An account row with no registered domain still appears in the accounts list, and a
+   registered domain with no account row appears as the orphan row (SCR-0004 clauses 21a and 23).
+   Guards the union read — reading only `getDomainsWithCompletionHandler` hides the repair row in
+   exactly the case that needs it.
 6. **[unit]** With a two-domain fake where one `disconnect` succeeds and one throws, the derived
    status is `error` (not `paused`), the view model names the still-running domain, and the retry
    action it exposes targets only that domain (clause 10).
@@ -316,8 +397,14 @@ with a dated note and an attached screen recording, not by CI.
   mock draws a titlebar window.
 - **A5.** Per-row `Cancel` is expressed as a store-level queue mutation plus, for in-flight items,
   `Progress.cancel()`; there is no framework call to cancel an arbitrary queued transfer.
-- **A6.** Refresh is event-driven only — Darwin notification wake plus popover presentation
-  (clause 12). The pending set enumerator's `refreshInterval` is **not** repurposed as the UI
+- **A6.** Refresh is **observation-driven**, not notification-driven: a process-lifetime subscription
+  to SCR-0001's store-observation API is the correctness path, with the Darwin notification as a hint
+  and popover presentation as a forced reread (clause 12). SCR-0001 R18 is explicit that a missed
+  notification is expected and that no correctness decision may rest on one, so an earlier "no
+  polling timer" claim here was wrong in a way that fails silently — the always-visible status item
+  would sit on stale state over a `signedOut` or `driveFull` row. A slow (~30s) status-derivation
+  poll is the R18 fallback where the observer is unavailable. Throughput remains KVO-only and is
+  never polled. The pending set enumerator's `refreshInterval` is **not** repurposed as the UI
   cadence: it describes how often that one extension-side enumerator refreshes, the host does not
   hold the enumerator (clause 8), and transfer rows change far faster than it. An earlier draft
   of this spec asserted the opposite and contradicted its own clause 12.
