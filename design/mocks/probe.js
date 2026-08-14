@@ -250,9 +250,42 @@
     } catch (e) { /* measurement unavailable on this node */ }
   }
 
+  // Did the engine lay this page out at all?
+  //
+  // Obscura is a Rust engine, not packaged Chrome, and on `finder-context-menu.html` it reported
+  // block divs at 0x64 and 20x47 whose identically-marked siblings measured 238x28. A block in
+  // normal flow cannot be 0px wide, so that is the renderer failing rather than the page — and it
+  // matters here because every check below is a comparison of box measurements. A zero-width box
+  // makes `scrollWidth > clientWidth` meaningless and an overflow probe silently returns nothing.
+  //
+  // So the run reports its own foundations: any element carrying visible text whose box has no
+  // width. That converts "0 findings" over an unrendered page into a stated fact instead of a
+  // clean bill of health. It is the same rule as printing the denominator.
+  var collapsed = [];
+  var blocks = document.querySelectorAll('div, li, td, th, p, section, header, footer');
+  for (var ci = 0; ci < blocks.length; ci++) {
+    var el = blocks[ci];
+    var txt = (el.textContent || '').trim();
+    if (!txt) continue;
+    var cs = window.getComputedStyle(el);
+    if (cs.display === 'none' || cs.visibility === 'hidden' || cs.position === 'absolute') continue;
+    if (cs.display === 'inline') continue;
+    var box = el.getBoundingClientRect();
+    if (box.height > 0 && box.width < 1) {
+      collapsed.push({
+        tag: el.tagName.toLowerCase() + (el.className ? '.' + String(el.className).split(' ')[0] : ''),
+        text: txt.slice(0, 40),
+        w: Math.round(box.width), h: Math.round(box.height),
+      });
+      if (collapsed.length >= 8) break;
+    }
+  }
+
   return JSON.stringify({
     theme: THEME,
     examined: examined,
+    collapsed: collapsed,
+    collapsedCount: collapsed.length,
     contrast: contrast.slice(0, 12),
     contrastCount: contrast.length,
     overflow: overflow.slice(0, 8),

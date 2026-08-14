@@ -50,10 +50,23 @@ runs = int(sys.argv[2])
 errs = [r for r in rows if 'error' in r]
 examined = sum(r.get('examined', 0) for r in rows)
 bad = [r for r in rows if r.get('contrastCount') or r.get('overflowCount') or r.get('escapeCount')]
+# Reported separately from `bad`, and it does NOT fail the gate: a collapsed box means the
+# renderer did not lay the surface out, so every other number for that run is untrustworthy
+# rather than clean. Failing on it would make an engine gap look like a design defect; hiding
+# it would let "0 findings" stand over a page that never rendered.
+unrendered = [r for r in rows if r.get('collapsedCount')]
 
 # The denominator is the point: "0 failures" over 0 examined nodes is a gate that
 # never ran, and reads identically to a clean sweep.
 print(f"runs {len(rows)}/{runs}  text nodes examined {examined}  probe errors {len(errs)}")
+if unrendered:
+    print(f"  NOT MEASURABLE on this engine: {len(unrendered)} run(s) contain a text-bearing block "
+          f"with a zero-width box — obscura failed to lay them out, so their other numbers below "
+          f"prove nothing. Verify these surfaces in a real browser.")
+    for r in unrendered:
+        first = r['collapsed'][0]
+        print(f"    {r['mock']} [{r['theme']}]  {r['collapsedCount']} collapsed, e.g. "
+              f"{first['tag']} {first['w']}x{first['h']} {first['text']!r}")
 for e in errs:
     print(f"  PROBE ERROR  {e['mock']} [{e.get('theme','?')}]")
 if not bad:
