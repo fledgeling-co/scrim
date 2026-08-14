@@ -90,6 +90,17 @@ stalling the fleet.
   baseline, which a File Provider extension needs either way, so nothing is blocked.
 
 ## Event log (append-only, newest first)
+- 2026-08-15 00:12 STALE-SPEC RISK in wave 1, mitigated not eliminated. I reported pre-triage complete
+  when 18 spec *files* existed; the review stage was still running (journal: 33 started, 19
+  results). Three specs were edited afterwards, and the wave-1 worktrees branched from
+  db62e1d — before those edits. Two of the three edits are clarifications. The third is
+  material and lands on a wave-1 item: SCR-0003's pricing moved from "open question" to
+  PROHIBITED COPY, so its build agent may ship pricing the corrected spec forbids.
+  The save is accidental but real: the verify stage reads the spec by ABSOLUTE main-repo
+  path, not the worktree copy, so it evaluates against the corrected text and will catch a
+  pricing violation. Confirm that specifically at SCR-0003's merge, and rebase every wave-1
+  branch onto main before merging so the corrected specs are in the tree.
+  Lesson recorded: file existence is not workflow completion — check the run, not the files.
 - 2026-08-15 00:10 LEDGER DRIFT, found and repaired. Setting wave-1 statuses with a regex on
   `| SCR-000N |` also matched that id where it appears in another row's **Depends on**
   cell, so SCR-0004 and SCR-0008 were silently marked Running and given worktrees they do
