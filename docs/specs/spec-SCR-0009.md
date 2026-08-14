@@ -102,21 +102,39 @@ slot, so the item must resolve to a single winner before it returns anything, an
    each badge shall differ from the others in silhouette as well as hue, so it survives greyscale,
    increased-contrast and the 16pt size where hue is barely readable. AC9 is the gate.
 5. No custom decoration shall be declared or returned for cloud-only, downloading, uploading or
-   on-this-Mac. Those states are conveyed by returning correct `isDownloaded` / `isDownloading` /
-   `isUploading` on the item, which Finder draws where it elects to. Because that rendering is documented
-   but not guaranteed for third-party providers (see the `INSUFFICIENT_EVIDENCE` note in Context), the
-   menu-bar surface (SCR-0008) — not Finder — is the surface that must always show transfer state.
+   on-this-Mac — the product decision is to keep the one `Badge` slot for something the system does
+   not already draw. **But the mechanism named in an earlier draft was the legacy extension's and
+   does nothing here.** Verbatim from `NSFileProviderItem.h` (shipping SDK, read 2026-08-15): *"When
+   using `NSFileProviderReplicatedExtension`, downloaded and downloading are ignored, as they can be
+   inferred from the result of calls to `fetchContentsForItemWithIdentifier`."* SCR-0004 clause 1
+   requires a replicated extension, so returning `isDownloaded` / `isDownloading` accomplishes
+   nothing at all; SCR-0006 already describes Finder's progress pie as a consequence of
+   `fetchContents` being open rather than of a boolean.
+
+   So: cloud-only and downloading are conveyed by the materialization path itself, and
+   `isUploading` / `isUploaded` remain live and are still returned (same header). The named mock
+   `design/mocks/html/finder-item-states.html` row 1 still reads "macOS, from `isDownloaded`" and
+   needs that correction. Because the rendering is documented for the replicated path but not
+   guaranteed in every Finder view (see the `INSUFFICIENT_EVIDENCE` note in Context), the menu-bar
+   surface (SCR-0008) — not Finder — is the surface that must always show transfer state.
 6. Badge resolution shall be a pure function of durable item state, returning **at most one** `Badge`
    identifier per item, with fixed precedence: needs-attention > kept-offline > none.
 7. `Sharing` is an independent category, so an item may return one `Badge` identifier and the `shared`
    identifier simultaneously.
-8. Needs-attention shall be returned only for durable, user-actionable failure on that item: revoked
-   authorization for the item's domain, `insufficientQuota` (Drive full), local disk exhaustion, or an
-   unresolved conflict copy. It shall **not** be returned for rate limiting, automatic eviction, or the
-   host being offline, per `DESIGN.md`. This list is the contract SCR-0018's error `class` column
-   (SCR-0001 clause 12) must be able to satisfy: exactly these four classes map to needs-attention and
-   no others. If SCR-0018 lands a classification that cannot express the split, that is a defect in the
-   classifier, not a reason to widen this clause.
+8. Needs-attention shall be returned only for durable, user-actionable failure **on that item**:
+   `insufficientQuota` (Drive full) recorded against the item, local disk exhaustion (`ENOSPC`)
+   recorded against the item, or an open conflict record whose **original** is that item (SCR-0017
+   clause 15). **Three causes, not four** — revoked authorization is removed, because it is
+   account-level, not item-level: every item in the domain would badge at once, which is noise rather
+   than information, and the menu bar owns `signedOut` (SCR-0018). It shall **not** be returned for
+   rate limiting, automatic eviction, or the host being offline, per `DESIGN.md`.
+
+   **This is the Finder-badge set and nothing else.** It is not SCR-0018 clause 15's menu-bar set
+   (`signedOut` + `driveFull`), and it is not SCR-0001 clause 12's fault / non-fault `class`.
+   SCR-0018's sentence saying this spec "consumes clause 15's set" is false and is struck there. If
+   SCR-0018's classifier cannot distinguish `ENOSPC` from eviction — it currently derives
+   `localDiskPressure` from either — that is a defect in the classifier, not a reason to badge
+   eviction here.
 9. Needs-attention shall clear when the underlying condition clears (including via
    `signalErrorResolved(_:)` paths owned by SCR-0018), without user action on the badge itself.
 10. Kept-offline shall be returned when, and only when, the item is in the durable pin set (SCR-0001) —
@@ -157,8 +175,8 @@ rule, and each is a gate a human runs and records, not a claim anyone may mark d
 
 - **AC1** — Given an item in the pin set with no error, the resolver returns exactly
   `[app.scrim.mac.fileprovider.keptOffline]` in the `Badge` category. Unit-assertable on the pure resolver.
-- **AC2** — Two assertions over the same cross-product, pinned × {no error, each of the four clause-8
-  error causes} × {shared, not shared}: (a) `count(Badge identifiers) == 1` in every cell; (b) the single
+- **AC2** — Two assertions over the same cross-product, pinned × {no error, each of the **three**
+  clause-8 error causes — quota, `ENOSPC`, open conflict on the original} × {shared, not shared}: (a) `count(Badge identifiers) == 1` in every cell; (b) the single
   identifier is `needsAttention` in every cell with an error cause and `keptOffline` in every cell
   without one. Splitting these matters — the single-count assertion alone passes a resolver that returns
   the wrong winner, and the original wording asserted `needsAttention` over rows where `keptOffline` is
