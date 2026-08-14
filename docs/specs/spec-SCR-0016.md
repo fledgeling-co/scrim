@@ -223,24 +223,31 @@ purgeable-space accounting correct; that lives at the item-construction site (cl
 - **A6** — `evictItem` reports success per call, not per descendant; confirmed-evicted items are determined by
   re-reading materialization state after each pass rather than from the call's own return.
 
-## Open questions
+## Decisions (formerly open questions)
 
-- **Q1** — *Copy only; the control's existence is settled by clauses 15–17.* `settings-offline.html`'s hint
-  reads "macOS removes the least recently used first", which implies the OS enforces the cap. It does not —
-  macOS evicts only under urgent disk need, and clause 16 makes Scrim the enforcer. The hint must be rewritten
-  to say so. The rewrite lands in the Settings surface's own spec, not here; this spec owns the semantics the
-  copy has to describe.
-- **Q2** — Does the system emit any observable signal when it evicts automatically, or must clause 14 infer it
-  from a polled materialized-set delta? The corpus documents the behaviour but no notification. Measure; if
-  inference is the only route, define the poll cadence, the attribution window, and — load-bearing for clause 14
-  — how a sync-engine removal (remote delete, trash, move) is excluded from the delta before what remains is
-  attributed to macOS. Without that exclusion the explanation fires on ordinary remote deletes.
-- **Q3** — Does `evictItem` on a directory whose descendants include unsynced edits fail with
-  `nonEvictableChildren`, or with `unsyncedEdits` at the parent? Clause 4's unwrapping assumes the former.
-- **Q4** — Do the Finder pre-flight alerts (`claude-local.md` §3.3, WWDC21) fire on eviction, and should Free Up
-  Space on a large pinned tree carry one given clause 11 silently removes a pin? Measure alongside SCR-0015.
-- **Q5** — Is there a selection-count cap on custom actions comparable to the 10-item cap Apple's own pinning
-  shows (`claude-local.md` §2.2)? Affects multi-select Free Up Space.
+Settled 2026-08-15 (`docs/reviews/decisions-SCR-0016.md`). Two were framed wrongly and are answered
+as asked *and* as meant.
+
+- **The `settings-offline.html` hint.** Do not block planning on it; clauses 15–17 stand. The hint is
+  a lie **if** it implies macOS enforces the cap, and the rewrite belongs to the Settings surface's
+  own spec when that is written — not here. Recorded so it is not lost: a claim that the OS enforces
+  something it does not is the class of copy `DESIGN.md` exists to prevent.
+- **System signal or polled delta?** The question is a false either/or. **The system posts a signal;
+  this feature then enumerates the materialized-set delta from its last saved anchor and attributes
+  by exclusion.** Do not poll as the primary path, and do not wait on a measurement to choose —
+  there is nothing to choose between.
+- **How do a directory's eviction failures surface?** The header answers it: a directory fails with
+  `nonEvictableChildren`, and the descendants' individual reasons arrive in `underlyingErrors`.
+  Clause 4's unwrap stands unchanged. This is what makes "partial success with the specific blockers
+  named" implementable rather than aspirational — the blockers are in the error, not something we
+  have to go and compute.
+- **Do Finder's own interaction alerts fire on eviction?** **No.** `NSFileProviderUserInteractions`'
+  action set is closed and does not include an evict action, so nothing of Apple's will warn the user
+  — which means the warning is entirely ours to present, and its absence would be silent.
+- **Is there a selection-count cap on custom actions?** **No such cap exists in the shipping SDK or
+  Apple's current documentation, so do not invent a 10-item one.** Accept the identifier array Finder
+  sends. The only bound this feature owns is clause 7's examination cap (50,000 items / 8 levels),
+  which is ours and is stated.
 
 ## Risks
 
