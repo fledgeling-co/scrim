@@ -417,33 +417,35 @@ plan rather than settled here.
   one left behind after an account is disconnected is a disclosure the file content itself would
   not have made.
 
-## Open questions
+## Decisions (formerly open questions)
 
-1. Does QuickLook on a dataless item force materialization? Unknown in every source
-   (`claude-local.md` §3.4 `<MISSING_DATA>`); if it does, column/gallery browsing downloads
-   content regardless of this feature. Measure on a real domain — carried from the brief.
-2. Does a `thumbnailLink` GET count against the 325,000 units/min/user quota, or is it unmetered
-   `googleusercontent` traffic? Undocumented in the corpus; determines whether R17's backoff needs
-   to share a budget with the sync engine.
-3. Does the system cache a `(nil, nil)` result, and if so for how long and against what key? The
-   header states only that it caches *thumbnails*, invalidated on `contentVersion`.
-4. How many distinct `requestedSize` values does Finder actually request across icon, gallery,
-   list and column views? Drives cache cardinality and disk-bound sizing.
-5. Does Drive populate `thumbnailLink` for every Workspace doc type, or only some? Affects whether
-   AC13 holds for Sheets and Slides as well as Docs.
-6. **Can a thumbnail be requested at a chosen size at all?** The Drive `files` reference documents
-   no sizing parameter, and the corpus is silent. R3a therefore fetches the link unmodified, which
-   means `requestedSize` partitions the cache while every partition may hold identical bytes —
-   wasted disk proportional to the answer to Open question 4. If a documented sizing mechanism
-   exists, R3a and AC3 both change. Resolve before the plan commits to a cache-sizing model.
-7. **Resolved during adversarial review, and it went the wrong way.** `spec-SCR-0005.md` mentions
-   thumbnails exactly once — in its own *out of scope* line — and specifies no field mask carrying
-   `thumbnailLink`, `thumbnailVersion` or `hasThumbnail`. So A1's premise is **not currently true**:
-   as SCR-0005 stands, this feature issues one `files.get` per item on every cold batch rather than
-   "normally no metadata call". The feature is still correct (R3's fallback covers it) but its
-   quota profile changes from ~0 to 5 units × items. Fix is one line in SCR-0005's field mask, and
-   belongs there rather than here; carry it into the plan as a cross-spec dependency, not as work
-   in this spec.
+Settled 2026-08-15 by out-of-family review (`docs/reviews/review-SCR-0012.md`). Several resolve to
+"do not block on this", which is a decision — the alternative was holding a P1 surface on measurements
+that cannot change its architecture.
+
+- **Does QuickLook on a dataless item force materialization?** Out of scope here, and not a blocker.
+  If a device check later shows Space-bar or column-view preview calling `fetchContents`, that is a
+  SCR-0006 load-profile fact, not a thumbnail-scheduler one.
+- **Does a `thumbnailLink` GET count against the 325,000 units/min budget?** **No — it is not a Drive
+  API method.** R17's "does not pause content transfers" stands. A `429` from the thumbnail host
+  backs off the thumbnail scheduler alone.
+- **Does the system cache a `(nil, nil)` result?** Unknown, and we do not need to know to ship. R16
+  (transient → `NSError`) and R15 (genuine absence → `(nil, nil)`) both stand, and oversize moves to
+  R15's outcome — a retry reads the same bytes and hits the same cap, so it is not transient.
+- **How many distinct `requestedSize` values does Finder request?** Do not block, and **do not put
+  `requestedSize` in the disk-cache key** until a documented size parameter exists. Keying on an
+  undocumented value would fragment the cache by something we cannot predict or control.
+- **Does Drive populate `thumbnailLink` for every Workspace type?** **Do not claim it does.** Same
+  path for every `vnd.google-apps.*` item (R23); absence is R15's outcome. AC13 is a fixture that
+  *has* a link, deliberately not a survey of live MIME types — a survey would assert something about
+  Drive's coverage that we cannot keep true.
+- **Can a thumbnail be requested at a chosen size?** **No documented parameter exists.** R3a stands:
+  fetch the link unmodified and hand the bytes to the system even where the pixel size differs from
+  `requestedSize`.
+- **Does SCR-0005 persist the thumbnail fields?** **It does not, and R3 as written did not cover
+  that** — which is finding 1, the defect that would have shown Finder no previews at all while the
+  criteria stayed green. It is a cross-spec dependency on SCR-0005's field mask (now carried in
+  `docs/specs/spec-SCR-0001.md`'s consolidated table), not work inside this scheduler.
 
 ## Risks
 
