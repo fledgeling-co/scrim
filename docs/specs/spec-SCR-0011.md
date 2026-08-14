@@ -171,8 +171,18 @@ Drive's 10 MB export ceiling. Drive shortcuts (`vnd.google-apps.shortcut`) resol
     exportability is resolved *ahead* of the menu: the host app calls `about.get` with
     `fields=exportFormats` once per account per session, stores the resulting MIME-type set in the shared
     store (SCR-0001), and each Workspace-native item carries a boolean `userInfo` key
-    (`app.scrim.mac.canExport`) that the activation predicate tests. The action signals the host app, which
-    presents the export sheet; the extension presents no UI.
+    (**`app.scrim.canExport`** — SCR-0010's `app.scrim.*` namespace, which its A5 predicate-quoting
+    rule requires; an earlier draft used `app.scrim.mac.canExport`, in a namespace no predicate there
+    can quote) that the activation predicate tests. The key is now declared in SCR-0010 R6's
+    dictionary rather than slipped in under a different prefix — R6 has been reopened from a closed
+    set to this spec's predicate dictionary, so adding it is legitimate.
+
+    **The export sheet is presented by the FileProviderUI extension, not by the host app.** SCR-0010
+    R16 declares Export Copy there and R5 makes the declaring target the receiver; the system
+    instantiates `FPUIActionExtensionViewController` and calls `prepare(forAction:itemIdentifiers:)`.
+    "The action signals the host app, which presents the sheet" is not a File Provider action path at
+    all — the host is not a possible receiver — so an earlier draft's mechanism could not have been
+    built.
 17. The sheet defaults to the Settings → Google Docs export format and lists only targets Drive reports for
     that MIME type. The Settings control is a *family* (Microsoft Office / OpenDocument / PDF / Markdown —
     `settings-workspace-docs.html`), not an extension, so the sheet resolves family → extension per MIME
