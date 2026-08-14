@@ -7,7 +7,7 @@ Mount Google Drive natively into macOS Finder — dataless files, real progress,
 | Surface | Path | Stack | Governed by | Ships to |
 |---|---|---|---|---|
 | Web app | `apps/web` | Next.js App Router, React, TS strict | `docs/CODING_PRACTICES.md` + `docs/NEW_PROJECT_BEST_PRACTICES.md` | Vercel (syd1) |
-| macOS app | `apps/macos` | Swift/SwiftUI via XcodeGen (SPM `AppCore` holds logic, SPM `SyncStore` holds the shared durable store) | Apple platform conventions + CP cross-cutting rules | Developer ID DMG / TestFlight (fastlane) |
+| macOS app | `apps/macos` | Swift/SwiftUI via XcodeGen (SPM `AppCore` holds logic, SPM `SyncStore` holds the shared durable store, SPM `AppComposition` holds the host's composition root) | Apple platform conventions + CP cross-cutting rules | Developer ID DMG / TestFlight (fastlane) |
 | macOS File Provider extension | `apps/macos/Sources/FileProviderExtension` | Swift, `NSFileProviderReplicatedExtension`; an SPM target as well as an Xcode `app-extension` target, embedded in the app | Apple platform conventions + CP cross-cutting rules | inside the app bundle (`Contents/PlugIns`) |
 | Design tokens | `packages/design-tokens` | Generated `tokens.css` from one source, drift-gated | BP §22 | consumed by every UI surface |
 
@@ -67,8 +67,46 @@ memory.
   is handle-first so the fallback (per-process store + XPC control plane) would change only the
   implementation.
 
-## How recursive offline works (SCR-0015 → SCR-0019)
+## The two composition roots (SCR-0020)
 
+Every unit above was built and tested before anything constructed it. At SCR-0019's merge
+`DomainCoordinator`, `DeltaLoop`, `ThumbnailService` and `ConflictCommandExecutor` each had **zero
+construction sites in `Sources/`**, `FileProviderDomainManager.add` had no caller, and `App.swift`'s
+`onSignIn` and `onOpenInFinder` were empty closures. The cause was not forgetfulness: the extension
+is a separate process, and the only `AccountRecordStore` conformance in the repo was an in-memory
+dictionary, so there was nothing durable for either process to compose from.
+
+- **The account record is a row, not a dictionary.** Schema v9's `accounts` table is the durable
+  form (`account_id` primary key, `domain_identifier` UNIQUE). It is written by the host role and
+  read by both, through `AppCore.StoreAccountRecords`. It is deliberately **not** tombstone-guarded
+  and **not** in `StoreLayout.domainScopedTables`, for the reason `commands` and `sync_settings` are
+  already exempt: it is durable identity rather than domain sync state, and SCR-0004's removal
+  sequence tombstones at step one, marks the record on any later failure, and deletes it at step
+  six.
+- **The host root is `apps/macos/Sources/AppComposition`**, a package target rather than part of
+  `AppMain`. `Package.swift` has no `AppMain` target at all, so `swift build` never compiles
+  `App.swift` and `swift test` cannot reach it — putting the one file that makes nineteen items
+  reachable outside the only gate this project runs would be the same shape as the defect. It owns
+  `DomainCoordinator`, `LaunchOrphanSweep`, and the `CompositeDomainPurge` over the registered set
+  (the store **and** SCR-0012's thumbnail cache — passing the store alone leaves a removed account's
+  rendered documents on disk).
+- **The extension root is `FileProviderExtension.init(domain:)`**, which the system itself calls. It
+  resolves the record whose `domain_identifier` matches its domain and assembles the enumeration
+  services, the content fetcher, the local-change coordinator, `ThumbnailService`, `DeltaLoop` and
+  the command drain. With no record it keeps its previous behaviour exactly — every dependency nil,
+  every callback `notAuthenticated`, never an empty Drive. It cannot throw: the system is waiting on
+  it, and a machine whose only fault is that nobody has signed in must not take the extension down.
+- **The command queue is drained by the extension**, not the host. `acknowledgeCommand` is an
+  `ExtensionStoring` member the host role deliberately does not vend, so a host-side drain could
+  execute a command and then be unable to acknowledge it — and an unacknowledged row is retried
+  forever. The drain reads names as **text**: a name a newer build wrote is left pending rather than
+  consumed, because both processes share that table and a destroyed row is a destroyed intent.
+- **A type that is composed says so.** Each carries a `- Composition: host` or
+  `- Composition: extension` line in its doc comment, and `AppCompositionTests/ReachabilityTests`
+  builds both real roots and asserts that discovered set against the objects they actually
+  construct. A deliberately unreferenced fixture type is the negative control.
+
+## How recursive offline works (SCR-0015 → SCR-0019)
 **`docs/decisions/recursive-offline.md` is the record**, and it currently names no winner: the
 measurement is device-gated and has not been performed. Read it before assuming either shape.
 

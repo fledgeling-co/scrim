@@ -6,6 +6,14 @@ Each row pairs the feature with its benefit in the reader's terms and the proof 
 
 **Status vocabulary:** `spec'd` means a spec exists and nothing is built. **No row may claim `shipped` until its feature has merged**, because this file is read as public copy.
 
+**Every `merged` row below meant "the unit is built and tested" and not "the product runs it" until
+SCR-0020 (2026-08-15).** Nothing constructed the long-lived coordinators and no account record
+survived a quit, so a merged feature was reachable only from its own test. That is now closed —
+there is a composition root in each process and the account is a row in the shared store — but the
+distinction is worth keeping in mind when reading a status: **`merged` still means unit-level
+evidence, and every row that says "unconfirmed on device" is unconfirmed for the same reason it was
+yesterday.** SCR-0020's own AC7 and AC8 are themselves device-gated and unrun.
+
 | Feature | Benefit (reader's terms) | Proof / mechanics | Tier | Status |
 |---|---|---|---|---|
 | Whole Drive in the Finder | Every file is listed rather than downloaded, so the whole Drive uses no disk | One `NSFileProviderDomain` per account; the system creates dataless placeholders from enumerated metadata | Free | partly shipped — the location is registered (SCR-0004, merged); the files inside it are SCR-0005. **The immediacy overclaim was corrected on 2026-08-15**: the benefit column and the live copy both said the whole Drive was there "the moment you sign in", which is true in steady state and false during onboarding, exactly when a new user reads it. The product's own `state-rate-limited.html` shows a first sync at "11,780 of 18,402" and calls that normal for a big Drive, and `onboarding-first-sync` calls itself "the longest wait the product ever asks for". The claim now made is the one the product can keep: files are **listed, not downloaded**, so the Drive costs no disk. Corrected in all six places it shipped — `apps/web/app/page.tsx` (hero lede and the "Everything shows up" panel), `app/layout.tsx`'s `description` (so search and social carry the corrected line), this row, and the mocks `marketing-hero.html`, `marketing-how-it-works.html` and `onboarding-welcome.html` |

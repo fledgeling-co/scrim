@@ -278,11 +278,14 @@ public enum ExtensionAssembly {
 
 /// SCR-0012's `ThumbnailTokenProviding` over SCR-0002's `TokenProvider`.
 ///
-/// The adapter exists because the two protocols disagree about one thing: the thumbnail path can
-/// ask for a *forced* refresh after a 401, and `TokenProvider` decides for itself whether a
-/// cached token is still good. Forcing is expressed as latching nothing and simply asking again —
-/// the refresh happens under the cross-process lock either way, so a second caller waits rather
-/// than issuing a second refresh (SCR-0002 R18).
+/// **`forcingRefresh` is accepted and cannot currently be honoured, and that is a named gap rather
+/// than an oversight.** SCR-0012 R6 asks for a forced refresh after a 401; `TokenProvider` decides
+/// for itself whether the stored access token is still valid (time plus a skew) and exposes no way
+/// to say "that one is dead". So a 401 retry re-presents the same token and fails again until the
+/// token expires on its own, at which point the path recovers by itself. Closing it properly means
+/// a `validAccessToken(for:forcingRefresh:)` on SCR-0002's provider, which is that feature's
+/// change and not a thing to bolt on from an adapter — silently swallowing the parameter here
+/// would leave R6 looking implemented.
 struct AccessTokenThumbnailTokens: ThumbnailTokenProviding {
     let accountID: String
     let provider: TokenProvider

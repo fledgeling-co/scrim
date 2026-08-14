@@ -25,14 +25,13 @@ struct ScrimApp: App {
     private static let composition = HostComposition.attempt()
 
     @State private var auth = AuthEnvironment(
-        records: composition.accountRecords,
-        // SCR-0020 R5 — sign-in writes the record, then registers the Finder location.
-        onSignedIn: { record in
-            guard case let .ready(graph) = composition else { return }
-            await graph.registerDomain(for: record.accountID)
-        }
+        records: ScrimApp.composition.accountRecords,
+        // SCR-0020 R5 — sign-in writes the record, then registers the Finder location. The hook is
+        // resolved by `Outcome` rather than written here, so nothing reads a main-actor property
+        // from inside a `@Sendable` closure.
+        onSignedIn: ScrimApp.composition.onSignedIn
     )
-    @State private var menuBar = MenuBarEnvironment(accountStore: composition.accountRecords)
+    @State private var menuBar = MenuBarEnvironment(accountStore: ScrimApp.composition.accountRecords)
     @Environment(\.openWindow) private var openWindow
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 

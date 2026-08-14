@@ -25,7 +25,7 @@ public enum HostComposition {
     /// Whether the host has a usable graph. An unsigned local build has no App Group container,
     /// which is a real and supported state (`MenuBarEnvironment` has handled it since SCR-0008) —
     /// but it is reported by name rather than papered over.
-    public enum Outcome {
+    public enum Outcome: Sendable {
         case ready(HostGraph)
         case unavailable(reason: String)
 
@@ -40,6 +40,17 @@ public enum HostComposition {
             case let .ready(graph): return graph.accountRecords
             case let .unavailable(reason): return UnavailableAccountRecordStore(reason: reason)
             }
+        }
+
+        /// R5's hook, resolved here rather than at the call site.
+        ///
+        /// `App.swift`'s `ScrimApp` is main-actor isolated, so a closure written there that read
+        /// this property back would be reaching into main-actor state from a `@Sendable` context —
+        /// a warning today and an error under the Swift 6 language mode. Resolving it once, where
+        /// the graph already is, captures the graph and nothing else.
+        public var onSignedIn: @Sendable (AccountRecord) async -> Void {
+            guard case let .ready(graph) = self else { return { _ in } }
+            return { record in await graph.registerDomain(for: record.accountID) }
         }
     }
 
@@ -119,7 +130,7 @@ public enum HostComposition {
 
 /// One purge in R6's registered set, named so a failure says which store refused rather than
 /// which array index did.
-public struct RegisteredPurge {
+public struct RegisteredPurge: Sendable {
     public let name: String
     public let purge: DomainPurging
 
@@ -130,7 +141,13 @@ public struct RegisteredPurge {
 }
 
 /// The host's object graph.
-public struct HostGraph {
+///
+/// `@unchecked Sendable` for the reason `EnumerationServices` and `LocalChangeServices` are: every
+/// member is an actor, a `Sendable` value, or a class whose own concurrency is handled internally
+/// (`HostStore` wraps `SyncStore`, which locks around its pool). The graph is built once and read
+/// from wherever the app happens to be; making it non-`Sendable` would push the problem into every
+/// call site rather than solving it.
+public struct HostGraph: @unchecked Sendable {
     public let store: HostStore
     public let accountRecords: StoreAccountRecords
     public let registeredPurges: [RegisteredPurge]

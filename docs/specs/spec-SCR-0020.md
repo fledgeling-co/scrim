@@ -1,7 +1,7 @@
 # spec-SCR-0020 — The app that actually mounts: the durable account and the composition root
 
 **ID:** SCR-0020 · **Surface:** macos · **Pipeline:** native / device-gated · **Priority:** P0
-**Status:** Triaged — ready to plan
+**Status:** In Review — built, gates green (see Progress below); AC7 and AC8 device-gated and unrun
 **Brief:** `docs/features-to-triage/consumed/SCR-composition-root.md`
 **Mocks:** none new. This item wires surfaces that are already drawn and already built.
 **Depends on:** SCR-0001 (the shared store and its migrator), SCR-0002 (`AccountRecord`,
@@ -143,3 +143,79 @@ It does not claim the product works once this lands. AC7 and AC8 are device-gate
 skipped tests across the fleet are waiting on the same signed, entitled, domain-registered build.
 What it claims is narrower and checkable: that the parts are reachable and the account survives a
 relaunch, which are today both false.
+
+---
+
+## Progress — 2026-08-15
+
+**State:** built, gates green, two criteria device-gated and unrun.
+
+`swift build` and `swift test` both exit 0: **Executed 1308 tests, with 68 tests skipped and 0
+failures**, against a same-worktree baseline of **1270 / 66**. The 38 new tests are exactly the new
+suites (`AccountRecordDurabilityTests` 8, `StoreAccountRecordsTests` 6, `AppCompositionTests` 24
+including the two skips); no existing test was removed or weakened. The web gate is green forced
+past the turbo cache (`turbo run typecheck build --force`, 5/5, 0 cached).
+
+### What landed
+
+- **Schema v9's `accounts` table**, plus `AccountRecordRow`, a host-role-only writer, and
+  `AppCore.StoreAccountRecords` — the `AccountRecordStore` conformance SCR-0002 R16 depended on and
+  SCR-0001 never shipped. Column set and all three CHECK vocabularies are frozen literals.
+- **`AppComposition`**, a new SPM target holding the host root: `DomainCoordinator`,
+  `LaunchOrphanSweep`, and a `CompositeDomainPurge` over the registered set (store **and**
+  SCR-0012's thumbnail cache).
+- **`FileProviderExtension.init(domain:)` assembles.** It resolves the record whose
+  `domain_identifier` matches its domain and builds the enumeration services, content fetcher,
+  local-change coordinator, `ThumbnailService`, `DeltaLoop` and the command drain. The no-record arm
+  is byte-for-byte what it was.
+- **The `= InMemoryAccountRecordStore()` defaults are gone** from `AuthEnvironment` and
+  `MenuBarEnvironment`. The type stays as a double.
+- **The drain**, reading command names as text so a newer build's row is left pending.
+- The extension's Info.plist and `project.yml` now carry `SCRIMGoogleClientID`: the extension
+  refreshes its own tokens and cannot read the host's bundle.
+
+### Deliberate divergences, each from already-merged code rather than preference
+
+- **R4's "the host owns … the command drain" is not implemented as written; the drain runs in the
+  extension.** `acknowledgeCommand` is an `ExtensionStoring` member `HostStoring` deliberately does
+  not vend (SCR-0001 R4/AC9), `ConflictCommandExecutor` takes an `ExtensionStoring`, R13 defines the
+  table as intent the extension executes, and `CommandName.freeUpSpace`'s own comment says the row
+  exists because the host has no other channel *into* the extension. A host drain could execute a
+  command and then be unable to acknowledge it, and an unacknowledged row is retried forever. AC1
+  admits either root explicitly.
+- **AC6's "termination" has no method to call, and that is the stronger form.** SCR-0008 clause 2
+  bans a termination hook by name across `Sources/`, and an empty one would be exactly where a
+  future `disconnect` "for tidiness at quit" gets added. The absence is asserted twice instead: a
+  recording `DomainManaging` sees nothing across the graph's whole life, and a source scan covers
+  `Sources/AppComposition` for `applicationWillTerminate`, `NSApplicationDelegateAdaptor`,
+  `removeDomain(` and `disconnect(`.
+- **`accounts` carries no tombstone trigger and is not in `StoreLayout.domainScopedTables`**, unlike
+  every other new table. SCR-0004's removal sequence tombstones at step one, marks the record with
+  the step reached whenever a later step throws, and deletes it at step six — a guard would replace
+  the real failure with a tombstone rejection, and a purge would delete the record five steps early.
+  `commands` and `sync_settings` are exempt for the same class of reason.
+
+### Open, and named rather than closed quietly
+
+- **AC7 and AC8 are `[ENTITLED]` and did not run.** They are present as explicit skips naming their
+  reason. The composition halves that *can* be asserted here are: `registerDomain(for:)` reaching
+  the manager (recorder), and termination issuing no mutation.
+- **The extension cannot durably latch `needsReauthorization`.** R2 makes the extension's record
+  store read-only, so `TokenProvider.latchNeedsReauthorization` running in that process throws
+  `AccountRecordStoreError.notWritableFromThisRole`. This is not a regression — before this item the
+  extension had no `TokenProvider` at all, and the in-memory store it would have written to was
+  invisible to the host — but it is a real hole: a terminal refresh failure in the extension
+  broadcasts to the host without a durable record behind it. Closing it needs either a host-drained
+  command name or a narrowing of R2, both of which are their own item.
+- **A public actor added without a `- Composition:` marker is not covered by AC1.** The gate asserts
+  over a discovered set and in both directions (nothing declared is unbuilt, nothing built is
+  undeclared), so the marker is what enrols a type — twelve public actors in `AppCore` predate the
+  convention and carry none. Classifying all of them was left out as adjacent work.
+- **`ExtensionAssembly.assemble(domain:)`'s production entry — the App Group open and the
+  `Bundle.main` client-id read — is not exercised by the SPM lane.** The injectable form it
+  delegates to is; the two lines above it need a signed build.
+- **`ThumbnailTokenProviding.accessToken(forcingRefresh:)` accepts the flag and cannot honour it.**
+  `TokenProvider` decides for itself whether the stored access token is still valid and exposes no
+  "that one is dead" entry point, so SCR-0012 R6's post-401 forced refresh re-presents the same
+  token until it expires on its own. Closing it means a `validAccessToken(for:forcingRefresh:)` on
+  SCR-0002's provider, which is that feature's change rather than an adapter's.
