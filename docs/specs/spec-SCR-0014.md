@@ -1,6 +1,6 @@
 # spec-SCR-0014 — When Finder looks wrong
 
-**Status:** Triaged · **Surface:** macos · **Priority:** P2 · **Pipeline:** native / device-gated
+**Status:** In review — implemented on `scr-0014-diagnostics` · **Surface:** macos · **Priority:** P2 · **Pipeline:** native / device-gated
 **Brief:** `docs/features-to-triage/consumed/SCR-diagnostics-and-rebuild.md`
 **Mocks:** `design/mocks/html/settings-advanced.html` (primary), `design/mocks/html/menubar-diagnostics.html`
 
@@ -254,6 +254,46 @@ the diagnostics mechanism.
     account and domain, and offers the no-URL reveal rather than nothing. (R16, R21)
 15. A domain whose identifier has no account row is listed as stale on launch; a domain registered
     by a different provider is not listed. (R23)
+
+## Delivery notes (2026-08-15, implementation)
+
+Written by the build, kept to what a later reader cannot recover from the code.
+
+- **The load-bearing open question is answered: `reimportItems(below: .rootContainer)` runs
+  first.** `LocationRebuild.rebuild` attempts the documented non-destructive repair, waits for
+  stabilization, and escalates to the remove-and-re-add composition **only** when a probe reports
+  the condition still present. The ordering is asserted as an index comparison over the recorded
+  call log, not as two `contains` checks — "both calls happened" is satisfied by the wrong order.
+  The probe (`RebuildConditionProbing`) is a seam: real inconsistent domain state cannot be
+  manufactured under `swift test`, so what is tested is that the answer is consulted and that a
+  negative stops the sequence before anything is relocated.
+- **Verbose logging and the rebuild marker live as files in the App Group directory, not in the
+  shared store's schema.** R13 and R16(b) both say "the shared store", and the property that
+  matters — both processes read one value — is satisfied by the directory. Adding a settings table
+  would be a migration into SCR-0001's schema, with its audit and migration tests, to hold two
+  scalars no query joins against. The marker write is `write(.atomic)` **plus** `synchronize()`:
+  an atomic rename makes the file appear whole, not appear at all if power is lost a moment later,
+  and surviving exactly that moment is the marker's entire purpose.
+- **`DomainManaging` gained four members** (`reimportItemsBelowRoot`, `waitForStabilization`,
+  `disconnectTemporarily`, `importDomain`) rather than a second seam over the same framework
+  object. `disconnectTemporarily` is separate from SCR-0004's `disconnect` on purpose: the two
+  disconnections mean different things to the system, and a shared method with an options
+  parameter is one wrong argument away from making a log-out temporary.
+- **`DomainSnapshot` gained `hidden` and `replicated`**, which R3 requires and which existed
+  nowhere. Both have defaults, so no SCR-0004 call site changed.
+- **`importDomain` has no async variant in the shipping SDK.** `importDomain(_:fromDirectoryAtURL:
+  completionHandler:)` is the imported name and takes a completion handler;
+  `NSFileProviderManager.import(_:fromDirectoryAt:)` is the async one, verified by typechecking a
+  probe against the SDK rather than by reading the header.
+- **The zip is `NSFileCoordinator`'s `.forUploading` read**, which is how the system zips a
+  directory. No compression code ships with this feature.
+- **AC7's admin half and R22's duplicate-matching arm are parked, not dropped**, each as a
+  committed skipped test naming its reason (`Tests/AppCoreTests/Diagnostics/`). R22's carries
+  forward to whichever of SCR-0005/0006/0007 implements `createItem`; `importDidFinish` itself is
+  implemented, because step (i) waits on it.
+- **A3 and A8 were mock changes, made here.** `menubar-diagnostics.html` said "Reset this
+  location…" and now says "Rebuild"; `settings-advanced.html` had no stale-location list and now
+  has one. A copy test reads both mocks and fails if either regresses.
 
 ## Out of scope
 

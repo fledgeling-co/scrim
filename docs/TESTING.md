@@ -42,12 +42,21 @@ Two kinds of check are present but skipped by default, each naming its reason in
 message rather than being deleted:
 
 - **Device-verified criteria** (SCR-0002 A14/A15; SCR-0004 AC4a/AC5/AC10b and R5's rendered sidebar
-  string; SCR-0008 AC1/AC7/AC14/AC17 and its B2 measurement) need a reboot, a signed build with a
+  string; SCR-0008 AC1/AC7/AC14/AC17 and its B2 measurement; SCR-0014 AC12/AC14's real kill and
+  its `reimportItems` behaviour) need a reboot, a signed build with a
   real team prefix, the File Provider testing-mode entitlement, a registered domain, or a real
   Google account. They are `XCTSkip`ped and recorded in the owning plan's manual checklist.
   **SCR-0004 AC5 is the one to watch**: it is not a regression test but the experiment that settles
   whether re-adding a live domain updates it or throws, and the reconciler's display-name arm is
   built on the unverified reading.
+- **SCR-0014's two parked criteria.** AC7's admin half needs an administrator account and a
+  populated system log store — `OSLogStore.local()` "requires permission from the system. The
+  caller must be run by an admin account" (`Store.h:71`), so a standard-account run cannot assert
+  it. R22's duplicate-matching arm is not implementable in this build at all: `createItem` returns
+  `NSFeatureUnsupportedError` by SCR-0004's design and the item store a matcher would consult is
+  SCR-0005/0006/0007's. Both are committed as skipped tests naming the reason
+  (`Tests/AppCoreTests/Diagnostics/`), and R22's carries forward to whichever spec implements
+  `createItem`.
 - **`SCRIM_LOOPBACK_LIVE_TEST=1`** binds a real `127.0.0.1` listener for the OAuth loopback
   round trip. Off by default: binding a listening socket can raise a firewall prompt, and a
   gate that can hang is worse than one that skips.
