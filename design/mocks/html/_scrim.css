@@ -161,8 +161,42 @@ figure.specimen { margin: 0; }
 .bar > i { display: block; height: 100%; background: var(--lamp); border-radius: 2px; }
 
 /* the Finder pie — the system draws this; we mock it to specify our states */
-.pie { width: 14px; height: 14px; border-radius: 50%; flex: none;
-       border: 1.5px solid var(--lamp); }
+/* ---- item state glyphs -------------------------------------------------- */
+/* DESIGN.md, "State is a shape, not a fill": each of these must be identifiable from its
+   silhouette alone, in greyscale, at 16px. The set these replaced was one 14px circle
+   differentiated only by `border-style: dashed` versus a fill — three states, one shape, which
+   cannot survive a greyscale check and could never have passed SCR-0009 AC9. Finder draws our
+   badge at 16pt in list view, where a border style is not a distinction, and increased-contrast
+   and greyscale modes flatten exactly the cue those relied on.
+
+   Three silhouettes: an annulus (hollow), an arrow (directional), a disc (solid). The arrow is
+   borrowed deliberately from the menu bar's transfer rows, where ↓/↑ already read apart at a
+   glance and are the standard the rest of the set is held to. */
+.st  { width: 14px; height: 14px; flex: none; border-radius: 50%;
+       display: grid; place-items: center; box-sizing: border-box;
+       font: 700 11px/1 ui-monospace, "SF Mono", Menlo, monospace; }
+/* cloud-only — present, weightless. Hollow ring, muted: it is the resting state, not an alert. */
+.st-cloud { border: 1.5px solid var(--muted); }
+/* transferring — the only state with direction, so it gets the only directional glyph. */
+.st-down  { color: var(--lamp); border-radius: 0; }
+.st-down::before { content: "\2193"; }
+.st-up    { color: var(--lamp); border-radius: 0; }
+.st-up::before   { content: "\2191"; }
+/* on this Mac — materialized. Solid disc in the lamp, which DESIGN.md reserves for exactly this. */
+.st-local { background: var(--lamp); }
+
+/* conflict — a rotated square. Deliberately not a circle: this and the Workspace glyph were both
+   drawn as the same filled disc differing only by `--bad` versus `--cool`, which an out-of-family
+   review caught on `finder-item-states.html` and which greyscale erases entirely. */
+.st-conflict { background: var(--bad); border-radius: 2px; transform: rotate(45deg); }
+/* Workspace-native — the file is elsewhere, so the glyph points away. `--cool` is informational
+   here, never success (DESIGN.md's palette rule). */
+.st-web   { color: var(--cool); border-radius: 0; }
+.st-web::before { content: "\2197"; }
+
+/* Deprecated: `.pie` was the one-shape set. Kept only so an unconverted mock is obviously wrong
+   rather than silently different — it renders as a dotted square, which no state uses. */
+.pie { width: 14px; height: 14px; flex: none; border: 1.5px dotted var(--bad); }
 
 /* ---- buttons ------------------------------------------------------------ */
 .btn {

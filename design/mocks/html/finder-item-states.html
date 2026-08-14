@@ -1,17 +1,17 @@
 <!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Scrim — Finder — item states</title><link rel="stylesheet" href="_scrim.css">
-<div class="sheet"><header><h1>Finder — item states</h1><p class="why">Six states, and macOS already draws two of them. We get the cloud glyph and the download pie free by returning correct metadata; our custom badge budget is <b>one per category</b>, so it goes on the states the system does not model: kept-offline, shared, and error.</p></header><div class="specimens">
+<div class="sheet"><header><h1>Finder — item states</h1><p class="why">Six states, and macOS already draws two of them. macOS infers cloud-only and downloading from <code>fetchContents</code> itself — <code>isDownloaded</code>/<code>isDownloading</code> are <b>ignored</b> on a replicated extension, so we set neither and get both glyphs anyway; our custom badge budget is <b>one per category</b>, so it goes on the states the system does not model: kept-offline, shared, and error.</p></header><div class="specimens">
 <style>.stategrid{display:grid;grid-template-columns:auto 1fr 1fr;gap:10px 16px;align-items:center}
 .stategrid .h{font-family:var(--mono);font-size:10px;letter-spacing:.06em;text-transform:uppercase;color:var(--muted)}</style>
 <figure class="specimen" style="flex:1 1 100%"><figcaption>the six</figcaption>
 <div class="stategrid">
 <div class="h">badge</div><div class="h">state</div><div class="h">who draws it</div>
-<div><span class="pie" style="border-style:dashed"></span></div><div>Cloud&#8209;only &mdash; takes no space</div><div style="color:var(--muted)">macOS, from <code>isDownloaded</code></div>
-<div><span class="pie" style="background:conic-gradient(var(--lamp) 48%, transparent 0)"></span></div><div>Downloading &mdash; the pie fills</div><div style="color:var(--muted)">macOS, while <code>fetchContents</code> is open</div>
-<div><span class="pie" style="background:var(--lamp)"></span></div><div>On this Mac</div><div style="color:var(--muted)">macOS</div>
+<div><span class="st st-cloud"></span></div><div>Cloud&#8209;only &mdash; takes no space</div><div style="color:var(--muted)">macOS, from the <code>fetchContents</code> path</div>
+<div><span class="st st-down"></span></div><div>Downloading &mdash; the pie fills</div><div style="color:var(--muted)">macOS, while <code>fetchContents</code> is open</div>
+<div><span class="st st-local"></span></div><div>On this Mac</div><div style="color:var(--muted)">macOS</div>
 <div><svg width="14" height="14" viewBox="0 0 18 18" style="color:var(--lamp)"><rect x="2" y="2" width="14" height="14" rx="3.5" fill="currentColor"/></svg></div><div>Kept offline &mdash; never evicted</div><div>Ours &mdash; <b>Badge</b></div>
-<div><svg width="14" height="14" viewBox="0 0 18 18" style="color:var(--cool)"><circle cx="9" cy="9" r="7" fill="currentColor"/></svg></div><div>Shared with others</div><div>Ours &mdash; <b>Sharing</b></div>
-<div><svg width="14" height="14" viewBox="0 0 18 18" style="color:var(--bad)"><circle cx="9" cy="9" r="7" fill="currentColor"/></svg></div><div>Needs attention</div><div>Ours &mdash; <b>Badge</b>, wins over kept-offline</div>
+<div><span class="mono" style="color:var(--cool);font-size:10px;letter-spacing:.02em">Shared</span></div><div>Shared with others</div><div>Ours &mdash; <b>Sharing</b></div>
+<div><svg width="14" height="14" viewBox="0 0 18 18" style="color:var(--bad)"><path d="M9 2 L17 16 H1 Z" fill="currentColor"/></svg></div><div>Needs attention</div><div>Ours &mdash; <b>Badge</b>, wins over kept-offline</div>
 </div></figure>
 <figure class="specimen" style="flex:1 1 100%"><div class="notice"><div><p class="h">One badge per category is a hard limit</p><p>macOS displays only the <i>first</i> Badge, Sharing and FolderBadge decoration. A file that is kept offline <b>and</b> failing must resolve to a single winner, so error outranks everything.</p></div></div></figure>
 </div></div>

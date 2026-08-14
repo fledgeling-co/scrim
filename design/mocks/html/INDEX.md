@@ -157,3 +157,31 @@ page.
 **Still not done:** the judged pass at 1440 and 390 in both themes across all 40 surfaces. Obscura
 renders at a fixed 1280×720 with no viewport flag, so the breakpoint work needs a different engine.
 This pass looked at 3 of 40 at one width — a declared sample, not a finished review.
+
+## The state glyphs were rebuilt as shapes, 2026-08-15
+
+The judged pass found every item-state glyph was one 14px circle differentiated by fill or border
+style — three states on `finder-sidebar-location.html`, and on `finder-item-states.html` a `--cool`
+disc and a `--bad` disc that an out-of-family review had already flagged. None could survive
+`DESIGN.md`'s new rule ("State is a shape, not a fill") or SCR-0009 AC9's greyscale silhouette check.
+
+Five silhouettes now, in `_scrim.css` as `.st-*`, converted across all four mocks that used `.pie`:
+
+| State | Silhouette | Why |
+|---|---|---|
+| cloud-only | hollow ring, `--muted` | the resting state, so it recedes; hollow reads apart from solid at 16px |
+| transferring | `↓` / `↑`, `--lamp` | the only state with direction gets the only directional glyph — borrowed from the menu bar's transfer rows, where it already works |
+| on this Mac | solid disc, `--lamp` | materialized, and the lamp is reserved for exactly that |
+| kept offline | rounded square, `--lamp` | same colour as on-this-Mac deliberately: it is the same *kind* of state, and the corners are what separates them |
+| needs attention | triangle, `--bad` | universally read as a warning, and unmistakable against a disc or a square |
+
+**Shared is no longer a badge at all.** `NSFileProviderItemDecoration.h` says the `Sharing` category
+renders as a **string** from the `Label` key — only `Badge` and `FolderBadge` take an image — so the
+mock now shows the word rather than a coloured dot that would never appear.
+
+`.pie` is kept in the stylesheet but deliberately renders as a dotted red square, so an unconverted
+mock is obviously wrong rather than quietly different.
+
+Also corrected on that surface: the copy attributed cloud-only and downloading to `isDownloaded` /
+`isDownloading`, which are **ignored** on a replicated extension. macOS infers both from the
+`fetchContents` path, so we set neither and get both glyphs anyway.
