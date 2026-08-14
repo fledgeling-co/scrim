@@ -156,8 +156,18 @@ treated as mock decoration — see Out of scope.
     `app.scrim.hasLocalContent == YES OR app.scrim.isPinned == YES`. Fire-and-forget; delegates to
     SCR-0016 and surfaces its partial-success result, never a boolean.
 13. `app.scrim.action.retryFailed` — a statically-titled "Retry Failed Items". Rule matches
-    `app.scrim.hasFailedItems == YES`. Fire-and-forget; delegates to SCR-0018. The count of affected
-    items appears in the result surface and the menu bar, not in the menu title.
+    `app.scrim.hasFailedItems == YES`, where that key is true on an item that itself has a
+    non-terminal failed transfer **or** is a folder with at least one such descendant (the mock's
+    folder specimen). Fire-and-forget: the handler enqueues one `retryTransfer` command per failed
+    item in the selection — the same host-legal `commands` row SCR-0008 clause 11 uses and SCR-0001
+    R13 already represents — and completes. **SCR-0007 executes those rows; SCR-0018 is not on this
+    path.**
+
+    An earlier draft said this action "delegates to SCR-0018", which named no callee that exists:
+    SCR-0018's own out-of-scope list hands retry machinery to SCR-0007, and nothing in SCR-0018
+    accepts a Finder identifier set. AC5 would still have counted one completion, so the gap was
+    invisible to the criterion. The count of affected items appears in the result surface and the
+    menu bar, not in the menu title.
 14. `app.scrim.action.copyDriveLink` — "Copy Drive Link". Rule is `TRUEPREDICATE`. Places the
     stored `webViewLink` (R9) on `NSPasteboard.general` and must not call `fetchContents` or
     otherwise materialize the item.
