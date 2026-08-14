@@ -246,7 +246,7 @@ The rule all three cases teach: **when a capture looks wrong, measure the comput
 changing the CSS.** Changing correct code to satisfy a broken renderer is the more expensive error, because
 the result is then wrong in every real browser.
 
-## Judged looking pass — 2026-08-15 (24 of 40)
+## Judged looking pass — 2026-08-15 (26 of 40)
 
 The gates check what is computable. This records what was checked by *looking*, and at what
 denominator, because a review that does not state its sample reads exactly like one that covered
@@ -258,8 +258,15 @@ everything.
 `finder-context-menu`, `marketing-hero`, `marketing-pricing`, `settings-accounts`,
 `settings-workspace-docs`, `state-rate-limited`, `state-offline`, `finder-sidebar-location`, `settings-advanced`,
 `settings-sync`,
-`settings-workspace-docs`, `settings-accounts-remove` — the last four **read from the markup**, because obscura draws none of their controls and a capture of them shows labels beside empty space. Sampling basis: the primary task path, then the surfaces most likely to
+`settings-workspace-docs`, `settings-accounts-remove`, `finder-preflight-alert` — read from the markup where obscura cannot draw the surface, because obscura draws none of their controls and a capture of them shows labels beside empty space. Sampling basis: the primary task path, then the surfaces most likely to
 carry a public claim, avoiding the four a live runner owned.
+
+**Fixed — and this one was a claim about the SDK, not about pixels:** `finder-preflight-alert`
+said *"the framework lets an action declare an alert before it runs."* It does not.
+`NSFileProviderUserInteractions` takes a closed set of `action` values and Keep Offline is not among
+them, so no plist key produces that sheet — it is presented by the `ScrimFileProviderUI` extension
+when the action runs, which is what SCR-0019 shipped. The screen was right and its rationale would
+have sent the next reader looking for a key that does not exist.
 
 **Fixed:** the status column on the syncing popover (a row with nothing to cancel was letting its
 status take the cancel column's space); the scope explainer, which described a consent screen Google
@@ -308,6 +315,6 @@ calls it a badge image.
 cancel a queued upload while offline — but the two surfaces answer it differently, and only a
 product decision settles which is right.
 
-**Not looked at:** the other 16, including most of `settings-*` and every `finder-*` surface bar
+**Not looked at:** the other 14, including most of `settings-*` and every `finder-*` surface bar
 two.
 
