@@ -527,8 +527,11 @@ that omit their figure rather than inventing a zero (A3): the Drive quota cache,
 summary, and the aggregate materialized-bytes split. Two small additive changes were made to
 SCR-0001's merged code because the criteria turn on them: `CommandName.cancelTransfer` (clause 11,
 AC5a) and `PinOccupancy.residentCount` (clause 17's counted numerator — `itemCount` is what is
-known, `residentCount` is what is done). `pauseDomain` / `resumeDomain` are left in place but are
-stale and unused; SCR-0001's own next edit removes them.
+known, `residentCount` is what is done). `pauseDomain` / `resumeDomain` were left in place here as
+stale and unused, with the note that SCR-0001's own next edit removes them. **That edit happened on
+2026-08-15**: both cases are gone from `CommandName`, and the property this spec's dispatcher test
+asserted — that no `HostIntent` maps to either — is now enforced by the compiler, since there is no
+longer a name to map onto.
 
 **Also changed:** `design/mocks/html/menubar-storage.html` carries B1's edit (the Gmail/Photos row
 is deleted, not implemented), and SCR-0002's `AuthPalette` and OAuth loopback page now read the

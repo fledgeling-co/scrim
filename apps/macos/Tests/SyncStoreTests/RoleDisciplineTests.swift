@@ -147,8 +147,11 @@ final class RoleDisciplineTests: StoreTestCase {
         for name in CommandName.allCases {
             _ = try fixture.hostStore.enqueue(Command(domainId: TestData.domain, name: name))
         }
-        // R13 names these four explicitly.
-        for required in [CommandName.pauseDomain, .pinRoot, .unpinRoot, .retryTransfer] {
+        // R13 named four explicitly. `pauseDomain` was one of them and has since been removed from
+        // the vocabulary — SCR-0008's review moved pause and resume onto `disconnect`/`reconnect`,
+        // which are host to system and need no running extension, so no feature could ever enqueue
+        // it. The other three still have to be enqueueable by the host.
+        for required in [CommandName.pinRoot, .unpinRoot, .retryTransfer] {
             XCTAssertTrue(CommandName.allCases.contains(required))
         }
 

@@ -696,12 +696,6 @@ public struct ErrorRecord: Codable, FetchableRecord, MutablePersistableRecord, E
 /// The names this store can represent. Semantics belong to the features that execute them
 /// (SCR-0008, SCR-0015); this spec owns only the table and its transitions (R13).
 public enum CommandName: String, Codable, CaseIterable, Sendable {
-    /// Stale: SCR-0008's out-of-family review (Finding 1) moved pause and resume onto
-    /// `NSFileProviderManager.disconnect(reason:options:)` / `reconnect()`, which are host → system
-    /// and need no running extension. No feature may enqueue these two; SCR-0001's own next edit
-    /// removes them.
-    case pauseDomain
-    case resumeDomain
     case pinRoot
     case unpinRoot
     case retryTransfer

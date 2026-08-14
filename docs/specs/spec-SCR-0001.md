@@ -27,7 +27,7 @@ answer.
   metadata, page tokens, transfer rows, pin roots, the command queue, error rows and conflict
   records; Keychain owns refresh tokens and **the shared DB owns no OAuth secrets**.
 - "Single logical writer" discipline — extension writes sync state, host writes only intent
-  commands such as `pauseDomain` / `pinRoot` / `unpinRoot` / `retryTransfer` — is
+  commands such as `pinRoot` / `unpinRoot` / `retryTransfer` — is
   `openai-gpt56.md` §1.2 at **Medium Confidence**, and is explicitly an INFERENCE there, not an
   Apple statement.
 - **"The extension" is not one process.** The same `openai-gpt56.md` §1.2 paragraph states, at High
@@ -198,8 +198,12 @@ answer.
     non-faults (`DESIGN.md`, Writing). Rows carry the affected `fileId` where one applies, a
     first-seen and last-seen time, and an occurrence count so a repeating condition is one row.
 13. **`commands`.** The host's durable-intent queue: command name, JSON payload, enqueued time,
-    state, and the extension's acknowledgement. `pauseDomain`, `pinRoot`, `unpinRoot` and
-    `retryTransfer` are representable (`openai-gpt56.md` §1.2). Commands are records of intent, not
+    state, and the extension's acknowledgement. `pinRoot`, `unpinRoot` and
+    `retryTransfer` are representable (`openai-gpt56.md` §1.2). This list also carried
+    `pauseDomain` / `resumeDomain` until 2026-08-15; SCR-0008's review moved pause and resume onto
+    `disconnect(reason:options:)` / `reconnect()`, which are host to system and need no running
+    extension, so the two names were removed from the vocabulary rather than left stale. Commands
+    are records of intent, not
     RPC — a command enqueued while the extension is not running is executed when it next runs.
     *Scope note:* the brief's "What" does not enumerate a command queue. It is added deliberately
     because the brief's second open question makes the host's write surface part of the ownership

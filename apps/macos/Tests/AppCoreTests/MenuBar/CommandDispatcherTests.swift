@@ -113,18 +113,11 @@ final class CommandDispatcherTests: XCTestCase {
         XCTAssertEqual(TimeoutBoundedWaker.defaultTimeout, 5)
     }
 
-    func testTheDispatcherNeverEnqueuesTheStalePauseCommands() throws {
-        // Finding 1 — pause and resume are `disconnect`/`reconnect`, and SCR-0001's `pauseDomain` /
-        // `resumeDomain` names are stale. No intent in this feature maps to either.
-        let names = Set(
-            [
-                HostIntent.pinRoot(fileID: "x"),
-                .unpinRoot(fileID: "x"),
-                .cancelTransfer(transferID: 1),
-                .retryTransfer(transferID: 1),
-            ].map(\.commandName)
-        )
-        XCTAssertFalse(names.contains(.pauseDomain))
-        XCTAssertFalse(names.contains(.resumeDomain))
-    }
+    // `testTheDispatcherNeverEnqueuesTheStalePauseCommands` was deleted with the names it guarded.
+    // It asserted that no `HostIntent` maps to `pauseDomain` or `resumeDomain` (SCR-0008 review,
+    // Finding 1 — pause and resume are `disconnect`/`reconnect`, host to system, and need no
+    // running extension). Both cases are now gone from `CommandName`, so the property it checked is
+    // enforced by the compiler instead: there is no longer a name to map an intent onto, and code
+    // that tried would not build. That is a stronger guarantee than the test, which is why the test
+    // went rather than being rewritten around the removal.
 }

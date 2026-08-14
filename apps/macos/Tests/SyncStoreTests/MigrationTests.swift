@@ -388,7 +388,7 @@ enum MigrationFixtures {
             message: "backing off"
         )
         try error.insert(db)
-        var command = Command(domainId: TestData.domain, name: .pauseDomain)
+        var command = Command(domainId: TestData.domain, name: .pinRoot)
         try command.insert(db)
     }
 }

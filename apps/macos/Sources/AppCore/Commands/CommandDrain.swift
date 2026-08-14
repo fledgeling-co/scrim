@@ -26,11 +26,15 @@ import SyncStore
 ///   an older build can meet a row a newer one wrote. Marking it acknowledged would destroy the
 ///   user's intent silently; marking it failed would report a failure that never happened. It
 ///   stays `pending` and is counted, so the next build that understands it executes it.
-/// - **A recognised name with no executor is left alone too.** `pauseDomain` and `resumeDomain`
-///   are stale (SCR-0008's review moved them onto `disconnect`/`reconnect`), and `retryTransfer`
-///   and `cancelTransfer` belong to SCR-0007's queue rather than to any executor here. Consuming
-///   them because the name happens to be spellable would be the same destruction with a nicer
-///   spelling.
+/// - **A recognised name with no executor is left alone too.** `retryTransfer` and
+///   `cancelTransfer` belong to SCR-0007's queue rather than to any executor here. Consuming them
+///   because the name happens to be spellable would be the same destruction with a nicer spelling.
+///   (`pauseDomain` and `resumeDomain` used to be the other two examples; they were removed from
+///   `CommandName` outright once SCR-0008's review moved pause and resume onto
+///   `disconnect`/`reconnect`, which are host to system and need no running extension. Removing a
+///   case from a persisted vocabulary is normally unsafe — a row carrying it would throw on decode
+///   for a whole page — and it was safe here only because nothing has ever enqueued one and the
+///   product has no installed base.)
 /// - **Each feature acknowledges its own rows.** The drain dispatches and counts; it never writes
 ///   an acknowledgement itself, because a second place deciding what "done" means for a pin is a
 ///   second thing to keep in step with `PinEngine`.
