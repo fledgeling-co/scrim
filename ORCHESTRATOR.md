@@ -46,7 +46,7 @@ the ledger below against reality (`docs/features-to-triage/LEDGER.md`, `docs/spe
 **Wave 2** (after wave 1): SCR-0004 Finder location per Google account, SCR-0008 The menu bar control plane
 **Wave 3** (after wave 2): SCR-0005 Listing Drive and tracking changes, SCR-0014 When Finder looks wrong, SCR-0018 The four things that actually go wrong
 **Wave 4** (after wave 3): SCR-0006 Opening a cloud-only file, SCR-0007 Saving, creating, moving and deleting, SCR-0009 The states macOS does not draw, SCR-0010 The right-click menu, SCR-0011 Google Docs, Sheets and Slides, SCR-0012 Previews without downloading, SCR-0013 Finding cloud-only files
-**Wave 5** (after wave 4): SCR-0015 Settle how recursive offline actually works, SCR-0016 Reclaiming disk, honestly, SCR-0017 Never overwrite
+**Wave 5** (after wave 4): SCR-0015 Settle how recursive offline actually works, SCR-0016 Reclaiming disk, honestly, SCR-0017 Never overwrite, **SCR-0019 Keep Offline, for real** (after SCR-0015's spike picks an arm; SCR-0016 depends on it)
 
 Slots refill as they free — do not barrier on a whole wave when the DAG allows overlap.
 
@@ -84,6 +84,7 @@ stalling the fleet.
 | SCR-0016 | Reclaiming disk, honestly | ready-for-work | SCR-0006 | claude-local.md | design/mocks/html/state-partial-eviction.html | opus | — | Ready for work | spec: `docs/features-to-triage/SCR-eviction-free-up-space.md` |
 | SCR-0017 | Never overwrite | ready-for-work | SCR-0007 | claude-local.md, openai-gpt56.md | design/mocks/html/finder-conflict-copy.html | opus | — | Ready for work | spec: `docs/features-to-triage/SCR-conflict-handling.md` |
 | SCR-0018 | The four things that actually go wrong | ready-for-work | SCR-0008 | claude-local.md | design/mocks/html/menubar-errors.html | opus | — | Ready for work | spec: `docs/features-to-triage/SCR-error-surfaces.md` |
+| SCR-0019 | Keep Offline, for real: the shipping pin set | ready-for-work | SCR-0005, SCR-0006, SCR-0001 | claude-local.md, openai-gpt56.md | design/mocks/html/menubar-pinned-roots.html | opus | — | Ready for work | **Discovered mid-fleet** by SCR-0010's review: seven specs read the pin set and none fills it. Brief: `docs/features-to-triage/SCR-0019-shipping-pin-set.md` |
 
 ## Deferred children discovered mid-fleet
 | Child | Parent | Where it runs | Status |
@@ -111,6 +112,19 @@ rather than as a bug report.
   baseline, which a File Provider extension needs either way, so nothing is blocked.
 
 ## Event log (append-only, newest first)
+- 2026-08-15 03:07 **A marketed feature had no implementation item. SCR-0019 allocated.**
+  `MARKETING-FEATURES.md` row 3 sells "Keep a folder offline … still there after a reboot", and the
+  backlog had a **spike** (SCR-0015, whose clause 22 says "neither arm's code is promoted into the
+  shipping feature"), a **menu action** (SCR-0010), an **eviction feature that depends on the pin
+  set** (SCR-0016), tables for it (SCR-0001), and four surfaces that render it (SCR-0008, 0009,
+  0014, 0018). **Nothing wrote it.**
+
+  It surfaced from the vacuous-pass angle rather than from reading the plan: SCR-0010's AC10/AC11/AC15
+  assert the pin set is "unchanged", and an empty set compared to itself is unchanged — so those
+  criteria would have gone green the day the empty-store fixture was written, on a feature nobody had
+  built. That is the third time this run that "which acceptance criterion could pass while the
+  feature is broken?" found something a straight read of the spec did not.
+
 - 2026-08-15 03:10 **The out-of-family review lane has become the most productive thing in this run,
   and it is worth saying why so it is not treated as optional later.** It runs on grok-4.6 via xAI,
   so it costs the Anthropic gateway nothing and cannot starve a build wave — which is what makes it
