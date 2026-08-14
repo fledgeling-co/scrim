@@ -64,8 +64,12 @@ every merge. Do not spawn subagents.
 
 phase('Build')
 
-// Edit this list at dispatch: the wave-3 re-runs go in only if their agents actually died,
-// confirmed against git (`rev-list --count` on the branch), never against a cached claim.
+// Wave 4 is five items, not seven. SCR-0011 and SCR-0012 are held back deliberately:
+// both consume `ContentFetcher`, `StagingLocation` and `WorkspaceContentProviding`,
+// which SCR-0006 declares — and a consumer cannot consume what has not merged, so
+// putting them in the same wave forces one of them to declare a second copy. That is
+// exactly the union-build failure SCR-0004 and SCR-0008 shipped. See ORCHESTRATOR.md's
+// seam ownership table.
 const ITEMS = (typeof args !== 'undefined' && Array.isArray(args) && args.length > 0)
   ? args
   : [
@@ -76,9 +80,12 @@ const ITEMS = (typeof args !== 'undefined' && Array.isArray(args) && args.length
 available to you, and a caller that idles at 0 is a progress nobody advanced rather than a progress
 nobody returned.
 
-Your plan flags one thing SCR-0012 depends on: an interactive-fetch count it can read to know when
-to yield. Ship the seam even though its only consumer is not merged yet — SCR-0012's double returns
-zero until then, and a count that does not exist is a scheduler that never yields.`,
+You declare three seams two later items consume, so name them exactly as your plan does:
+\`ContentFetcher\`, \`StagingLocation\`, \`WorkspaceContentProviding\`. SCR-0011 clause 9 is the real
+implementation of the last one — you reserve the protocol, it does not.
+
+Ship the interactive-fetch count even though its only consumer (SCR-0012) is not merged: a count
+that does not exist is a thumbnail scheduler that never yields.`,
       },
       {
         id: 'SCR-0007',
@@ -95,6 +102,70 @@ zero until then, and a count that does not exist is a scheduler that never yield
 4. **The state set is SCR-0001's shipped \`TransferState\`** — \`pending\`/\`inFlight\`/\`completed\` —
    not the presentation words. SCR-0008's \`TransferRowMapping\` owns the translation and already
    exists; do not rename merged code.`,
+      },
+      {
+        id: 'SCR-0009',
+        what: 'the states macOS does not draw — Finder decorations',
+        extra: `Two header facts your plan carries that the spec did not:
+
+- **The decoration key is \`Label\`, not \`LocalizedTitle\`, for the VoiceOver string — on every
+  category.** The corpus's "four keys verbatim" is wrong on one of four. Ship both keys on all three
+  entries; that satisfies AC5 and closes an accessibility hole AC5 would not have caught.
+- **A \`Sharing\` decoration is a string taken from \`Label\`, not an image.** Apple's published web
+  page calls it a badge image and contradicts its own shipping header; the header wins.
+
+The design tension your plan found is the one to respect: every input to the resolver is local and
+the only channel out is not. Per-container signalling is discarded on a replicated extension, so a
+decoration change reaches Finder **only** through working-set membership — and an item with
+\`ENOSPC\`/quota that is neither pinned, uploading nor conflicted has no membership reason at all,
+so a correct resolver would produce a badge nobody ever sees. Add the \`attention\` reason as an
+additive extension of SCR-0005's vocabulary, which was designed to be extended.
+
+The UTIs go in \`Signing/Info-Extension.plist\`, never the app plist.`,
+      },
+      {
+        id: 'SCR-0010',
+        what: 'the right-click menu — custom actions, predicates and the pre-flight gate',
+        extra: `**The predicate is \`app.scrim.isPinned != YES\`, not \`== NO\`.** An absent
+\`userInfo\` key is nil and \`nil == NO\` is false, so the \`== NO\` form hides Keep Offline on every
+item whose key has not been written — which is every item until the pin engine ships. Correct
+predicate, correct action, empty menu, and nothing to see.
+
+Three more that landed on 2026-08-15:
+
+- **\`NSExtensionFileProviderAllowsContextualMenuDownloadEntry\` is 0.** Left at its default the
+  system draws its own "Download Now" beside Keep Offline, and the two mean different things.
+- **There is no host round-trip.** The pasteboard is written from \`performAction\` directly;
+  \`openURL\` goes through \`NSExtensionContext\` from FileProviderUI. Do not build an extension→host
+  channel, and do not write a "host unreachable" test — it would pass while both real arms were
+  broken.
+- **\`performAction\` returns \`NSProgress\`**, and a cancelled progress obliges completion with
+  \`NSUserCancelledError\`. AC5 has a fifth case for it.
+
+There is no selection-count cap on custom actions, and no plist pre-flight alert exists for a custom
+action — the alert's \`action\` values are a closed set that contains no custom entry.`,
+      },
+      {
+        id: 'SCR-0013',
+        what: 'finding cloud-only files — the search enumerator',
+        extra: `**The Swift name is \`didEnumerate(_:)\`.** The ObjC selector
+\`didEnumerateSearchResults:\` reads fine in \`NSFileProviderSearch.h\` and is
+\`@available(swift, obsoleted: 3, renamed: "didEnumerate(_:)")\` in the framework's apinotes, so it
+will not compile. Typecheck a probe rather than reading the header — that is how this was settled.
+
+**Exceeding \`maximumNumberOfResultsPerPage\` crashes the extension process.** It is the one loud
+failure in this feature; every other way it can be wrong is silent — an unset domain flag, \`and\`
+for \`or\`, the default Drive corpus, a long page token, an empty budget, a rate-limited page — and
+all of those are indistinguishable from "Drive had no matches".
+
+**Send SCR-0005's shared field mask, not a narrower one.** This clause writes \`items\` rows, and a
+mask correct for *resolving* an item is short for *persisting* one: without \`resourceKey\`,
+\`shared\`/\`ownedByMe\` and the three thumbnail fields, every search-inserted row reads as "no
+thumbnail" to SCR-0012 and "not shared" to SCR-0009, with every criterion in all three specs green.
+Add \`nextPageToken\` and \`incompleteSearch\` to that mask rather than replacing it.
+
+\`desiredNumberOfResults\` of zero or less means *no hint* and is dropped from the \`min\`, never
+floored to 1 — flooring walks every search one row at a time.`,
       },
     ]
 

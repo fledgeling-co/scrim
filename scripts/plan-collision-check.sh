@@ -34,7 +34,7 @@ fi
 #   - FPUI/framework class names (`FPUI*`, `NSFileProvider*`).
 # What remains flagged is a name two plans could both *declare*, which is the only case that
 # breaks the union build.
-DENY='^(URLSession|URL|Data|Date|Progress|NSProgress|NSError|NSData|NSFileProvider[A-Za-z]*|NSExtension[A-Za-z]*|NSWorkspace|NSSavePanel|NSPasteboard|NSPredicate|NSURLErrorKey|NSUserCancelledError|NSFileWrite[A-Za-z]*|FPUI[A-Za-z]*|UT[A-Za-z]*TypeDeclarations|UTType[A-Za-z]*|Allows[A-Za-z]+|SwiftUI|Foundation|XCTest|GRDB|Combine|CryptoKit|AppCore|AppUI|SyncStore|AppMain|FileProviderExtension|ScrimLockProbe|Package\.swift|CLAUDE\.md|DESIGN\.md)$'
+DENY='^(URLSession|URL|Data|Date|Progress|NSProgress|NSError|NSData|NSFileProvider[A-Za-z]*|NSExtension[A-Za-z]*|NSWorkspace|NSSavePanel|NSPasteboard|NSPredicate|NSXPCConnection[A-Za-z]*|NS[A-Za-z]*ErrorDomain|NS[A-Za-z]*ErrorKey|NSUserCancelledError|NSFileWrite[A-Za-z]*|FPUI[A-Za-z]*|UT[A-Za-z]*TypeDeclarations|UTType[A-Za-z]*|Allows[A-Za-z]+|SwiftUI|Foundation|XCTest|GRDB|Combine|CryptoKit|AppCore|AppUI|SyncStore|AppMain|FileProviderExtension|ScrimFileProvider|ScrimLockProbe|Package\.swift|CLAUDE\.md|DESIGN\.md)$'
 
 # Names already owned by a merged or in-flight plan. A wave plan that mentions one of these is
 # consuming it — which is what it was told to do — so flagging it is noise. Regenerate with:
