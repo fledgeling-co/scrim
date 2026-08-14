@@ -61,6 +61,10 @@ targets:
           CODE_SIGN_IDENTITY: "Apple Development"
           # R20 — the testing-mode entitlement lives in a Debug-only file, never in Release.
           CODE_SIGN_ENTITLEMENTS: Signing/App-Debug.entitlements
+          # SCR-0015 R1 — the spike compiles only here. Release defines nothing, so every source
+          # under Sources/PinSpike/ compiles to an empty file and no spike symbol can reach a
+          # shipping binary. `PinSpikeTests` asserts this key is absent from `base` and `Release`.
+          SWIFT_ACTIVE_COMPILATION_CONDITIONS: DEBUG SCRIM_PIN_SPIKE
         Release:
           CODE_SIGN_IDENTITY: "Developer ID Application"
           CODE_SIGN_ENTITLEMENTS: Signing/App.entitlements
@@ -110,6 +114,9 @@ targets:
         Debug:
           CODE_SIGN_IDENTITY: "Apple Development"
           CODE_SIGN_ENTITLEMENTS: Signing/Extension-Debug.entitlements
+          # SCR-0015 R1 — same as the app target: the spike exists only in Debug. The extension is
+          # the process the spike measures, so this is the target the define actually has to reach.
+          SWIFT_ACTIVE_COMPILATION_CONDITIONS: DEBUG SCRIM_PIN_SPIKE
         Release:
           CODE_SIGN_IDENTITY: "Developer ID Application"
           CODE_SIGN_ENTITLEMENTS: Signing/Extension.entitlements

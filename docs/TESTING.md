@@ -62,6 +62,7 @@ the action, and the wrong plist nesting hides all seven at once. So the arrangem
   `extensionContext.open` launches a browser from a view service, AC12's process-list half, AC13's
   signed-binary half, and Q6's grouping question.
 | `apps/macos` search (SCR-0013) | XCTest over SPM `AppCore`, plus a source scan | `cd apps/macos && swift test` | `NSFileProviderSearching` is macOS 26+ and macOS-only, so the framework never reaches the tested layer: the run loop delivers through `SearchResultSink` and every decision — query translation, the slice to `maximumNumberOfResultsPerPage`, paging, the budget, the single rate-limit retry, insert-if-absent — is asserted against doubles at the macOS 14 deployment target. `swift build` **is** the 14.0 gate (it compiles every source at that target, so an ungated macOS 26 symbol fails the build rather than a user's Mac), and `SearchGatingScanTests` fails if the target is raised or a search declaration loses its `@available`. Three checks do run against the real framework on a macOS 26 host and skip below it: the domain factory's `supportsStringSearchRequest`, the observer adapter, and the principal class's `searchEnumerator(for:)` |
+| `apps/macos` recursive-offline spike (SCR-0015) | XCTest over SPM `PinSpike` | `cd apps/macos && swift test` | The measurement protocol and its verdict function. `#if SCRIM_PIN_SPIKE`-gated and depended on by nothing that ships, so `swift test` compiles it and Release compiles it to nothing. See the lane note below for what it cannot assert |
 
 ## The [SPM] / [ENTITLED] split (macOS shared store)
 
@@ -233,6 +234,52 @@ parses the JSON instead, which keeps one artefact for the app and the gate and m
 visible rather than shipping a key as UI text.
 
 ## The upload path (SCR-0007)
+## The measurement spike's lane (SCR-0015)
+
+`PinSpikeTests` covers a different kind of thing from the rest of this harness: not "does the
+feature work" but **"would this measurement lie"**. Every test there is a defect that produces a
+clean-looking number, because a spike that crashes is obvious and a spike reporting four minutes
+over a tree it never touched is not.
+
+Three of them are worth knowing about by name:
+
+- **The floor cannot be self-computed.** `SpikeCorpusManifest` has no memberwise initialiser —
+  `init(from:)` is the only route in — and `SpikeRunValidity.assess` takes a manifest rather than an
+  integer, so *B* comes from the committed corpus manifest and from nowhere else. The test drives a
+  run claiming 50 blobs' worth of spend against a 10,000-blob manifest and asserts it is **invalid**,
+  with a positive control that a full spend over a full tree is complete. This is the defect an
+  out-of-family review found in AC6: a floor of `itemsSeen × 200` passes on a tree nothing touched.
+- **The witness is never the store.** A run whose store claims everything materialized and whose
+  system witness claims nothing is **incomplete**. The verdict function has no path that reads
+  `SpikeStore` for materialization.
+- **The transfer log is asserted durable against a real `SIGKILL`.** `ScrimPinLogProbe` is a second
+  OS process that writes 200 records and kills itself with the log still open — no `deinit`, no
+  close, no atexit flush. Mutation-checked on 2026-08-15: a buffering implementation fails it. It
+  passed the mutation at first, because the probe's `do` block let the log deinit *before* the kill,
+  which is a clean close; that is fixed, and it is the reason the kill lives inside
+  `withExtendedLifetime`. If this log can buffer, R12's duplicate-transfer count is always zero and
+  AC7 reads as a perfect result on a harness that cannot see a duplicate.
+
+**What the lane cannot assert, and does not claim to.** Extension RSS, `SIGKILL`-and-relaunch of a
+real extension, `evictItem` against the real framework, and system-driven materialization are all
+device work: they need a signed build with a real team prefix, the testing-mode entitlement, a
+registered domain and a real Google account. `apps/macos/scripts/run-pin-spike.sh` **refuses**
+rather than emitting a run record when any of those is missing — a record from a harness that
+measured nothing is worse than no record, because it is read later as evidence.
+`docs/decisions/recursive-offline.md` records the state, and it currently names no winner.
+
+Two checks live outside `swift test` for the usual reason:
+
+- `scripts/check-release-excludes-spike.sh` — AC14's built-product half. The file half (`#if`
+  gating, no shipping target depending on `PinSpike`, the Debug-only build condition, Release
+  entitlements) is asserted in `SpikeSourceScanTests`; this one reads the signed artefact. It
+  captures `codesign -d --entitlements` output *before* matching, because `set -o pipefail` plus
+  `grep -q` closing the pipe early has already turned this exact check shape into a silent pass
+  elsewhere in this project.
+- `scripts/run-pin-spike.sh --preflight` — verifies the committed manifest against AC1's floors and
+  runs the verdict-function suite before anything is spent.
+
+## Rules of the harness
 
 `Tests/AppCoreTests/Upload/` covers `createItem`, `modifyItem`, `deleteItem` and the resumable
 path. Two things about its shape are worth knowing before adding to it:

@@ -66,3 +66,33 @@ memory.
   `docs/spikes/SCR-0001-wal-spike.md` carries the state and what would close it. The access-layer API
   is handle-first so the fallback (per-process store + XPC control plane) would change only the
   implementation.
+
+## How recursive offline works (SCR-0015 → SCR-0019)
+
+**`docs/decisions/recursive-offline.md` is the record**, and it currently names no winner: the
+measurement is device-gated and has not been performed. Read it before assuming either shape.
+
+The question is whether "Keep Offline" over a folder tree is a *policy* the system drives
+(`.downloadEagerlyAndKeepDownloaded` on the pinned root, `.inherited` below, our own store holding
+the authoritative pin set) or an *application-level durable scheduler* issuing
+`requestDownloadForItem` per blob. The panel split on it; the SDK leans declarative and does not
+settle it. What the header actually documents is automatic scheduling on a **move-in** of an
+`.inherited` item, not on a policy change over a subtree that is already enumerated — so SCR-0019
+ships its own fill regardless, and SCR-0015's measurement does not gate it.
+
+Three things from that work are load-bearing outside the spike:
+
+- **Materialization is witnessed by the system, host-side.** `enumeratorForMaterializedItems` plus
+  `NSNotification.Name.fileProviderMaterializedSetDidChange` — not `isDownloading`/`isDownloaded`,
+  which are ignored on a replicated extension, and not a metrics export, which is CloudKit-console
+  telemetry rather than a runtime call. A count read from our own store cannot witness a failed
+  evict.
+- **The pin set stays ours.** Apple's own pinning lives in a `com.apple.fileprovider.pinned` xattr
+  and cannot answer "what is pinned and how large" without an exhaustive scan, so both shapes keep a
+  queryable pin set and answer the byte total with a `SUM`.
+- **Rate limiting is normal operation.** 403/429 is a recorded metric, never a pass/fail and never a
+  reason to pick an implementation.
+
+The spike's code lives in the `PinSpike` SPM target, `#if SCRIM_PIN_SPIKE`-gated and depended on by
+nothing that ships; `apps/macos/scripts/check-release-excludes-spike.sh` asserts the built Release
+product carries neither its symbols nor the testing-mode entitlement.
