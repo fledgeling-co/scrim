@@ -69,6 +69,30 @@ is inert, so dark has to be forced with `data-theme` instead. Measure both.
 the primary action. Spending it on decoration spends the one thing that means something.
 One hue family per surface; the accent belongs to the focal element and nothing else.
 
+## State is a shape, not a fill
+
+Every state glyph must be identifiable **from its silhouette alone, in greyscale, at 16px**. Colour
+and fill may reinforce a distinction; they may never carry it.
+
+This is a rule because the mock set broke it twice independently. `finder-item-states.html` drew
+Shared and Needs-attention as the same filled circle differing only by `--cool` and `--bad`.
+`finder-sidebar-location.html` draws every row state as one `.pie` span differing only by
+`border-style: dashed` versus `background: var(--lamp)` — so cloud-only, transferring and
+on-this-Mac are the same circle. Neither survives the greyscale check SCR-0009's AC9 already
+requires, and neither is a drawing mistake: both are what you get when a state set is designed as a
+palette rather than as a set of shapes.
+
+Three reasons it matters more here than in most products:
+
+- **Finder renders our badges at 16pt** in list view, where a 1px border style is not a distinction.
+- **Increased-contrast and greyscale accessibility modes** flatten exactly the cue these rely on.
+- **Only one `Badge` decoration is displayed per item** (the header says so), so the single glyph we
+  are allowed has to carry its meaning unaided.
+
+Design each state as a distinct outline first, in black on white, and only then assign colour. The
+menu bar's transfer rows already do this correctly — `↓` and `↑` are different shapes before they
+are anything else — and that is the standard for the rest.
+
 ## Type
 
 Native stack: `-apple-system, "SF Pro Text"` for UI, `ui-monospace, "SF Mono"` for numbers,
