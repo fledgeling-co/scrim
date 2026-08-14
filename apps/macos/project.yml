@@ -24,6 +24,11 @@ targets:
         product: AppCore
       - package: ScrimPackage
         product: AppUI
+      # SCR-0020 — the host's composition root. It is a package product rather than source in
+      # `Sources/AppMain` so `swift build` compiles it: the one file that makes nineteen merged
+      # items reachable must not be the one file outside the gate.
+      - package: ScrimPackage
+        product: AppComposition
       # The durable shared store (SCR-0001), linked by both processes.
       - package: ScrimPackage
         product: SyncStore
@@ -108,6 +113,12 @@ targets:
         INFOPLIST_FILE: Signing/Info-Extension.plist
         CODE_SIGN_STYLE: Manual
         DEVELOPMENT_TEAM: ${DEVELOPMENT_TEAM}
+        # SCR-0020 R3 — the extension refreshes its own access tokens (SCR-0002's `TokenProvider`
+        # is stateless and per-process), and a refresh needs the client id. It reads it from *this*
+        # bundle's Info.plist, so the value has to be injected here as well as into the app's.
+        # Unset is the same supported state it is in the app: the assembly reports no account
+        # rather than an empty Drive.
+        SCRIM_GOOGLE_CLIENT_ID: ${SCRIM_GOOGLE_CLIENT_ID}
         ENABLE_HARDENED_RUNTIME: YES
         SKIP_INSTALL: YES
       configs:

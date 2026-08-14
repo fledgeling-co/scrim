@@ -52,6 +52,27 @@ public protocol StoreReading: StoreBacked {
         -> [ErrorRecord]
     func commandPage(domainId: String, states: [CommandState], after: Int64?, limit: Int) throws
         -> [Command]
+    /// The same page, narrowed to the names the caller can actually execute.
+    ///
+    /// SCR-0020 R7 — `Command.name` decodes into `CommandName`, so **one row carrying a name this
+    /// build does not know makes `commandPage` throw for the whole page**. Both processes share
+    /// this table and a newer build can write a name an older one has never heard of, so a drain
+    /// that reads every pending row is a drain that stops entirely the first time that happens.
+    /// A feature that asks for its own names cannot be stopped by another's.
+    func commandPage(
+        domainId: String,
+        names: [CommandName],
+        states: [CommandState],
+        after: Int64?,
+        limit: Int
+    ) throws -> [Command]
+    /// SCR-0020 R7 — pending commands with their names **as text**, never decoded.
+    ///
+    /// This is what makes "an unknown name is left alone rather than consumed" expressible: the
+    /// drain has to be able to see a row it cannot execute in order to decide to leave it, and a
+    /// typed read cannot show it one.
+    func commandRowPage(domainId: String, states: [CommandState], after: Int64?, limit: Int) throws
+        -> [RawCommand]
     /// SCR-0020 R1/R2 — the durable account records, read by **both** roles.
     ///
     /// The extension's read is the one that matters: it is a separate process, so this is how it
@@ -359,10 +380,32 @@ extension StoreReading {
         after: Int64? = nil,
         limit: Int = StoreTuning.defaultPageSize
     ) throws -> [Command] {
+        try commandPage(
+            domainId: domainId,
+            names: [],
+            states: states,
+            after: after,
+            limit: limit
+        )
+    }
+
+    /// `names` empty means "every name", which is what the four-argument overload asks for.
+    public func commandPage(
+        domainId: String,
+        names: [CommandName],
+        states: [CommandState] = [.pending],
+        after: Int64? = nil,
+        limit: Int = StoreTuning.defaultPageSize
+    ) throws -> [Command] {
         let limit = try Paging.validate(limit)
         return try store.read { db in
             var sql = "SELECT * FROM commands WHERE domain_id = ?"
             var arguments: [DatabaseValueConvertible?] = [domainId]
+            if !names.isEmpty {
+                let placeholders = names.map { _ in "?" }.joined(separator: ", ")
+                sql += " AND name IN (\(placeholders))"
+                arguments.append(contentsOf: names.map { $0.rawValue })
+            }
             if !states.isEmpty {
                 let placeholders = states.map { _ in "?" }.joined(separator: ", ")
                 sql += " AND state IN (\(placeholders))"
@@ -374,6 +417,38 @@ extension StoreReading {
             }
             sql += " ORDER BY id LIMIT \(limit)"
             return try Command.fetchAll(db, sql: sql, arguments: StatementArguments(arguments))
+        }
+    }
+
+    public func commandRowPage(
+        domainId: String,
+        states: [CommandState] = [.pending],
+        after: Int64? = nil,
+        limit: Int = StoreTuning.defaultPageSize
+    ) throws -> [RawCommand] {
+        let limit = try Paging.validate(limit)
+        return try store.read { db in
+            var sql = "SELECT id, domain_id, name, payload FROM commands WHERE domain_id = ?"
+            var arguments: [DatabaseValueConvertible?] = [domainId]
+            if !states.isEmpty {
+                let placeholders = states.map { _ in "?" }.joined(separator: ", ")
+                sql += " AND state IN (\(placeholders))"
+                arguments.append(contentsOf: states.map { $0.rawValue })
+            }
+            if let after {
+                sql += " AND id > ?"
+                arguments.append(after)
+            }
+            sql += " ORDER BY id LIMIT \(limit)"
+            return try Row.fetchAll(db, sql: sql, arguments: StatementArguments(arguments))
+                .map {
+                    RawCommand(
+                        id: $0["id"],
+                        domainId: $0["domain_id"],
+                        name: $0["name"],
+                        payload: $0["payload"]
+                    )
+                }
         }
     }
 

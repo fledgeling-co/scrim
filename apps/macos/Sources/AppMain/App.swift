@@ -1,3 +1,4 @@
+import AppComposition
 import AppCore
 import AppUI
 import SwiftUI
@@ -8,15 +9,30 @@ import SwiftUI
 // can grow to hundreds of rows is the failure that avoids).
 //
 // This shell stays thin on purpose: the object graphs are `AppUI.AuthEnvironment` and
-// `AppUI.MenuBarEnvironment`, which live in the SPM package so `swift build` compiles them.
-// Anything written here is only ever built by Xcode and would ship outside the gate.
+// `AppUI.MenuBarEnvironment`, and the graph *behind* them is `AppComposition.HostComposition`,
+// all of which live in the SPM package so `swift build` compiles them. Anything written here is
+// only ever built by Xcode and would ship outside the gate — which is exactly why SCR-0020 put
+// the composition root in a package target rather than in this file.
 //
 // **Quitting does not stop sync.** The extension is the engine; this app observes and commands it.
-// There is deliberately no `disconnect`, no domain mutation and no teardown on termination.
+// There is deliberately no `disconnect`, no domain mutation and no teardown on termination
+// (SCR-0020 R9) — and deliberately no termination hook to put one in, which SCR-0008 clause 2's
+// source scan and SCR-0020 AC6 both assert.
 @main
 struct ScrimApp: App {
-    @State private var auth = AuthEnvironment()
-    @State private var menuBar = MenuBarEnvironment()
+    // `static` because the two environments below are built from it, and a stored property cannot
+    // read another stored property's value during initialisation.
+    private static let composition = HostComposition.attempt()
+
+    @State private var auth = AuthEnvironment(
+        records: composition.accountRecords,
+        // SCR-0020 R5 — sign-in writes the record, then registers the Finder location.
+        onSignedIn: { record in
+            guard case let .ready(graph) = composition else { return }
+            await graph.registerDomain(for: record.accountID)
+        }
+    )
+    @State private var menuBar = MenuBarEnvironment(accountStore: composition.accountRecords)
     @Environment(\.openWindow) private var openWindow
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -36,11 +52,24 @@ struct ScrimApp: App {
                     }
                 },
                 onShowAllTransfers: { openWindow(id: TransfersScene.id) },
-                onOpenInFinder: {},
-                onSignIn: {}
+                // SCR-0020 R8. `revealInFinder` resolves the location through
+                // `NSFileProviderManager.getUserVisibleURL` rather than constructing a path.
+                onOpenInFinder: {
+                    Task {
+                        guard case let .ready(graph) = Self.composition else { return }
+                        await graph.revealInFinder()
+                    }
+                },
+                // R8. The browser opening *is* the feedback; the phase is carried on the auth
+                // surface in Settings, which is where a failure is explained.
+                onSignIn: { auth.startSignIn() }
             )
             .task {
                 menuBar.start()
+                if case let .ready(graph) = Self.composition {
+                    // R7 — the launch reconciliation SCR-0004 built and nothing called.
+                    await graph.runLaunchTasks()
+                }
                 await menuBar.model.refreshNow()
             }
         } label: {

@@ -42,18 +42,53 @@ public final class FileProviderExtension: NSObject, NSFileProviderReplicatedExte
     /// SCR-0012 R24 — the whole thumbnail path, in `AppCore`. Nil for the same reason `services`
     /// is: without a resolvable account there is no credential to fetch a `thumbnailLink` with.
     private let thumbnails: ThumbnailService?
+    /// SCR-0020 R4 — the loops the extension owns, because they must run with the app quit.
+    ///
+    /// Held rather than fired and forgotten: a `Task` nobody retains is still running, but there
+    /// would be nothing to cancel it with at `invalidate()`, and the system calls that "just
+    /// before terminating your extension process".
+    private let loops: ExtensionLoops?
 
     /// The system instantiates one of these **per registered domain** — that is what makes
     /// multi-account isolation a property of the platform rather than of our code, and why every
     /// sync-state write in the shared store is domain-scoped.
-    public required init(domain: NSFileProviderDomain) {
+    ///
+    /// SCR-0020 R3 — it now resolves the account record for this domain and assembles from it.
+    /// With no record it keeps exactly the behaviour it had: every dependency nil and every
+    /// callback answering `notAuthenticated`, which is a claim about us rather than a claim that
+    /// the user's Drive is empty. It cannot throw and does not wait on a network; see
+    /// `ExtensionAssembly.assemble(domain:)`.
+    ///
+    /// The assembly and the loop start are separated so `swift test` can drive the whole of this
+    /// body against an injected store: `init(domain:)` needs an App Group container and a
+    /// registered domain, and an SPM test process has neither. Starting the loops is the one line
+    /// the tested path does not run, and it is deliberately the last thing to happen.
+    public required convenience init(domain: NSFileProviderDomain) {
+        self.init(domain: domain, assembled: ExtensionAssembly.assemble(domain: domain))
+        loops?.start()
+    }
+
+    init(domain: NSFileProviderDomain, assembled: AssembledExtension?) {
         self.domain = domain
-        self.services = nil
-        self.contentFetcher = nil
-        self.localChanges = nil
-        self.actionHandlers = FileProviderExtension.unavailableHandlers
-        self.thumbnails = nil
-        self.pinPreflightSource = nil
+        self.services = assembled?.services
+        self.contentFetcher = assembled?.contentFetcher
+        self.localChanges = assembled?.localChanges
+        self.thumbnails = assembled?.thumbnails
+        self.actionHandlers =
+            assembled.map { FileProviderExtension.handlers(for: $0.services, domain: domain) }
+            ?? FileProviderExtension.unavailableHandlers
+        self.pinPreflightSource = assembled.map {
+            PinPreflightServiceSource(
+                sizing: PinnableSize(
+                    domainId: $0.services.domainId,
+                    store: $0.services.store,
+                    client: $0.services.client
+                )
+            )
+        }
+        self.loops = assembled.map {
+            ExtensionLoops(deltaLoop: $0.deltaLoop, commandDrain: $0.commandDrain)
+        }
         super.init()
         Self.sweepStagingDirectory(for: domain)
     }
@@ -82,6 +117,7 @@ public final class FileProviderExtension: NSObject, NSFileProviderReplicatedExte
         self.contentFetcher = contentFetcher
         self.localChanges = localChanges
         self.thumbnails = thumbnails
+        self.loops = nil
         self.actionHandlers =
             actionHandlers
             ?? services.map { FileProviderExtension.handlers(for: $0, domain: domain) }
@@ -106,6 +142,16 @@ public final class FileProviderExtension: NSObject, NSFileProviderReplicatedExte
             Self.sweepStagingDirectory(for: domain)
         }
     }
+
+    /// SCR-0020 AC3's read-only view of what `init(domain:)` assembled.
+    ///
+    /// Internal rather than public: the criterion is "these are non-nil with a matching record and
+    /// nil without one", which is a statement about this class's own construction and not an API
+    /// anything outside the gate should read.
+    var assembledServices: EnumerationServices? { services }
+    var assembledContentFetcher: ContentFetcher? { contentFetcher }
+    var assembledLocalChanges: LocalChangeCoordinator? { localChanges }
+    var assembledThumbnails: ThumbnailService? { thumbnails }
 
     /// SCR-0006 clause 12 — stranded staging files from a prior crash, swept at construction.
     ///
@@ -145,7 +191,10 @@ public final class FileProviderExtension: NSObject, NSFileProviderReplicatedExte
     /// Called "just before terminating your extension process" — which is also why the host's
     /// `purgeDomain` writes its tombstone *before* `removeDomain` rather than trusting that
     /// completion to mean this instance has gone.
-    public func invalidate() {}
+    ///
+    /// SCR-0020 R4 — it now stops the loops this instance started. A delta tick or a drain pass
+    /// still running through a teardown is a write racing the host's purge.
+    public func invalidate() { loops?.cancel() }
 
     // MARK: - Item behaviour (SCR-0005 / SCR-0006 / SCR-0007)
 

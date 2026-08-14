@@ -728,6 +728,27 @@ public enum CommandName: String, Codable, CaseIterable, Sendable {
     case freeUpSpace
 }
 
+/// SCR-0020 R7 — one pending command row with its name left as text.
+///
+/// `Command` decodes `name` into `CommandName` and throws on anything it does not know, which is
+/// right for a caller that is about to execute one and wrong for a drain that has to decide what
+/// to do with a row it cannot execute. Both processes write this table and a newer build's row
+/// must survive an older build's drain, so the drain reads this shape and leaves an unrecognised
+/// name exactly where it found it.
+public struct RawCommand: Equatable, Sendable {
+    public let id: Int64
+    public let domainId: String
+    public let name: String
+    public let payload: String
+
+    public init(id: Int64, domainId: String, name: String, payload: String) {
+        self.id = id
+        self.domainId = domainId
+        self.name = name
+        self.payload = payload
+    }
+}
+
 public enum CommandState: String, Codable, CaseIterable, Sendable {
     case pending
     case acknowledged

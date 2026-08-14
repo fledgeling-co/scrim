@@ -22,6 +22,15 @@
 	<string>$(CURRENT_PROJECT_VERSION)</string>
 	<key>LSMinimumSystemVersion</key>
 	<string>$(MACOSX_DEPLOYMENT_TARGET)</string>
+	<!-- SCR-0020 R3: the same Google OAuth client id the host carries, injected from the build
+	     environment by project.yml. This process refreshes its own access tokens — SCR-0002's
+	     TokenProvider is stateless and per-process — and a refresh request carries the client id,
+	     so reading it from the host's bundle is not an option. It is a public-client identifier,
+	     not a secret; unset reaches the plist as `$(SCRIM_GOOGLE_CLIENT_ID)` and
+	     ClientID.validate names that state, on which the assembly reports no account rather than
+	     an empty Drive. -->
+	<key>SCRIMGoogleClientID</key>
+	<string>$(SCRIM_GOOGLE_CLIENT_ID)</string>
 	<key>NSExtension</key>
 	<dict>
 		<!-- The non-UI File Provider extension point. The UI-bearing actions live in the

@@ -11,6 +11,7 @@ let package = Package(
         .library(name: "AppCore", targets: ["AppCore"]),
         .library(name: "AppUI", targets: ["AppUI"]),
         .library(name: "SyncStore", targets: ["SyncStore"]),
+        .library(name: "AppComposition", targets: ["AppComposition"]),
     ],
     dependencies: [
         .package(url: "https://github.com/groue/GRDB.swift.git", from: "7.11.0")
@@ -108,6 +109,17 @@ let package = Package(
             path: "Sources/ScrimPinLogProbe",
             swiftSettings: [.define("SCRIM_PIN_SPIKE")]
         ),
+        // SCR-0020 — the host's composition root. It is a package target rather than part of
+        // `AppMain` for the reason `AppUI` is one, and the reason matters more here than anywhere
+        // else in the repo: there is no `AppMain` target at all, so `swift build` never compiles
+        // `App.swift` and `swift test` can never reach it. Putting the one file that makes
+        // nineteen merged items reachable outside the only gate this project runs would be the
+        // same shape as the defect SCR-0020 exists to fix.
+        .target(
+            name: "AppComposition",
+            dependencies: ["AppCore", "SyncStore"],
+            path: "Sources/AppComposition"
+        ),
         .testTarget(
             name: "AppCoreTests",
             // SCR-0005 wired `enumerator(for:request:)` on the principal class, so the test
@@ -123,6 +135,15 @@ let package = Package(
             name: "AppUITests",
             dependencies: ["AppUI", "SyncStore"],
             path: "Tests/AppUITests"
+        ),
+        // SCR-0020 AC1's lane. It links **both** roots, because the reachability assertion is
+        // over their union: the host builds `DomainCoordinator` and `LaunchOrphanSweep`, and the
+        // extension's `init(domain:)` builds `DeltaLoop`, `ThumbnailService` and `CommandDrain`.
+        // A test that could see only one root would report the other's coordinators as missing.
+        .testTarget(
+            name: "AppCompositionTests",
+            dependencies: ["AppComposition", "AppCore", "FileProviderExtension", "SyncStore"],
+            path: "Tests/AppCompositionTests"
         ),
         .testTarget(
             name: "SyncStoreTests",
