@@ -50,6 +50,15 @@ the ledger below against reality (`docs/features-to-triage/LEDGER.md`, `docs/spe
 
 Slots refill as they free — do not barrier on a whole wave when the DAG allows overlap.
 
+**The critical path is `SCR-0002 → SCR-0004 → SCR-0005 → SCR-0006 → SCR-0015/0016`** — five
+sequential builds, and no amount of concurrency shortens it. **SCR-0005 (enumeration) blocks
+seven items**, the whole of wave 4; SCR-0001 blocks three. Verified by recomputing longest-path
+depth over the Depends-on column: no cycles, five waves.
+
+Practical consequence for scheduling: when a slot frees, prefer the critical-path item over a
+cheaper one off it. Finishing SCR-0003 (marketing, blocks nothing) early buys no schedule at
+all, whereas a day lost on SCR-0005 is a day lost on ten items.
+
 Holding pen (external deps / needs input): none at fleet start. `SCR-0002` will reach a
 Google OAuth client-id decision that only the owner can make; park it there rather than
 stalling the fleet.
