@@ -54,10 +54,16 @@ block.
 | `--panel` | `#FFFFFF` | `#1B1D21` | Popovers, cards |
 | `--sunk` | `#F1EFEB` | `#0E0F12` | Wells, toolbars, inactive |
 | `--ink` | `#17191C` | `#ECEAE6` | Primary text |
-| `--muted` | `#636A73` | `#838B95` | Metadata, never body copy |
+| `--muted` | `#636A73` | `#939BA5` | Metadata, never body copy |
 | **`--lamp`** | **`#AD5615`** | **`#E08A3C`** | **The single warm accent** |
+| `--on-lamp` | `#FFFFFF` | `#17191C` | Anything sitting *on* the lamp — it flips |
 | `--cool` | `#2F6FA8` | `#6BA6DC` | Informational only — never success |
 | `--good` / `--warn` / `--bad` | `#2E7D53` / `#9A6B12` / `#B4372E` | `#57B07E` / `#D2A03F` / `#E0695E` | State |
+
+**The foreground on the lamp flips between themes.** White on the light lamp is 5.10:1; white
+on the *dark* lamp is **2.67:1 and fails**. Use `--on-lamp`, never a literal `#fff`. This
+shipped once because the contrast sweep only measured light mode — Obscura's media emulation
+is inert, so dark has to be forced with `data-theme` instead. Measure both.
 
 **The lamp is reserved for materialization** — progress, the fill boundary, pinned state,
 the primary action. Spending it on decoration spends the one thing that means something.
