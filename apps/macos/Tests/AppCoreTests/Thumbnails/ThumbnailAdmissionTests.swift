@@ -133,17 +133,35 @@ final class ThumbnailAdmissionTests: XCTestCase {
         )
         XCTAssertEqual(result.perItem.first?.data, ThumbnailFixtures.pngBytes)
 
+        // Wait for the deferral to actually happen before lifting the freeze. This used to be an
+        // assertion at the very end, and that is what made this test flaky — reproduced once in the
+        // first of ten full-suite runs, with the message "nothing was ever deferred, so the freeze
+        // was never exercised".
+        //
+        // The counter only moves when the scheduler *attempts* an admission, and nothing forces an
+        // attempt while the freeze is up. So on a slow enough machine the sequence became: serve the
+        // cache hit, lift the freeze, and only then evaluate "fresh" — which is admitted at once,
+        // never deferred, and the end-of-test assertion reads 0. Both earlier assertions still
+        // passed, because the item genuinely was not requested during the freeze; it simply was not
+        // *counted*, since no attempt was made to count.
+        //
+        // Waiting here is not the same move as polling until an assertion passes. What is being
+        // waited on is this test's own precondition — the freeze has to be exercised before it can
+        // be lifted — and if the deferral never happens the wait times out and the test still fails,
+        // now saying so at the point where the fact becomes knowable rather than ten lines later.
+        let deferred = expectation(description: "an admission was deferred while the download ran")
+        DispatchQueue.global().async {
+            while h.scheduler.snapshot.admissionsDeferredForDownloads < 1 { usleep(2_000) }
+            deferred.fulfill()
+        }
+        wait(for: [deferred], timeout: 10)
+
         // The download finishes; the frozen item resumes.
         h.interactiveFetches.set(0)
         wait(for: [result.finished], timeout: 10)
         XCTAssertEqual(h.transport.requestCount, 2, "the scheduler never resumed")
         XCTAssertEqual(result.itemsWithImages.count, 2)
         XCTAssertEqual(progress.completedUnitCount, 2)
-        XCTAssertGreaterThan(
-            h.scheduler.snapshot.admissionsDeferredForDownloads,
-            0,
-            "nothing was ever deferred, so the freeze was never exercised"
-        )
     }
 
     /// **AC7b — a *system*-initiated `fetchContents` does not freeze the scheduler.**
