@@ -134,3 +134,28 @@ boundary**. That is a deliberate, recorded position, not an oversight: the acces
 precisely so that R20's per-process store plus XPC control plane changes only the implementation if
 the entitled run comes back unsafe. A reviewer holding AC11 should read this section as the criterion
 being **open**, and should not treat the unentitled table above as satisfying AC4.
+
+## Which SQLite this actually runs on (measured 2026-08-15)
+
+The spike's open question was to record `sqlite_version()` and decide whether to pin. Recorded, by
+linkage rather than by asking a library that might not be the one in use:
+
+| Source | Version |
+|---|---|
+| `/usr/bin/sqlite3` (system CLI) | **3.51.0** |
+| Python 3's bundled `sqlite3` module | 3.53.3 — **irrelevant**, a separate copy |
+| What the built test bundle links | `/usr/lib/libsqlite3.dylib`, per `otool -L` |
+
+GRDB.swift declares SQLite as a `.systemLibrary`, and `otool -L` on
+`ScrimPackagePackageTests.xctest` shows `/usr/lib/libsqlite3.dylib` — so the product runs on the
+system copy, **3.51.0**, and is inside the WAL-reset window this spike was written about. The
+Python figure is recorded only because it is the number a casual check returns, and it would suggest
+the opposite conclusion.
+
+**What is left is a decision, not a measurement.** The system library cannot be pinned; reaching
+≥ 3.51.3 means building GRDB against a custom SQLite (its SQLCipher/custom-SQLite variants exist for
+exactly this), which changes what ships and what has to be signed. That trade — a vendored SQLite in
+an App Group database read by two processes, against a documented WAL-reset bug this architecture is
+the trigger for — is owner's call, and the entitled spike run should measure whether the bug
+actually bites here before it is made.
+
