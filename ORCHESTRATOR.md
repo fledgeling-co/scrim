@@ -90,6 +90,13 @@ stalling the fleet.
   baseline, which a File Provider extension needs either way, so nothing is blocked.
 
 ## Event log (append-only, newest first)
+- 2026-08-15 00:13 plan review, SCR-0002 (spot-check, not a gate). Quality is high and it caught a
+  gate defect on its own: SwiftUI views placed in `Sources/AppMain` are compiled only by
+  Xcode, so R26-R28 would have shipped OUTSIDE `swift test`. The plan adds an `AppUI` SPM
+  target so `swift build` covers them, and updates `docs/TESTING.md` in the same change.
+  It also enforces `code_challenge_method=S256` structurally (one URL producer, unconditional)
+  rather than by convention, and orders the work so the redaction boundary exists before
+  anything that could log a token. Wave 1 remains in the plan phase: 2 of 3 plans written.
 - 2026-08-15 00:12 STALE-SPEC RISK in wave 1, mitigated not eliminated. I reported pre-triage complete
   when 18 spec *files* existed; the review stage was still running (journal: 33 started, 19
   results). Three specs were edited afterwards, and the wave-1 worktrees branched from
