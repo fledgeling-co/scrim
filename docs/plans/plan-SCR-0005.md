@@ -82,8 +82,23 @@ names, which SCR-0001's table list does not have.
 2. **The working-set membership table** (spec clause 20) — SCR-0001 has no such table, and the
    removal rule must be "remove when no reason remains", not "remove when not materialized", or
    SCR-0015/0007/0017 cannot add their reasons later without a schema change.
-3. **`drive_id` and `resourceKey` on the item row** — the identifier is not reconstructible without
-   the first, and link-shared export/shortcut resolution fails without the second.
+3. **The field mask and the item row are a shared contract, and three downstream specs have already
+   been found depending on fields neither carries.** Widening `fields` on a `files.list` /
+   `changes.list` does **not** change the call's quota cost, so the only reason any of these is
+   missing is that nobody wrote them down. Capture and persist, at minimum:
+
+   | Field | Needed by | What breaks without it |
+   |---|---|---|
+   | `drive_id` | SCR-0005 itself | the item identifier is not reconstructible |
+   | `resourceKey` | SCR-0011 c18/c22 | link-shared export fails and shortcut resolution 404s into the `.glink` fallback, while open-in-browser keeps working because `webViewLink` embeds the key |
+   | `shared`, `ownedByMe` | SCR-0009 Q1 | the Sharing decoration cannot be computed |
+   | `thumbnailLink`, `thumbnailVersion`, `hasThumbnail` | SCR-0012 R3 | **every item reads as "no thumbnail"** — the fallback fires only on a *missing row*, and after enumeration every row exists, so Finder shows no previews at all and SCR-0012's AC1/AC3b stay green over it |
+
+   The pattern is worth naming because it has now produced three separate defects: a downstream spec
+   assumes a field, SCR-0005 does not request it, SCR-0001 has no column for it, and the downstream
+   spec's own acceptance criteria cannot see the gap because "field absent" and "feature has nothing
+   to show" are indistinguishable from inside that spec. **Any spec that needs a Drive field must add
+   it here**, and this plan's field mask is the single list to check against.
 
 ## Order
 

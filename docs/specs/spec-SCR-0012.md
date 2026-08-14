@@ -120,16 +120,21 @@ undecidable form.
    content collaborator records zero calls — no `fetchContents`, no content-download request, no
    read of any item's replicated-storage URL — where that collaborator is the *only* route from
    `AppCore` to item content. **[L]** That the on-disk items stay dataless is the [D] half (AC14).
-3. For each requested identifier the provider resolves the item's Drive metadata from the local
-   store (SCR-0005) and uses `thumbnailLink` as the only image source. Where an identifier has no
-   cached metadata, exactly one `files.get` (5 units) is issued for it before the fetch; where the
-   `files.get` also yields no `thumbnailLink`, the item is treated as having no thumbnail. **[L]**
-   3a. **`requestedSize` → URL mapping.** Drive documents no parameter for requesting a thumbnail
-   at a chosen size, so the provider fetches `thumbnailLink` **unmodified** and treats
-   `requestedSize` as a cache-partition key only — it never rewrites the URL, appends a size
-   suffix, or otherwise depends on undocumented Drive URL behaviour. The returned image is handed
-   to the system as-is even where its pixel size differs from `requestedSize`. Revisit only if
-   Open question 6 establishes a documented sizing parameter. **[L]**
+3. For each requested identifier the provider reads the item's store row (SCR-0001 / SCR-0005).
+   `thumbnailLink` is the only image source. **A missing `thumbnailLink` on an existing row means
+   *unknown*, not "no thumbnail"**: the provider issues exactly one `files.get`
+   (`supportsAllDrives=true`, `fields` limited to `thumbnailLink,thumbnailVersion,hasThumbnail`) and
+   caches the result — including a negative result, so the call is not repeated per keystroke of
+   scrolling. Only `hasThumbnail == false`, or a `files.get` that returns no link, means the item has
+   no thumbnail.
+
+   **This is a correction, and the earlier wording produced a blank Finder that passed its own
+   tests.** The old clause fired the `files.get` fallback only where an identifier had "no cached
+   metadata". But after SCR-0005 enumerates a folder, every identifier Finder can ask about *has* a
+   row — and SCR-0001's row carries no `thumbnailLink`, no `thumbnailVersion` and no `hasThumbnail`,
+   because SCR-0005's field mask never requested them. So "no cached metadata" was a rare race rather
+   than the common case, the fallback effectively never fired, every item was "treated as having no
+   thumbnail", and AC1 and AC3b stayed green over a Finder window with no previews in it at all.
 4. Access is decided by presence of `thumbnailLink`, never by `hasThumbnail`. An item whose
    metadata carries `hasThumbnail == true` but no `thumbnailLink` is treated as having no
    thumbnail. **[L]**
