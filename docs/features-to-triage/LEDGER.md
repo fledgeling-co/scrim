@@ -12,11 +12,11 @@
 | SCR-0008 | The menu bar control plane | Merged |
 | SCR-0009 | The states macOS does not draw | Merged |
 | SCR-0010 | The right-click menu | Merged |
-| SCR-0011 | Google Docs, Sheets and Slides | Ready for work |
+| SCR-0011 | Google Docs, Sheets and Slides | Running |
 | SCR-0012 | Previews without downloading | Ready for work |
 | SCR-0013 | Finding cloud-only files | Merged |
 | SCR-0014 | When Finder looks wrong | Merged |
-| SCR-0015 | Settle how recursive offline actually works | Ready for work |
+| SCR-0015 | Settle how recursive offline actually works | Running |
 | SCR-0016 | Reclaiming disk, honestly | Ready for work |
 | SCR-0017 | Never overwrite | Ready for work |
 | SCR-0018 | The four things that actually go wrong | Merged |
