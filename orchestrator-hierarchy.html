@@ -1,0 +1,56 @@
+<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Scrim — remaining work</title><style>
+*,*::before,*::after{box-sizing:border-box}
+:root{color-scheme:light dark;--bg:#FAF9F7;--pnl:#fff;--ink:#17191C;--mut:#6E7681;--ln:rgba(23,25,28,.12)}
+@media(prefers-color-scheme:dark){:root{--bg:#131417;--pnl:#1B1D21;--ink:#ECEAE6;--mut:#838B95;--ln:rgba(236,234,230,.14)}}
+body{margin:0;padding:36px;background:var(--bg);color:var(--ink);font:14px/1.5 -apple-system,"SF Pro Text",system-ui,sans-serif}
+h1{font-size:20px;margin:0 0 4px}.sub{color:var(--mut);margin:0 0 28px;font-size:12.5px}
+.wave{margin:0 0 22px;padding:16px 18px;border:1px solid var(--ln);border-radius:12px;background:var(--pnl)}
+.wave h2{font:600 11px/1 ui-monospace,"SF Mono",monospace;letter-spacing:.09em;text-transform:uppercase;color:var(--mut);margin:0 0 12px}
+.cards{display:flex;flex-wrap:wrap;gap:10px}
+.card{flex:1 1 250px;min-width:250px;border:1px solid var(--ln);border-left:3px solid var(--s);border-radius:9px;padding:11px 13px;background:var(--bg)}
+.id{font:600 11px ui-monospace,"SF Mono",monospace;color:var(--s)}
+.t{margin:3px 0 7px;font-size:13px}
+.meta{font:10.5px ui-monospace,"SF Mono",monospace;color:var(--mut)}
+.badge{display:inline-block;padding:1px 6px;border-radius:99px;background:var(--s);color:#fff;font:600 9.5px ui-monospace,monospace;letter-spacing:.05em;text-transform:uppercase}
+.legend{display:flex;gap:14px;flex-wrap:wrap;font:11px ui-monospace,monospace;color:var(--mut);margin-top:8px}
+.legend i{display:inline-block;width:9px;height:9px;border-radius:2px;margin-right:5px}
+</style>
+<h1>Scrim — remaining work</h1>
+<p class="sub">18 items · 5 waves · ≤5 concurrent runners · updated 2026-08-15 00:00</p>
+<section class="wave"><h2>Wave 1 — 3 items</h2><div class="cards">
+<div class="card" style="--s:#6E7681"><div class="id">SCR-0001</div><div class="t">The durable store both processes share</div><div class="meta">depends on —</div><div style="margin-top:7px"><span class="badge">Untriaged</span></div></div>
+<div class="card" style="--s:#6E7681"><div class="id">SCR-0002</div><div class="t">Google sign-in and shared token storage</div><div class="meta">depends on —</div><div style="margin-top:7px"><span class="badge">Untriaged</span></div></div>
+<div class="card" style="--s:#6E7681"><div class="id">SCR-0003</div><div class="t">Port the marketing page into apps/web</div><div class="meta">depends on —</div><div style="margin-top:7px"><span class="badge">Untriaged</span></div></div>
+</div></section>
+<section class="wave"><h2>Wave 2 — 2 items</h2><div class="cards">
+<div class="card" style="--s:#6E7681"><div class="id">SCR-0004</div><div class="t">Finder location per Google account</div><div class="meta">depends on SCR-0002</div><div style="margin-top:7px"><span class="badge">Untriaged</span></div></div>
+<div class="card" style="--s:#6E7681"><div class="id">SCR-0008</div><div class="t">The menu bar control plane</div><div class="meta">depends on SCR-0001</div><div style="margin-top:7px"><span class="badge">Untriaged</span></div></div>
+</div></section>
+<section class="wave"><h2>Wave 3 — 3 items</h2><div class="cards">
+<div class="card" style="--s:#6E7681"><div class="id">SCR-0005</div><div class="t">Listing Drive and tracking changes</div><div class="meta">depends on SCR-0004, SCR-0001</div><div style="margin-top:7px"><span class="badge">Untriaged</span></div></div>
+<div class="card" style="--s:#6E7681"><div class="id">SCR-0014</div><div class="t">When Finder looks wrong</div><div class="meta">depends on SCR-0004</div><div style="margin-top:7px"><span class="badge">Untriaged</span></div></div>
+<div class="card" style="--s:#6E7681"><div class="id">SCR-0018</div><div class="t">The four things that actually go wrong</div><div class="meta">depends on SCR-0008</div><div style="margin-top:7px"><span class="badge">Untriaged</span></div></div>
+</div></section>
+<section class="wave"><h2>Wave 4 — 7 items</h2><div class="cards">
+<div class="card" style="--s:#6E7681"><div class="id">SCR-0006</div><div class="t">Opening a cloud-only file</div><div class="meta">depends on SCR-0005</div><div style="margin-top:7px"><span class="badge">Untriaged</span></div></div>
+<div class="card" style="--s:#6E7681"><div class="id">SCR-0007</div><div class="t">Saving, creating, moving and deleting</div><div class="meta">depends on SCR-0005, SCR-0001</div><div style="margin-top:7px"><span class="badge">Untriaged</span></div></div>
+<div class="card" style="--s:#6E7681"><div class="id">SCR-0009</div><div class="t">The states macOS does not draw</div><div class="meta">depends on SCR-0005</div><div style="margin-top:7px"><span class="badge">Untriaged</span></div></div>
+<div class="card" style="--s:#6E7681"><div class="id">SCR-0010</div><div class="t">The right-click menu</div><div class="meta">depends on SCR-0005</div><div style="margin-top:7px"><span class="badge">Untriaged</span></div></div>
+<div class="card" style="--s:#6E7681"><div class="id">SCR-0011</div><div class="t">Google Docs, Sheets and Slides</div><div class="meta">depends on SCR-0005</div><div style="margin-top:7px"><span class="badge">Untriaged</span></div></div>
+<div class="card" style="--s:#6E7681"><div class="id">SCR-0012</div><div class="t">Previews without downloading</div><div class="meta">depends on SCR-0005</div><div style="margin-top:7px"><span class="badge">Untriaged</span></div></div>
+<div class="card" style="--s:#6E7681"><div class="id">SCR-0013</div><div class="t">Finding cloud-only files</div><div class="meta">depends on SCR-0005</div><div style="margin-top:7px"><span class="badge">Untriaged</span></div></div>
+</div></section>
+<section class="wave"><h2>Wave 5 — 3 items</h2><div class="cards">
+<div class="card" style="--s:#6E7681"><div class="id">SCR-0015</div><div class="t">Settle how recursive offline actually works</div><div class="meta">depends on SCR-0006</div><div style="margin-top:7px"><span class="badge">Untriaged</span></div></div>
+<div class="card" style="--s:#6E7681"><div class="id">SCR-0016</div><div class="t">Reclaiming disk, honestly</div><div class="meta">depends on SCR-0006</div><div style="margin-top:7px"><span class="badge">Untriaged</span></div></div>
+<div class="card" style="--s:#6E7681"><div class="id">SCR-0017</div><div class="t">Never overwrite</div><div class="meta">depends on SCR-0007</div><div style="margin-top:7px"><span class="badge">Untriaged</span></div></div>
+</div></section>
+<div class="legend">
+<span><i style="background:#6E7681"></i>Untriaged</span>
+<span><i style="background:#6E7681"></i>queued</span>
+<span><i style="background:#2F6FA8"></i>running</span>
+<span><i style="background:#C4661F"></i>ready-to-merge</span>
+<span><i style="background:#2E7D53"></i>Merged</span>
+<span><i style="background:#B4372E"></i>Parked</span>
+</div>

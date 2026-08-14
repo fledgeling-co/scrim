@@ -1,0 +1,86 @@
+# ORCHESTRATOR — Scrim remaining-work plan & ledger
+
+**Status:** Planning
+**Updated:** 2026-08-14 23:59 — artifacts written, ids allocated, no slot started yet.
+
+## How to resume
+You are the fleet orchestrator (ship-fleet skill). Read this file top to bottom, reconcile
+the ledger below against reality (`docs/features-to-triage/LEDGER.md`, `docs/specs/*`,
+`git worktree list`, merged branches), correct drifted rows, then continue filling slots.
+
+- **≤5 concurrent runners**, not ship-fleet's 8. A second fleet is armed in `~/Dev/hopper`
+  in another session; it has been quiet for ~12h but would contend if it wakes.
+- An item starts only when every "Depends on" ID has **merged**, not merely finished.
+- Runners are Opus agents that invoke `ship-feature` and **stop before merge**. The
+  orchestrator serializes finalization one branch at a time: rebase → gate → merge →
+  worktree cleanup. This repo keeps `main` local — **do not push**.
+- Serial-only shared writes: `LEDGER.md` (id allocation), this file (orchestrator is sole
+  writer), `packages/design-tokens`, `DESIGN.md`.
+- Context contract per agent: the brief + `docs/specs/spec-<ID>.md` + `docs/plans/plan-<ID>.md`
+  + `DESIGN.md` + `docs/CODING_PRACTICES.md` + `docs/NEW_PROJECT_BEST_PRACTICES.md` + the
+  item's deep-research docs **read in full**. Re-read all of them after any compaction.
+- **codex lane availability at fleet start: UNAVAILABLE.** Probed at 2026-08-14 23:59 —
+  `You've hit your usage limit … try again at Aug 20th, 2026`. The three out-of-family
+  review gates (triage spec review, plan review gate, work Phase D completeness critic)
+  therefore run **in-family, logged as a downgrade** in each artifact and in the Notes
+  column here. That is a correct run, not an escalation. Usage limits are transient — a
+  runner may re-probe and use the lane if it returns before the fleet ends.
+- **EXTERNAL-CLI EGRESS + OPT-OUT:** every codex call ships the artifact and every file it
+  opens to OpenAI (`-s read-only` restricts writes, not egress). This repo's setting: **ON
+  (default)** — no opt-out marker present. Runners re-grep `CLAUDE.md` / `AGENTS.md` /
+  `ORCHESTRATOR.md` for the marker **before every codex call**; it is the only kill-switch
+  that reaches an in-flight runner. To disable mid-fleet, add the marker to this file.
+- This fleet is driven by an armed better-goal run (`drive-finder-launch`). Its gates read
+  the Status column below: terminal values are **Merged / Done / Parked / Dropped** only.
+  A row left `Blocked` holds the whole run open — convert it to `Parked` with a reason.
+
+## Wave plan
+**Wave 1** (no unmerged internal deps): SCR-0001 The durable store both processes share, SCR-0002 Google sign-in and shared token storage, SCR-0003 Port the marketing page into apps/web
+**Wave 2** (after wave 1): SCR-0004 Finder location per Google account, SCR-0008 The menu bar control plane
+**Wave 3** (after wave 2): SCR-0005 Listing Drive and tracking changes, SCR-0014 When Finder looks wrong, SCR-0018 The four things that actually go wrong
+**Wave 4** (after wave 3): SCR-0006 Opening a cloud-only file, SCR-0007 Saving, creating, moving and deleting, SCR-0009 The states macOS does not draw, SCR-0010 The right-click menu, SCR-0011 Google Docs, Sheets and Slides, SCR-0012 Previews without downloading, SCR-0013 Finding cloud-only files
+**Wave 5** (after wave 4): SCR-0015 Settle how recursive offline actually works, SCR-0016 Reclaiming disk, honestly, SCR-0017 Never overwrite
+
+Slots refill as they free — do not barrier on a whole wave when the DAG allows overlap.
+
+Holding pen (external deps / needs input): none at fleet start. `SCR-0002` will reach a
+Google OAuth client-id decision that only the owner can make; park it there rather than
+stalling the fleet.
+
+## Ledger
+| ID | Title | Category | Depends on | Deep research | Mock | Lane | Worktree/branch | Status | Notes / outcome |
+|---|---|---|---|---|---|---|---|---|---|
+| SCR-0001 | The durable store both processes share | Untriaged | — | openai-gpt56.md, claude-local.md | — | opus | — | Untriaged | brief: `docs/features-to-triage/SCR-sync-state-store.md` |
+| SCR-0002 | Google sign-in and shared token storage | Untriaged | — | claude-local.md, openai-gpt56.md | design/mocks/html/onboarding-connect.html | opus | — | Untriaged | brief: `docs/features-to-triage/SCR-drive-oauth-keychain.md` |
+| SCR-0003 | Port the marketing page into apps/web | Untriaged | — | — | design/mocks/html/marketing-hero.html | opus | — | Untriaged | brief: `docs/features-to-triage/SCR-marketing-site.md` |
+| SCR-0004 | Finder location per Google account | Untriaged | SCR-0002 | claude-local.md, openai-gpt56.md | design/mocks/html/finder-sidebar-location.html | opus | — | Untriaged | brief: `docs/features-to-triage/SCR-fileprovider-domain-lifecycle.md` |
+| SCR-0005 | Listing Drive and tracking changes | Untriaged | SCR-0004, SCR-0001 | claude-local.md, openai-gpt56.md | — | opus | — | Untriaged | brief: `docs/features-to-triage/SCR-enumeration-and-sync-anchor.md` |
+| SCR-0006 | Opening a cloud-only file | Untriaged | SCR-0005 | claude-local.md | design/mocks/html/finder-item-states.html | opus | — | Untriaged | brief: `docs/features-to-triage/SCR-fetch-contents-materialization.md` |
+| SCR-0007 | Saving, creating, moving and deleting | Untriaged | SCR-0005, SCR-0001 | claude-local.md, openai-gpt56.md | — | opus | — | Untriaged | brief: `docs/features-to-triage/SCR-local-change-upload.md` |
+| SCR-0008 | The menu bar control plane | Untriaged | SCR-0001 | claude-local.md | design/mocks/html/menubar-popover-syncing.html | opus | — | Untriaged | brief: `docs/features-to-triage/SCR-menubar-status-app.md` |
+| SCR-0009 | The states macOS does not draw | Untriaged | SCR-0005 | claude-local.md | design/mocks/html/finder-item-states.html | opus | — | Untriaged | brief: `docs/features-to-triage/SCR-finder-badges-decorations.md` |
+| SCR-0010 | The right-click menu | Untriaged | SCR-0005 | claude-local.md | design/mocks/html/finder-context-menu.html | opus | — | Untriaged | brief: `docs/features-to-triage/SCR-finder-custom-actions.md` |
+| SCR-0011 | Google Docs, Sheets and Slides | Untriaged | SCR-0005 | claude-local.md, openai-gpt56.md | design/mocks/html/finder-workspace-doc.html | opus | — | Untriaged | brief: `docs/features-to-triage/SCR-workspace-docs.md` |
+| SCR-0012 | Previews without downloading | Untriaged | SCR-0005 | claude-local.md | — | opus | — | Untriaged | brief: `docs/features-to-triage/SCR-thumbnails.md` |
+| SCR-0013 | Finding cloud-only files | Untriaged | SCR-0005 | gemini.md | — | opus | — | Untriaged | brief: `docs/features-to-triage/SCR-spotlight-search.md` |
+| SCR-0014 | When Finder looks wrong | Untriaged | SCR-0004 | claude-local.md | design/mocks/html/settings-advanced.html | opus | — | Untriaged | brief: `docs/features-to-triage/SCR-diagnostics-and-rebuild.md` |
+| SCR-0015 | Settle how recursive offline actually works | Untriaged | SCR-0006 | claude-local.md, openai-gpt56.md | design/mocks/html/menubar-pinned-roots.html | opus | — | Untriaged | brief: `docs/features-to-triage/SCR-pin-offline-spike.md` |
+| SCR-0016 | Reclaiming disk, honestly | Untriaged | SCR-0006 | claude-local.md | design/mocks/html/state-partial-eviction.html | opus | — | Untriaged | brief: `docs/features-to-triage/SCR-eviction-free-up-space.md` |
+| SCR-0017 | Never overwrite | Untriaged | SCR-0007 | claude-local.md, openai-gpt56.md | design/mocks/html/finder-conflict-copy.html | opus | — | Untriaged | brief: `docs/features-to-triage/SCR-conflict-handling.md` |
+| SCR-0018 | The four things that actually go wrong | Untriaged | SCR-0008 | claude-local.md | design/mocks/html/menubar-errors.html | opus | — | Untriaged | brief: `docs/features-to-triage/SCR-error-surfaces.md` |
+
+## Deferred children discovered mid-fleet
+| Child | Parent | Where it runs | Status |
+|---|---|---|---|
+| _(none yet)_ | | | |
+
+## Needs input (consolidated for the user)
+- **SCR-0002** — which Google OAuth scopes: narrow per-file, or full Drive? Full Drive is
+  "restricted" and forces an annual third-party security assessment on us. Recommendation:
+  start narrow, and treat full-Drive as a separate decision with its own cost.
+- **SCR-0003** — is the two-tier pricing in the mock the real model or a placeholder?
+- **Distribution** — Mac App Store or Developer ID? The scaffold starts from the sandboxed
+  baseline, which a File Provider extension needs either way, so nothing is blocked.
+
+## Event log (append-only, newest first)
+- 2026-08-14 23:59 artifacts written, 18 ids allocated SCR-0001..SCR-0018, DESIGN.md authored. No slot started.
