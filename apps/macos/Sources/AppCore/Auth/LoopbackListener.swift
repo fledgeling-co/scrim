@@ -48,12 +48,12 @@ enum LoopbackResponsePage {
               :root { color-scheme: light dark; }
               body { margin: 0; min-height: 100vh; display: grid; place-items: center;
                      font: 16px/1.5 -apple-system, BlinkMacSystemFont, "SF Pro Text", sans-serif;
-                     background: #FAF9F7; color: #17191C; }
-              @media (prefers-color-scheme: dark) { body { background: #131417; color: #ECEAE6; } }
+                     background: \(ScrimTokenHex.paper); color: \(ScrimTokenHex.ink); }
+              @media (prefers-color-scheme: dark) { body { background: \(ScrimTokenHex.Dark.paper); color: \(ScrimTokenHex.Dark.ink); } }
               main { max-width: 32rem; padding: 2rem; text-align: center; }
               h1 { font-size: 1.375rem; margin: 0 0 .5rem; letter-spacing: -0.01em; }
-              p { margin: 0; color: #636A73; }
-              @media (prefers-color-scheme: dark) { p { color: #939BA5; } }
+              p { margin: 0; color: \(ScrimTokenHex.muted); }
+              @media (prefers-color-scheme: dark) { p { color: \(ScrimTokenHex.Dark.muted); } }
             </style></head>
             <body><main><h1>\(heading)</h1><p>\(body)</p></main></body></html>
             """

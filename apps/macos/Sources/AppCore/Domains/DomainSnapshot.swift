@@ -8,7 +8,10 @@ import Foundation
 /// `userEnabled == false` (R24/AC15) cannot be expressed with the framework type at all. This
 /// mirror is what makes the decision logic testable without a device, a signed build, or a
 /// registered domain.
-public struct DomainSnapshot: Sendable, Equatable {
+public struct DomainSnapshot: Sendable, Equatable, Identifiable {
+    /// SwiftUI list identity (SCR-0008's accounts and pinned-roots lists).
+    public var id: DomainIdentifier { identifier }
+
     public let identifier: DomainIdentifier
     public let displayName: String
     /// "The domain is present, but disconnected from its extension. In this state, the user

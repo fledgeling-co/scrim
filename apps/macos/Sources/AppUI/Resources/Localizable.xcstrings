@@ -1,0 +1,418 @@
+{
+  "sourceLanguage" : "en",
+  "strings" : {
+    "accounts.add" : {
+      "extractionState" : "manual",
+      "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Add…" } } }
+    },
+    "accounts.detail.items" : {
+      "extractionState" : "manual",
+      "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "%lld items · %@ used" } } }
+    },
+    "accounts.detail.itemsOnly" : {
+      "extractionState" : "manual",
+      "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "%lld items" } } }
+    },
+    "accounts.detail.orphan" : {
+      "extractionState" : "manual",
+      "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "No account for this Finder location · needs repair" } } }
+    },
+    "accounts.detail.signedOut" : {
+      "extractionState" : "manual",
+      "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Signed out · local files kept" } } }
+    },
+    "accounts.detail.unregistered" : {
+      "extractionState" : "manual",
+      "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Not in the Finder sidebar yet · needs repair" } } }
+    },
+    "accounts.notice" : {
+      "extractionState" : "manual",
+      "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Removing an account asks whether to keep the files already on this Mac. Anything not yet uploaded is always kept." } } }
+    },
+    "accounts.pill.complete" : {
+      "extractionState" : "manual",
+      "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "just finished" } } }
+    },
+    "accounts.pill.idle" : {
+      "extractionState" : "manual",
+      "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "up to date" } } }
+    },
+    "accounts.pill.needsAction" : {
+      "extractionState" : "manual",
+      "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "action" } } }
+    },
+    "accounts.pill.paused" : {
+      "extractionState" : "manual",
+      "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "paused" } } }
+    },
+    "accounts.pill.signedOut" : {
+      "extractionState" : "manual",
+      "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "signed out" } } }
+    },
+    "accounts.pill.syncing" : {
+      "extractionState" : "manual",
+      "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "syncing" } } }
+    },
+    "accounts.subtitle" : {
+      "extractionState" : "manual",
+      "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Each one appears in the Finder sidebar" } } }
+    },
+    "accounts.title" : {
+      "extractionState" : "manual",
+      "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Accounts" } } }
+    },
+    "attention.group.fault" : {
+      "extractionState" : "manual",
+      "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Something needs you" } } }
+    },
+    "attention.group.normal" : {
+      "extractionState" : "manual",
+      "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Scrim is handling this" } } }
+    },
+    "attention.subtitle" : {
+      "extractionState" : "manual",
+      "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Sync is continuing for everything else" } } }
+    },
+    "attention.title" : {
+      "extractionState" : "manual",
+      "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "%lld things need you" } } }
+    },
+    "eta.hours" : {
+      "extractionState" : "manual",
+      "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "about %lld hours left" } } }
+    },
+    "eta.lessThanAMinute" : {
+      "extractionState" : "manual",
+      "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "less than a minute left" } } }
+    },
+    "eta.minutes" : {
+      "extractionState" : "manual",
+      "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "about %lld minutes left" } } }
+    },
+    "extension.unreachable" : {
+      "extractionState" : "manual",
+      "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Scrim has recorded this and will run it the moment the Finder extension is awake." } } }
+    },
+    "nav.back" : {
+      "extractionState" : "manual",
+      "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Back" } } }
+    },
+    "pause.partial.body" : {
+      "extractionState" : "manual",
+      "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "%@ is still running. Everything else has stopped." } } }
+    },
+    "pause.partial.retry" : {
+      "extractionState" : "manual",
+      "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Try again for %@" } } }
+    },
+    "pause.partial.title" : {
+      "extractionState" : "manual",
+      "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Some accounts did not stop" } } }
+    },
+    "pause.reason.shown" : {
+      "extractionState" : "manual",
+      "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Finder shows this reason" } } }
+    },
+    "pinned.notice.body" : {
+      "extractionState" : "manual",
+      "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Pinning is recorded before anything downloads, so an interrupted folder resumes where it stopped rather than starting again." } } }
+    },
+    "pinned.notice.title" : {
+      "extractionState" : "manual",
+      "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "These survive a restart" } } }
+    },
+    "pinned.state.complete" : {
+      "extractionState" : "manual",
+      "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Complete" } } }
+    },
+    "pinned.state.filling" : {
+      "extractionState" : "manual",
+      "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "%lld / %lld" } } }
+    },
+    "pinned.state.queued" : {
+      "extractionState" : "manual",
+      "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Queued" } } }
+    },
+    "pinned.subtitle" : {
+      "extractionState" : "manual",
+      "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "%lld folders · %@ on this Mac" } } }
+    },
+    "pinned.title" : {
+      "extractionState" : "manual",
+      "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Kept offline" } } }
+    },
+    "pinned.unknownBytes" : {
+      "extractionState" : "manual",
+      "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "—" } } }
+    },
+    "popover.account.drive" : {
+      "extractionState" : "manual",
+      "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Google Drive" } } }
+    },
+    "popover.account.driveStorage" : {
+      "extractionState" : "manual",
+      "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Drive storage" } } }
+    },
+    "popover.account.items" : {
+      "extractionState" : "manual",
+      "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "%lld items" } } }
+    },
+    "popover.account.keptOffline" : {
+      "extractionState" : "manual",
+      "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Kept offline" } } }
+    },
+    "popover.complete.title" : {
+      "extractionState" : "manual",
+      "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Just finished" } } }
+    },
+    "popover.idle.title" : {
+      "extractionState" : "manual",
+      "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Everything is up to date" } } }
+    },
+    "popover.lastChecked.hours" : {
+      "extractionState" : "manual",
+      "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Last checked %lld hours ago" } } }
+    },
+    "popover.lastChecked.minutes" : {
+      "extractionState" : "manual",
+      "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Last checked %lld minutes ago" } } }
+    },
+    "popover.lastChecked.never" : {
+      "extractionState" : "manual",
+      "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Not checked yet" } } }
+    },
+    "popover.lastChecked.seconds" : {
+      "extractionState" : "manual",
+      "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Last checked %lld seconds ago" } } }
+    },
+    "popover.openInFinder" : {
+      "extractionState" : "manual",
+      "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Open in Finder" } } }
+    },
+    "popover.pause" : {
+      "extractionState" : "manual",
+      "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Pause" } } }
+    },
+    "popover.paused.subtitle" : {
+      "extractionState" : "manual",
+      "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "%lld items waiting · nothing will transfer" } } }
+    },
+    "popover.paused.title" : {
+      "extractionState" : "manual",
+      "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Sync paused" } } }
+    },
+    "popover.pausedFootnote" : {
+      "extractionState" : "manual",
+      "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Files already on this Mac stay available." } } }
+    },
+    "popover.resume" : {
+      "extractionState" : "manual",
+      "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Resume" } } }
+    },
+    "popover.section.transferring" : {
+      "extractionState" : "manual",
+      "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Transferring" } } }
+    },
+    "popover.section.waiting" : {
+      "extractionState" : "manual",
+      "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Waiting" } } }
+    },
+    "popover.settings" : {
+      "extractionState" : "manual",
+      "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Settings…" } } }
+    },
+    "popover.showAllTransfers" : {
+      "extractionState" : "manual",
+      "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Show all transfers" } } }
+    },
+    "popover.syncing.title" : {
+      "extractionState" : "manual",
+      "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Syncing %lld items" } } }
+    },
+    "popover.throughput" : {
+      "extractionState" : "manual",
+      "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "%@ · %@" } } }
+    },
+    "resume.partial.body" : {
+      "extractionState" : "manual",
+      "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "%@ is still stopped. Everything else has started again." } } }
+    },
+    "resume.partial.title" : {
+      "extractionState" : "manual",
+      "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Some accounts did not start again" } } }
+    },
+    "signedOut.notice.body" : {
+      "extractionState" : "manual",
+      "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "This happens when access is revoked, the password changes, or the account is inactive for a long time." } } }
+    },
+    "signedOut.notice.title" : {
+      "extractionState" : "manual",
+      "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Google ended the connection" } } }
+    },
+    "signedOut.preserved" : {
+      "extractionState" : "manual",
+      "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "The %@ already downloaded stays exactly where it is. Files not yet uploaded are kept and will go up once you sign in." } } }
+    },
+    "signedOut.preserved.unknownBytes" : {
+      "extractionState" : "manual",
+      "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Everything already downloaded stays exactly where it is. Files not yet uploaded are kept and will go up once you sign in." } } }
+    },
+    "signedOut.signIn" : {
+      "extractionState" : "manual",
+      "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Sign in again" } } }
+    },
+    "signedOut.title" : {
+      "extractionState" : "manual",
+      "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Signed out" } } }
+    },
+    "statusItem.complete.label" : {
+      "extractionState" : "manual",
+      "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Scrim, just finished" } } }
+    },
+    "statusItem.error.label" : {
+      "extractionState" : "manual",
+      "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Scrim, needs attention" } } }
+    },
+    "statusItem.idle.label" : {
+      "extractionState" : "manual",
+      "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Scrim, up to date" } } }
+    },
+    "statusItem.paused.label" : {
+      "extractionState" : "manual",
+      "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Scrim, sync paused" } } }
+    },
+    "statusItem.signedOut.label" : {
+      "extractionState" : "manual",
+      "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Scrim, signed out" } } }
+    },
+    "statusItem.syncing.label" : {
+      "extractionState" : "manual",
+      "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Scrim, syncing" } } }
+    },
+    "storage.breakdown.drive" : {
+      "extractionState" : "manual",
+      "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Drive %@" } } }
+    },
+    "storage.breakdown.other" : {
+      "extractionState" : "manual",
+      "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Other Google services %@" } } }
+    },
+    "storage.local.cached" : {
+      "extractionState" : "manual",
+      "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Cached (macOS may reclaim)" } } }
+    },
+    "storage.local.downloaded" : {
+      "extractionState" : "manual",
+      "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Downloaded files" } } }
+    },
+    "storage.local.footnote" : {
+      "extractionState" : "manual",
+      "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "The other %lld items take no space until you open them." } } }
+    },
+    "storage.local.keptOffline" : {
+      "extractionState" : "manual",
+      "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Kept offline (cannot be evicted)" } } }
+    },
+    "storage.quota.stale" : {
+      "extractionState" : "manual",
+      "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Drive storage was last read %@." } } }
+    },
+    "storage.quota.unknown" : {
+      "extractionState" : "manual",
+      "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Drive storage has not been read yet." } } }
+    },
+    "storage.section.drive" : {
+      "extractionState" : "manual",
+      "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "In Google Drive" } } }
+    },
+    "storage.section.local" : {
+      "extractionState" : "manual",
+      "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "On this Mac" } } }
+    },
+    "storage.title" : {
+      "extractionState" : "manual",
+      "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Storage" } } }
+    },
+    "storage.used" : {
+      "extractionState" : "manual",
+      "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Used" } } }
+    },
+    "storage.usedDetail" : {
+      "extractionState" : "manual",
+      "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "%@ of %@" } } }
+    },
+    "transfer.cancel" : {
+      "extractionState" : "manual",
+      "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Cancel" } } }
+    },
+    "transfer.remove" : {
+      "extractionState" : "manual",
+      "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Remove" } } }
+    },
+    "transfer.state.active" : {
+      "extractionState" : "manual",
+      "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "In progress" } } }
+    },
+    "transfer.state.activePercent" : {
+      "extractionState" : "manual",
+      "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "%lld%%" } } }
+    },
+    "transfer.state.cancelled" : {
+      "extractionState" : "manual",
+      "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Cancelled" } } }
+    },
+    "transfer.state.complete" : {
+      "extractionState" : "manual",
+      "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Complete" } } }
+    },
+    "transfer.state.needsAttention" : {
+      "extractionState" : "manual",
+      "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Needs you" } } }
+    },
+    "transfer.state.waiting" : {
+      "extractionState" : "manual",
+      "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Waiting" } } }
+    },
+    "transfer.state.waitingWithProgress" : {
+      "extractionState" : "manual",
+      "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Waiting · %lld%% done" } } }
+    },
+    "transfers.failure.unknownReason" : {
+      "extractionState" : "manual",
+      "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Scrim has not recorded why this one stopped. Try it again, or check the account in Settings." } } }
+    },
+    "transfers.group.done" : {
+      "extractionState" : "manual",
+      "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Done — %lld" } } }
+    },
+    "transfers.group.downloading" : {
+      "extractionState" : "manual",
+      "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Downloading — %lld" } } }
+    },
+    "transfers.group.needsAttention" : {
+      "extractionState" : "manual",
+      "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Needs attention — %lld" } } }
+    },
+    "transfers.group.uploading" : {
+      "extractionState" : "manual",
+      "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Uploading — %lld" } } }
+    },
+    "transfers.revealInFinder" : {
+      "extractionState" : "manual",
+      "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Reveal in Finder" } } }
+    },
+    "transfers.truncated" : {
+      "extractionState" : "manual",
+      "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "The system stopped listing stuck items at its own limit, so this list is not the whole of it." } } }
+    },
+    "transfers.tryAgain" : {
+      "extractionState" : "manual",
+      "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Try again" } } }
+    },
+    "transfers.window.title" : {
+      "extractionState" : "manual",
+      "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Transfers" } } }
+    }
+  },
+  "version" : "1.0"
+}

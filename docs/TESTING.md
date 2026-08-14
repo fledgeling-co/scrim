@@ -41,15 +41,41 @@ Two checks live outside `swift test` because XCTest cannot express them:
 Two kinds of check are present but skipped by default, each naming its reason in the skip
 message rather than being deleted:
 
-- **Device-verified criteria** (SCR-0002 A14/A15; SCR-0004 AC4a/AC5/AC10b and R5's rendered
-  sidebar string) need a reboot, a signed build with a real team prefix, the File Provider
-  testing-mode entitlement, or a real Google account. They are `XCTSkip`ped and recorded in the
-  owning plan's manual checklist. **SCR-0004 AC5 is the one to watch**: it is not a regression
-  test but the experiment that settles whether re-adding a live domain updates it or throws, and
-  the reconciler's display-name arm is built on the unverified reading.
+- **Device-verified criteria** (SCR-0002 A14/A15; SCR-0004 AC4a/AC5/AC10b and R5's rendered sidebar
+  string; SCR-0008 AC1/AC7/AC14/AC17 and its B2 measurement) need a reboot, a signed build with a
+  real team prefix, the File Provider testing-mode entitlement, a registered domain, or a real
+  Google account. They are `XCTSkip`ped and recorded in the owning plan's manual checklist.
+  **SCR-0004 AC5 is the one to watch**: it is not a regression test but the experiment that settles
+  whether re-adding a live domain updates it or throws, and the reconciler's display-name arm is
+  built on the unverified reading.
 - **`SCRIM_LOOPBACK_LIVE_TEST=1`** binds a real `127.0.0.1` listener for the OAuth loopback
   round trip. Off by default: binding a listening socket can raise a firewall prompt, and a
   gate that can hang is worse than one that skips.
+
+## Checks that read the tree rather than the code (SCR-0008)
+
+Three of SCR-0008's criteria are rules a type system cannot express, so they are asserted over the
+sources and over the String Catalog. Each one carries a **positive control**, because the failure
+mode of a scan is that it reads nothing and reports a clean tree:
+
+- `SourceScanTests` — no Swift file under `apps/macos/Sources` carries a colour literal (AC18) and
+  no file in this feature calls `getService` (AC5a). Exactly two files are exempt from the first,
+  both generated from `packages/design-tokens/src/tokens.mjs`:
+  `AppUI/Generated/DesignTokens.swift` (SwiftUI colours) and
+  `AppCore/Generated/DesignTokenValues.swift` (the `#RRGGBB` strings the OAuth loopback page
+  serves to a browser).
+- `MenuBarCopyTests` — `CopyLint` over `Localizable.xcstrings` (AC16), plus the review's extension:
+  `free up space` in the same string as `keep offline` / `make available offline`. It is a substring
+  guard and catches regression; whether copy *implies* that quitting stops sync is a `design-review`
+  judgement recorded there.
+- `MenuBarDeviceLaneTests` — the app declares no termination hook at all, which is clause 2's
+  assertable half.
+
+**The String Catalog is read at runtime, deliberately.** Measured on Swift 6.3.3 (2026-08-15):
+SwiftPM copies an `.xcstrings` into the resource bundle verbatim and does **not** compile it, so
+`String(localized:bundle: .module)` resolves every key to itself under `swift test`. `StringCatalog`
+parses the JSON instead, which keeps one artefact for the app and the gate and makes a missing key
+visible rather than shipping a key as UI text.
 
 ## Rules of the harness
 

@@ -141,6 +141,8 @@ extension StoreReading {
                     SELECT p.file_id  AS pinRootId,
                            p.domain_id AS domainId,
                            COUNT(m.file_id) AS itemCount,
+                           COALESCE(SUM(CASE WHEN i.is_materialized THEN 1 ELSE 0 END), 0)
+                               AS residentCount,
                            COALESCE(SUM(CASE WHEN i.is_materialized THEN i.local_bytes ELSE 0 END), 0)
                                AS residentBytes
                     FROM pins p

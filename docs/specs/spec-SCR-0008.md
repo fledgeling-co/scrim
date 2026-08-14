@@ -1,6 +1,6 @@
 # SCR-0008 — The menu bar control plane
 
-**Status:** Ready to plan — B1 and B2 both decided (see Decisions)
+**Status:** In Review — built on `feat/SCR-0008-menubar` (see Progress)
 **Surface:** macOS (`apps/macos`) · **Pipeline:** native / device-gated · **Priority:** P1
 **Brief:** `docs/features-to-triage/consumed/SCR-menubar-status-app.md`
 **Mocks:** `design/mocks/html/menubar-icon-states.html`, `-popover-idle`, `-popover-syncing`,
@@ -486,3 +486,50 @@ Both blocking items were settled on 2026-08-15 by out-of-family review
   invites token and spacing divergence. Route the built UI through `design-review` before
   sign-off — it also owns the two judgements this spec deliberately declined to fake into tests
   (monochrome distinguishability, AC 10; "implies quitting stops sync", AC 16).
+
+## Progress — built 2026-08-15 (`feat/SCR-0008-menubar`)
+
+`pnpm install --frozen-lockfile && pnpm typecheck && pnpm build` exits 0.
+`cd apps/macos && swift build && swift test` exits 0 at **218 tests, 11 skipped, 0 failures**
+(baseline before this item: 107 tests, 6 skipped).
+
+**Where it lives.** `apps/macos/Sources/AppCore/MenuBar/` (derivation, throughput, pause, commands,
+refresh, the row and section models), `apps/macos/Sources/AppUI/MenuBar/` (glyphs, popover, panels,
+transfers window, copy), `apps/macos/Sources/AppUI/Resources/Localizable.xcstrings`, and the two
+generated token files. `AppMain/App.swift` is the shell: `MenuBarExtra` label, popover, a `Window`
+scene for the full list, and no termination hook.
+
+**Criteria met under `swift test`:** 2, 3, 4, 5, 5a, 5b, 6, 8, 9, 10, 11, 12, 13, 15, 16, 18, plus
+the four the review flagged as uncovered (clauses 15, 17, 21, 25).
+
+**Parked, with the test present and explicitly skipped:** AC1, AC7, AC14 and AC17 are device- or
+signing-gated (`MenuBarDeviceLaneTests`), and B2's Instruments measurement with them. AC17's
+*source* half — the entitlements file the build is told to sign — is asserted; its built-product
+half needs `codesign -d --entitlements` on a signed Release build.
+
+**Divergences, recorded rather than glossed:**
+
+- The String Catalog ships in `AppUI`, not the app target, so AC16's lint runs inside `swift test`
+  (plan-SCR-0008 already recorded this). It is also **read at runtime** rather than through
+  `String(localized:)`: measured on Swift 6.3.3, SwiftPM copies an `.xcstrings` verbatim and does
+  not compile it, so every key would otherwise resolve to itself under the gate.
+- Type floors at 11pt everywhere. `_scrim.css` sets the mono state vocabulary and section titles at
+  10px; clause 23 and `DESIGN.md` both say never below 11, and the spec wins.
+- `GlobalProgressKind` rather than `ProgressKind`: Foundation already exports the latter, and the
+  collision is invisible inside the module but ambiguous in any test target importing both.
+- KVO observes `completedUnitCount`, `totalUnitCount` and `fractionCompleted`. `fileCompletedCount`
+  and `fileTotalCount` are `Optional<Int>` bridges with no resolvable ObjC name and trap at runtime
+  with *"Could not extract a String from KeyPath"* — measured. The item counts are read on each
+  sample, which the byte-count wakes already schedule.
+
+**Three reads SCR-0001 has not shipped** are behind protocols with `Unavailable*` implementations
+that omit their figure rather than inventing a zero (A3): the Drive quota cache, the pending-set
+summary, and the aggregate materialized-bytes split. Two small additive changes were made to
+SCR-0001's merged code because the criteria turn on them: `CommandName.cancelTransfer` (clause 11,
+AC5a) and `PinOccupancy.residentCount` (clause 17's counted numerator — `itemCount` is what is
+known, `residentCount` is what is done). `pauseDomain` / `resumeDomain` are left in place but are
+stale and unused; SCR-0001's own next edit removes them.
+
+**Also changed:** `design/mocks/html/menubar-storage.html` carries B1's edit (the Gmail/Photos row
+is deleted, not implemented), and SCR-0002's `AuthPalette` and OAuth loopback page now read the
+generated tokens — AC18's scan as written failed on shipped SCR-0002 literals.
