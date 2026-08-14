@@ -121,13 +121,28 @@ treated as mock decoration — see Out of scope.
 **The state the predicates and handlers read**
 
 6. The File Provider extension publishes, on every item it returns, a `userInfo` dictionary carrying
-   **exactly** these seven boolean keys: `app.scrim.isPinned` (this item or an ancestor holds an
-   explicit pin), `app.scrim.isPinRoot`, `app.scrim.isWorkspaceDoc`, `app.scrim.hasLocalContent`,
-   `app.scrim.hasConflict`, `app.scrim.hasFailedItems`, `app.scrim.needsPinPreflight`. The set is
-   closed, not a minimum: R-d bounds this dictionary for size reasons, and SCR-0009 declares that
-   decoration `LocalizedTitle` reads *this same* dictionary and that every key it references "shall
-   be populated by the extension". An eighth key is a change to a contract two specs share and needs
-   a named owner across both before it is added.
+   the boolean keys **this spec's predicates read**: `app.scrim.isPinned.inherited`,
+   `app.scrim.isWorkspaceDoc`, `app.scrim.hasLocalContent`, `app.scrim.hasConflict`,
+   `app.scrim.hasFailedItems`, `app.scrim.needsPinPreflight`, and `app.scrim.canExport`
+   (SCR-0011 clause 16's key, which the old closed set forbade even though SCR-0011's own acceptance
+   criteria require the predicate).
+
+   **Pin state is inherited by the framework, not flattened by us.** The header provides exactly this:
+   any `userInfo` key ending in `.inherited` is visible to descendants via `inheritedUserInfo`, and
+   `resolvedUserInfo` merges an item's own `.inherited` keys with its ancestors' — with each value
+   taken from the *nearest* ancestor that defines it, so a subfolder can override. Action predicates
+   are explicitly in that audience. An earlier draft defined `app.scrim.isPinned` as "this item **or
+   an ancestor** holds an explicit pin", which meant republishing every descendant when a folder was
+   pinned: pinning a 10,000-child folder became a 10,000-item metadata burst to compute something
+   the system already derives.
+
+   **The set is this spec's predicate dictionary, not a cross-spec lock.** It was written as closed
+   on the grounds that SCR-0009 reads "this same dictionary" and requires every referenced key to be
+   populated — but SCR-0009 resolves its badges from the durable pin set and error rows (its clauses
+   8 and 10), ships literal decoration titles (clause 14), and never names these keys at all. The
+   lock therefore protected nothing and blocked SCR-0011. `app.scrim.isPinRoot` is dropped: no rule
+   in this spec and no decoration in SCR-0009 reads it, and R-d prices every key on every enumerated
+   item.
 7. These keys are derived from the durable store (SCR-0001), not from in-memory extension state, so
    they survive an extension relaunch.
 8. `app.scrim.needsPinPreflight` is computed by Scrim, not by the plist: the extension sets it on a
