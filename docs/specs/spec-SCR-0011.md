@@ -272,9 +272,15 @@ Drive's 10 MB export ceiling. Drive shortcuts (`vnd.google-apps.shortcut`) resol
   that alters only `modifiedTime` and `version`; `metadataVersion` differs.
 - A write to a stub's contents is rejected with the designated error, produces zero Drive requests and no
   conflict copy. A rename of a stub succeeds and renames the Drive document.
-- Keep Offline's activation predicate evaluates false for every Workspace-native item as clause 1 defines
-  it — that is, every `vnd.google-apps.*` type except `…folder` and `…shortcut`. A `vnd.google-apps.shortcut`
-  resolving to a binary blob remains pinnable.
+- **Keep Offline is offered on a Workspace-native item and downloads nothing.** The predicate matches
+  it (SCR-0010 R10 is `app.scrim.isPinned != YES`, Workspace docs included and explicitly overriding
+  this spec's earlier reading), the FileProviderUI controller presents the explanation from
+  `settings-workspace-docs.html`, and the invocation produces zero `fetchContents` calls and zero
+  download scheduling. **This replaces an earlier criterion asserting the predicate evaluates false
+  for every Workspace-native item** — that criterion and clause 13's body said opposite things, and
+  clause 13 is the one the product ships: an action that silently vanishes teaches the user nothing,
+  where an action that appears and explains itself is the whole point of the row. A
+  `vnd.google-apps.shortcut` resolving to a binary blob remains pinnable in the ordinary way.
 - Pinning a folder containing 3 Docs and 2 PDFs downloads 2 items and reports 3 skipped.
 - Export Copy of a document whose export stream exceeds the clause-18 ceiling by one byte leaves no file on
   disk and returns the specific 10 MB message, not the generic transfer error. (Written against the

@@ -157,9 +157,15 @@ no surface of its own.
    are nil when absent rather than defaulted. `contentType` is non-null in the protocol, so a Drive
    MIME type with no `UTType` mapping falls back to `.data` rather than crashing or dropping the
    row.
-10. `didEnumerateSearchResults:` is never called with more than `observer.maximumNumberOfResultsPerPage`
+10. **`didEnumerate(_:)`** — the Swift name; the ObjC selector `didEnumerateSearchResults:` is
+    `@available(swift, obsoleted: 3, renamed: "didEnumerate(_:)")` and will not compile from Swift.
+    The annotation lives in the framework's apinotes, not in the header text, so reading
+    `NSFileProviderSearch.h` alone shows the ObjC spelling and nothing else; the compiler is the
+    instrument that settles it. It is never called with more than
+    `observer.maximumNumberOfResultsPerPage`
     results in a single page enumeration; the extension slices its own batch to that bound before
-    delivering it.
+    delivering it. **This is the one loud failure in the feature** — exceeding that bound crashes the
+    extension process, where every other way this feature can be wrong is silent.
 11. The `nextPage` passed to `finishEnumeratingUpToPage:` is ≤ 500 bytes (the header's cap). Encode
     the Drive `nextPageToken` directly where it fits; **where it would not, reuse SCR-0005 clause 8**
     — persist the token in the shared store and put an opaque fixed-width key in the page. Ending
@@ -191,8 +197,17 @@ no surface of its own.
     resource where present (it is "only populated for items in shared drives") and the `myDrive`
     sentinel otherwise. It resolves through `item(for:request:)`.
 
-    Search `files.list` uses a `fields` mask of at least
-    `nextPageToken, incompleteSearch, files(id,name,mimeType,size,createdTime,modifiedTime,viewedByMeTime,parents,driveId,version,md5Checksum,headRevisionId,trashed)`.
+    Search `files.list` uses **SCR-0005's shared field mask**, not a narrower one of its own. The
+    mask needed to *resolve* an item and the mask needed to *persist* one are different, and this
+    clause writes `items` rows: a mask that omits `resourceKey`, `shared`/`ownedByMe` and the three
+    thumbnail fields (`thumbnailLink`, `thumbnailVersion`, `hasThumbnail`) produces rows that satisfy
+    every criterion here while SCR-0012 reads each of them as "no thumbnail" and SCR-0009 as
+    "not shared". `docs/plans/plan-SCR-0005.md` carries the contract and `spec-SCR-0001.md` the
+    consolidated column table; both say the same thing — **any writer of `items` sends the shared
+    mask**. Every field in it is free to request. An earlier form of this clause listed
+    `nextPageToken, incompleteSearch, files(id,name,mimeType,size,createdTime,modifiedTime,viewedByMeTime,parents,driveId,version,md5Checksum,headRevisionId,trashed)`,
+    which is correct for resolution and short for persistence; the search-specific additions
+    (`nextPageToken`, `incompleteSearch`) are added to the shared mask rather than replacing it.
 
     If the identifier is **absent** from the store, the extension inserts one `items` row — same
     `(domain_id, file_id)` key and the same version derivation as SCR-0005 clause 5 (and SCR-0011
@@ -265,11 +280,16 @@ no surface of its own.
     owns the enumerator. A domain whose credential is missing takes the R19 path rather than
     falling back to any other domain's credential.
 24. The `files.list` `pageSize` sent to Drive is `min(observer.maximumNumberOfResultsPerPage,
-    request.desiredNumberOfResults, driveMaxPageSize)`, floored at 1. Requesting more rows than the
+    request.desiredNumberOfResults, driveMaxPageSize)` where `driveMaxPageSize` is 1,000 — with
+    **a `desiredNumberOfResults` of zero or less dropped from the `min` entirely, not floored to 1**.
+    It is documented as a hint and "the extension may return more", so a non-positive value means
+    *no hint given*; flooring it to 1 turns "no preference" into a one-row page and makes every
+    search a page-at-a-time walk. Requesting more rows than the
     observer will accept spends quota on rows R10 then discards; `desiredNumberOfResults` is the
     header's own hint for exactly this and is otherwise unused by the spec. R10's slicing remains
     the backstop, because `maximumNumberOfResultsPerPage` is read per enumeration and may be
-    smaller than the page Drive already returned.
+    smaller than the page Drive already returned — and because exceeding it is the one failure in
+    this feature that is loud: it crashes the extension process.
 25. Ending an enumeration early because a page token would exceed the 500-byte bound (R11) is
     recorded in diagnostics as a distinct counter, not silently. The user-visible effect is a
     truncated result set, and it must be attributable.
@@ -314,7 +334,7 @@ not automatable in this repo's harness (`docs/TESTING.md` — the macOS lane is 
   zero-results refusal — never an expression that fails to round-trip.
 - **AC4** — A test drives the enumerator against a stub observer whose
   `maximumNumberOfResultsPerPage` is 10 with a stub Drive returning 50 rows, and asserts no single
-  `didEnumerateSearchResults:` call exceeds 10.
+  `didEnumerate(_:)` call exceeds 10.
 - **AC5** — A test asserts every emitted `nextPage` is ≤ 500 bytes **over a fixture that forces at
   least two pages**, so at least one non-`nil` `nextPage` is actually emitted; without that, an
   implementation that always finishes with `nil` emits no page at all and passes vacuously. A second
