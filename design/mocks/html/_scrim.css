@@ -139,6 +139,12 @@ figure.specimen { margin: 0; }
   flex: 1; min-width: 0; overflow: hidden;
   text-overflow: ellipsis; white-space: nowrap;
 }
+/* `.row .name` truncates to one line with an ellipsis, which is right for a filename
+   and wrong for a description. A row used as a definition list opts out. Caught on
+   `onboarding-scopes.html`, where three explanatory hints were silently ellipsised —
+   and the visual gate cannot see it, because there the ellipsis is intended. */
+.row .name.wrap { white-space: normal; overflow: visible; text-overflow: clip; }
+
 .row .meta {
   font-family: var(--mono); font-size: 10.5px; color: var(--muted);
   flex: none; font-variant-numeric: tabular-nums;
