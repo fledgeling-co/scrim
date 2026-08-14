@@ -183,13 +183,23 @@ no surface of its own.
 17. Search requests are counted against a per-domain token bucket sized in `files.list` quota
     units (assumption A4). When the bucket is empty the enumerator finishes the current page with
     no results rather than queueing.
-18. A Drive `403 userRateLimitExceeded` or `429` response ends the enumeration via
-    `finishEnumeratingWithError:` carrying `NSFileProviderError` code `serverUnreachable`
-    (`NSFileProviderError.Code.serverUnreachable`) — chosen because the condition is transient and
-    not the user's fault, and because `DESIGN.md:92` classes rate limiting as normal operation
-    rather than a fault. The specific code is a decision, not a header requirement; if the system
-    surfaces it as a user-visible error string, revisit before ship. The failure is recorded in
-    diagnostics as rate limiting (R21).
+18. A Drive `403 userRateLimitExceeded` or `429` is retried **once** inside
+    `enumerateSearchResults`, using SCR-0005 clause 23's backoff capped at the remaining debounce
+    window, then ends the page with **zero results** — R17's existing non-fault shape — and
+    increments the rate-limit diagnostics class (SCR-0001 clause 12 / SCR-0018). It does **not** call
+    `finishEnumeratingWithError:` and does **not** use `serverUnreachable`. Auth failures stay on R19
+    (`notAuthenticated`).
+
+    **An earlier draft surfaced `serverUnreachable` here and cited `DESIGN.md` as its reason, which
+    is the opposite of what that document says.** `DESIGN.md`: rate limiting, automatic eviction and
+    offline "are normal operation. Presenting them as errors generates support load for a system
+    working correctly." Every neighbouring spec already agrees — SCR-0005 clauses 23–24 back off and
+    "report no error to the system or the user", and SCR-0009 clause 8 excludes rate limiting from
+    needs-attention. The name is also simply false: nothing is unreachable when Drive answers with a
+    quota response. Note that SCR-0006 maps the same statuses to a transient class on a *different*
+    protocol whose header retries it; the search header explicitly does not — "The system will not
+    retry in case of an error" — so the same Drive status must be handled differently here, and
+    copying the fetch path's mapping is what produced this defect.
 19. An expired or unauthorised credential ends the enumeration via `finishEnumeratingWithError:`
     with `NSFileProviderError.Code.notAuthenticated`, and the search path does not itself trigger a
     re-auth prompt, present UI, or write to the credential store — re-auth is SCR-0002's path,
@@ -270,9 +280,12 @@ not automatable in this repo's harness (`docs/TESTING.md` — the macOS lane is 
   finishes with an empty page.
 - **AC9** — A test asserts an exhausted budget finishes the page with zero results and zero
   `files.list` calls.
-- **AC10** — A test asserts a stubbed 429 and a stubbed `403 userRateLimitExceeded` each finish via
-  `finishEnumeratingWithError:` with `NSFileProviderError.Code.serverUnreachable`, and that no
-  further page is requested.
+- **AC10** — A test asserts a stubbed `429` and a stubbed `403 userRateLimitExceeded` each retry
+  exactly once, then finish the page with **zero results and no error**, request no further page, and
+  increment the rate-limit diagnostics counter. It asserts specifically that
+  `finishEnumeratingWithError:` is **not** called and that `serverUnreachable` never appears —
+  presenting normal rate limiting as an error is the `DESIGN.md` violation R18 now forbids, and the
+  old criterion required it.
 - **AC11** — A test asserts a row with **no `size`** maps to a nil `documentSize`, and a row with no
   `createdTime` maps to a nil `creationDate` rather than a substituted date. The nil-when-absent
   mapping is unchanged, but **a Workspace-native row is no longer the right fixture for it**:
