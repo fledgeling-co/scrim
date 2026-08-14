@@ -15,7 +15,7 @@
 | SCR-0011 | Google Docs, Sheets and Slides | Ready for work |
 | SCR-0012 | Previews without downloading | Ready for work |
 | SCR-0013 | Finding cloud-only files | Running |
-| SCR-0014 | When Finder looks wrong | Running |
+| SCR-0014 | When Finder looks wrong | Merged |
 | SCR-0015 | Settle how recursive offline actually works | Ready for work |
 | SCR-0016 | Reclaiming disk, honestly | Ready for work |
 | SCR-0017 | Never overwrite | Ready for work |
