@@ -35,7 +35,82 @@ public protocol ExtensionStoring: StoreReading {
         message: String
     ) throws -> ErrorRecord
     func clearError(domainId: String, errorClass: ErrorClass, fileId: String?) throws
+    @discardableResult func recordRateLimited(
+        domainId: String,
+        message: String,
+        nextAttemptAt: Date
+    ) throws -> ErrorRecord
     func acknowledgeCommand(id: Int64, state: CommandState, acknowledgement: String?) throws
+    @discardableResult func applyEnumerationDelta(_ delta: EnumerationDelta) throws -> Int64
+    func addWorkingSetReason(domainId: String, fileId: String, reason: WorkingSetReason) throws
+    func removeWorkingSetReason(domainId: String, fileId: String, reason: WorkingSetReason) throws
+    func setPollInterval(domainId: String, seconds: Int) throws
+    func recordEnumerationProgress(
+        domainId: String,
+        addingRecords: Int64,
+        addingContainersKnown: Int64,
+        addingContainersEnumerated: Int64,
+        lastPageSize: Int?
+    ) throws
+    func persistChangeLogToken(domainId: String, scope: String, cursor: String) throws
+    @discardableResult func discardChangeLogToken(domainId: String, scope: String) throws -> Int64
+    func upsertPageCursor(_ cursor: PageCursorRecord) throws
+}
+
+/// One committed delta batch, in the shape the store can apply in a single transaction.
+///
+/// It exists so that the token advance, the row changes, the working-set changes and the journal
+/// entry all land together or not at all. Splitting them is the bug this type prevents: a token
+/// persisted without its rows re-reads as "already applied" and loses the changes permanently.
+public struct EnumerationDelta: Sendable, Equatable {
+    public var domainId: String
+    /// Items to insert or update. A trashed item is here, not in `deletions`: trashing is a
+    /// re-parent to the trash container, not a removal (`NSFileProviderItem.h`).
+    public var upserts: [Item]
+    /// `fileId`s Drive reports as permanently removed or no longer accessible.
+    public var deletions: [String]
+    /// Working-set reasons this batch grants and clears. SCR-0005 writes only `materialized`;
+    /// the removal is of one reason, never of the membership row set, so an item that is also
+    /// pinned stays in the set.
+    public var workingSetAdditions: [String]
+    public var workingSetRemovals: [String]
+    /// The change log this batch read, and the token to persist for it. Both nil for a batch that
+    /// came from somewhere other than `changes.list` (initial enumeration, say).
+    public var anchorScope: String?
+    public var anchorCursor: String?
+    /// Whether this batch belongs in the change journal and advances the anchor generation.
+    ///
+    /// **False for rows an enumeration discovered**, which is not a change anybody is behind on:
+    /// the enumerator handed those items to the system itself, through `didEnumerate`. Journaling
+    /// them would double the write volume of a first sync — 100,000 extra rows and the WAL growth
+    /// that comes with them — and would hand the system a fresh sync anchor for every page of a
+    /// crawl it was already watching.
+    public var recordsJournalEntries: Bool
+
+    public init(
+        domainId: String,
+        upserts: [Item] = [],
+        deletions: [String] = [],
+        workingSetAdditions: [String] = [],
+        workingSetRemovals: [String] = [],
+        anchorScope: String? = nil,
+        anchorCursor: String? = nil,
+        recordsJournalEntries: Bool = true
+    ) {
+        self.domainId = domainId
+        self.upserts = upserts
+        self.deletions = deletions
+        self.workingSetAdditions = workingSetAdditions
+        self.workingSetRemovals = workingSetRemovals
+        self.anchorScope = anchorScope
+        self.anchorCursor = anchorCursor
+        self.recordsJournalEntries = recordsJournalEntries
+    }
+
+    public var isEmpty: Bool {
+        upserts.isEmpty && deletions.isEmpty && workingSetAdditions.isEmpty
+            && workingSetRemovals.isEmpty
+    }
 }
 
 public final class ExtensionStore: ExtensionStoring {
@@ -361,5 +436,373 @@ public final class ExtensionStore: ExtensionStoring {
                 arguments: [state.rawValue, store.clock.now(), acknowledgement, id]
             )
         }
+    }
+
+    // MARK: - Enumeration (SCR-0005)
+
+    /// Clause 24 — while backing off, the extension records a rate-limited state and the time it
+    /// will next try, and **reports no error** to the system or the user. `rateLimited` is not a
+    /// fault (`ErrorClass.isFault` is false for it): during a large first sync this is the system
+    /// working correctly, and presenting it as a failure generates support load for nothing.
+    @discardableResult
+    public func recordRateLimited(
+        domainId: String,
+        message: String,
+        nextAttemptAt: Date
+    ) throws -> ErrorRecord {
+        let now = store.clock.now()
+        return try store.writeSyncState("recordRateLimited") { db in
+            let existing = try ErrorRecord.fetchOne(
+                db,
+                sql: """
+                    SELECT * FROM errors
+                    WHERE domain_id = ? AND error_class = ? AND IFNULL(file_id, '') = ''
+                    """,
+                arguments: [domainId, ErrorClass.rateLimited.rawValue]
+            )
+            if var record = existing {
+                record.occurrenceCount += 1
+                record.lastSeenAt = now
+                record.message = message
+                record.nextAttemptAt = nextAttemptAt
+                try record.update(db)
+                return record
+            }
+            var record = ErrorRecord(
+                domainId: domainId,
+                errorClass: .rateLimited,
+                message: message,
+                firstSeenAt: now,
+                lastSeenAt: now,
+                nextAttemptAt: nextAttemptAt
+            )
+            try record.insert(db)
+            return record
+        }
+    }
+
+    /// One delta batch, applied atomically, returning the generation it produced.
+    ///
+    /// **Everything in here has to commit together.** The change-log token, the item rows, the
+    /// working-set changes and the journal entries are one fact: "the store is now caught up to
+    /// this token". A token written without its rows re-reads on the next tick as work already
+    /// done, and the changes it covered are lost with no error anywhere — the failure mode this
+    /// method's shape exists to make unrepresentable.
+    ///
+    /// The journal entry for a deletion is written *before* the row goes, because it needs the
+    /// parent and the working-set membership the row is about to stop carrying.
+    @discardableResult
+    public func applyEnumerationDelta(_ delta: EnumerationDelta) throws -> Int64 {
+        let now = store.clock.now()
+        return try store.writeSyncState("applyEnumerationDelta") { db in
+            let status =
+                try SyncStatus.fetchOne(
+                    db,
+                    sql: "SELECT * FROM sync_status WHERE domain_id = ?",
+                    arguments: [delta.domainId]
+                ) ?? SyncStatus(domainId: delta.domainId, updatedAt: now)
+            let generation =
+                delta.recordsJournalEntries ? status.anchorGeneration + 1 : status.anchorGeneration
+
+            for fileId in delta.workingSetAdditions {
+                try WorkingSetMembership(
+                    domainId: delta.domainId,
+                    fileId: fileId,
+                    reason: .materialized,
+                    addedAt: now
+                ).upsert(db)
+            }
+            for fileId in delta.workingSetRemovals {
+                // One reason, never the row set: an item that is also pinned stays a member.
+                try db.execute(
+                    sql: """
+                        DELETE FROM working_set_membership
+                        WHERE domain_id = ? AND file_id = ? AND reason = ?
+                        """,
+                    arguments: [delta.domainId, fileId, WorkingSetReason.materialized.rawValue]
+                )
+            }
+
+            for item in delta.upserts {
+                var record = item
+                record.updatedAt = now
+                try record.upsert(db)
+                if delta.recordsJournalEntries {
+                    try Self.journal(
+                        db,
+                        domainId: delta.domainId,
+                        generation: generation,
+                        fileId: item.fileId,
+                        driveId: item.driveId,
+                        parentId: item.parentId,
+                        kind: .update,
+                        now: now
+                    )
+                }
+            }
+
+            for fileId in delta.deletions {
+                let existing = try Item.fetchOne(
+                    db,
+                    key: ["domain_id": delta.domainId, "file_id": fileId]
+                )
+                if delta.recordsJournalEntries {
+                    try Self.journal(
+                        db,
+                        domainId: delta.domainId,
+                        generation: generation,
+                        fileId: fileId,
+                        driveId: existing?.driveId,
+                        parentId: existing?.parentId,
+                        kind: .delete,
+                        now: now
+                    )
+                }
+                try db.execute(
+                    sql: "DELETE FROM items WHERE domain_id = ? AND file_id = ?",
+                    arguments: [delta.domainId, fileId]
+                )
+                try db.execute(
+                    sql: "DELETE FROM working_set_membership WHERE domain_id = ? AND file_id = ?",
+                    arguments: [delta.domainId, fileId]
+                )
+            }
+
+            if let scope = delta.anchorScope, let cursor = delta.anchorCursor {
+                try SyncAnchor(
+                    domainId: delta.domainId,
+                    scope: scope,
+                    anchorCursor: cursor,
+                    obtainedAt: now,
+                    isValid: true
+                ).upsert(db)
+            }
+
+            // Retention: an anchor pointing before this boundary can no longer be answered and is
+            // honestly expired. The window is generous because `syncAnchorExpired` makes the
+            // system drop its whole cache and re-enumerate from nil.
+            let oldestRetained = max(
+                0,
+                generation - Int64(StoreTuning.changeJournalRetainedGenerations)
+            )
+            if oldestRetained > status.oldestRetainedGeneration {
+                try db.execute(
+                    sql: "DELETE FROM change_journal WHERE domain_id = ? AND generation <= ?",
+                    arguments: [delta.domainId, oldestRetained]
+                )
+            }
+
+            var updated = status
+            updated.anchorGeneration = generation
+            updated.oldestRetainedGeneration = max(status.oldestRetainedGeneration, oldestRetained)
+            updated.updatedAt = now
+            try updated.upsert(db)
+            return generation
+        }
+    }
+
+    private static func journal(
+        _ db: Database,
+        domainId: String,
+        generation: Int64,
+        fileId: String,
+        driveId: String?,
+        parentId: String?,
+        kind: ChangeKind,
+        now: Date
+    ) throws {
+        let isMember =
+            try Int.fetchOne(
+                db,
+                sql: """
+                    SELECT COUNT(*) FROM working_set_membership
+                    WHERE domain_id = ? AND file_id = ?
+                    """,
+                arguments: [domainId, fileId]
+            ) ?? 0
+        var entry = ChangeJournalEntry(
+            domainId: domainId,
+            generation: generation,
+            fileId: fileId,
+            driveId: driveId,
+            parentId: parentId,
+            kind: kind,
+            inWorkingSet: isMember > 0,
+            recordedAt: now
+        )
+        try entry.insert(db)
+    }
+
+    /// Grants one reason. Idempotent — the same reason granted twice is one row.
+    public func addWorkingSetReason(
+        domainId: String,
+        fileId: String,
+        reason: WorkingSetReason
+    ) throws {
+        try store.writeSyncState("addWorkingSetReason") { db in
+            try WorkingSetMembership(
+                domainId: domainId,
+                fileId: fileId,
+                reason: reason,
+                addedAt: store.clock.now()
+            ).upsert(db)
+        }
+    }
+
+    /// Clears **one** reason. The item leaves the working set only when no reason remains, which
+    /// is the whole point of the reason column (clause 20).
+    public func removeWorkingSetReason(
+        domainId: String,
+        fileId: String,
+        reason: WorkingSetReason
+    ) throws {
+        try store.writeSyncState("removeWorkingSetReason") { db in
+            try db.execute(
+                sql: """
+                    DELETE FROM working_set_membership
+                    WHERE domain_id = ? AND file_id = ? AND reason = ?
+                    """,
+                arguments: [domainId, fileId, reason.rawValue]
+            )
+        }
+    }
+
+    /// The poll interval (clause 22).
+    ///
+    /// It is an extension-role write because there is no host-role settings write path in this
+    /// release: `HostStoring` declares `enqueue` and `purgeDomain` and nothing else, and AC9 holds
+    /// it there deliberately. When the settings surface ships it routes through the command queue
+    /// (R13) or adds its own host path; the half this feature owns is that the loop **re-reads**
+    /// this row every tick, so a change applies without a restart.
+    public func setPollInterval(domainId: String, seconds: Int) throws {
+        try store.writeSyncState("setPollInterval") { db in
+            try SyncSettings(
+                domainId: domainId,
+                pollIntervalSeconds: seconds,
+                updatedAt: store.clock.now()
+            ).upsert(db)
+        }
+    }
+
+    /// Clause 26/27 — counts as plain integers, plus the derived estimate and the flag saying it
+    /// is one. Nothing here is formatted; SCR-0008/SCR-0009 render these rows.
+    ///
+    /// The arguments are **increments**, not totals, and the arithmetic happens inside the
+    /// transaction. Several enumerators run concurrently in one extension process; a
+    /// read-then-write of a total would lose one of their contributions whenever two overlapped,
+    /// and the first-sync counter would silently run low.
+    public func recordEnumerationProgress(
+        domainId: String,
+        addingRecords: Int64,
+        addingContainersKnown: Int64,
+        addingContainersEnumerated: Int64,
+        lastPageSize: Int?
+    ) throws {
+        let now = store.clock.now()
+        try store.writeSyncState("recordEnumerationProgress") { db in
+            let existing =
+                try SyncStatus.fetchOne(
+                    db,
+                    sql: "SELECT * FROM sync_status WHERE domain_id = ?",
+                    arguments: [domainId]
+                ) ?? SyncStatus(domainId: domainId, updatedAt: now)
+            var updated = existing
+            updated.enumeratedCount = max(0, existing.enumeratedCount + addingRecords)
+            updated.containersKnown = max(0, existing.containersKnown + addingContainersKnown)
+            updated.containersEnumerated = max(
+                0,
+                existing.containersEnumerated + addingContainersEnumerated
+            )
+            updated.estimatedTotal = FirstSyncEstimate.total(
+                recordsEnumerated: updated.enumeratedCount,
+                containersKnown: updated.containersKnown,
+                containersEnumerated: updated.containersEnumerated
+            )
+            updated.totalIsEstimate = true
+            if let lastPageSize { updated.lastPageSize = lastPageSize }
+            updated.updatedAt = now
+            try updated.upsert(db)
+        }
+    }
+
+    /// Clause 13 — a change log's token, persisted on its own and **without** advancing the
+    /// generation. First run obtains one per log and persists it before any enumeration result is
+    /// reported; bumping the anchor generation for a token that carried no changes would hand the
+    /// system a new anchor for an empty batch.
+    public func persistChangeLogToken(domainId: String, scope: String, cursor: String) throws {
+        try store.writeSyncState("persistChangeLogToken") { db in
+            try SyncAnchor(
+                domainId: domainId,
+                scope: scope,
+                anchorCursor: cursor,
+                obtainedAt: store.clock.now(),
+                isValid: true
+            ).upsert(db)
+        }
+    }
+
+    /// Clause 17 — Drive rejected this log's token. The row goes, and every anchor handed out
+    /// before now becomes unanswerable, which is what makes the next `enumerateChanges` report
+    /// `syncAnchorExpired`.
+    ///
+    /// This is expensive on purpose: the system responds by dropping all of its
+    /// own cached data and re-enumerating from nil. It must therefore fire only on a genuine
+    /// rejection — a `400`/`404` whose body names the page token — and never on a transient fault.
+    @discardableResult
+    public func discardChangeLogToken(domainId: String, scope: String) throws -> Int64 {
+        let now = store.clock.now()
+        return try store.writeSyncState("discardChangeLogToken") { db in
+            try db.execute(
+                sql: "DELETE FROM sync_anchors WHERE domain_id = ? AND scope = ?",
+                arguments: [domainId, scope]
+            )
+            let status =
+                try SyncStatus.fetchOne(
+                    db,
+                    sql: "SELECT * FROM sync_status WHERE domain_id = ?",
+                    arguments: [domainId]
+                ) ?? SyncStatus(domainId: domainId, updatedAt: now)
+            var updated = status
+            updated.anchorGeneration = status.anchorGeneration + 1
+            // Every anchor at or below the previous generation is now strictly below this
+            // boundary, so the uniform expiry rule (`anchor.generation < oldestRetained`) covers
+            // a rejected token and a pruned journal with one comparison.
+            updated.oldestRetainedGeneration = updated.anchorGeneration
+            updated.updatedAt = now
+            try updated.upsert(db)
+            try db.execute(
+                sql: "DELETE FROM change_journal WHERE domain_id = ?",
+                arguments: [domainId]
+            )
+            return updated.anchorGeneration
+        }
+    }
+
+    public func upsertPageCursor(_ cursor: PageCursorRecord) throws {
+        try store.writeSyncState("upsertPageCursor") { db in
+            var record = cursor
+            record.createdAt = store.clock.now()
+            try record.upsert(db)
+        }
+    }
+}
+
+/// Clause 26's estimate, in one place so the derivation is inspectable rather than inlined.
+///
+/// No Drive endpoint returns a total item count (A6), so the estimate is the running count
+/// divided by the fraction of known containers already enumerated. It is written alongside a flag
+/// marking it an estimate, which is what lets the surface say "about".
+public enum FirstSyncEstimate {
+    public static func total(
+        recordsEnumerated: Int64,
+        containersKnown: Int64,
+        containersEnumerated: Int64
+    ) -> Int64? {
+        // Nothing enumerated yet: an estimate from a zero denominator would be an invented
+        // number, and a null is the honest answer the surface can render as "counting…".
+        guard containersEnumerated > 0, containersKnown > 0 else { return nil }
+        guard containersEnumerated < containersKnown else { return recordsEnumerated }
+        let fraction = Double(containersEnumerated) / Double(containersKnown)
+        return Int64((Double(recordsEnumerated) / fraction).rounded())
     }
 }

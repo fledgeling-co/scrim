@@ -46,6 +46,16 @@ public enum StoreTuning {
 
     /// Darwin notification name. Darwin names are a global namespace, so this is bundle-prefixed.
     public static let changeNotificationName = "app.scrim.syncstore.changed"
+
+    /// How many delta generations the change journal keeps (SCR-0005 clauses 15–18).
+    ///
+    /// An anchor pointing before the retained window gets `NSFileProviderErrorSyncAnchorExpired`,
+    /// which makes the system "drop all cached data and start the enumeration over starting with
+    /// sync anchor nil" (`NSFileProviderEnumerating.h`) — on a 100,000-item domain that is the
+    /// full-re-enumeration cascade. The window is therefore generous rather than tight: at the
+    /// default 30 s poll, one generation per tick with changes, 10,000 generations is a Mac that
+    /// has been offline for weeks.
+    public static let changeJournalRetainedGenerations = 10_000
 }
 
 public enum StoreConfiguration {

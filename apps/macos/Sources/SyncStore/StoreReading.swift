@@ -25,6 +25,14 @@ public protocol StoreReading: StoreBacked {
         -> [ErrorRecord]
     func commandPage(domainId: String, states: [CommandState], after: Int64?, limit: Int) throws
         -> [Command]
+    func workingSetReasons(domainId: String, fileId: String) throws -> Set<WorkingSetReason>
+    func workingSetPage(domainId: String, after: String?, limit: Int) throws -> [String]
+    func syncSettings(domainId: String) throws -> SyncSettings
+    func syncStatus(domainId: String) throws -> SyncStatus?
+    func changeJournalPage(domainId: String, afterGeneration: Int64, limit: Int) throws
+        -> [ChangeJournalEntry]
+    func pageCursor(domainId: String, cursorKey: String) throws -> PageCursorRecord?
+    func changeLogAnchors(domainId: String) throws -> [SyncAnchor]
 }
 
 extension StoreReading {
@@ -216,6 +224,123 @@ extension StoreReading {
             }
             sql += " ORDER BY id LIMIT \(limit)"
             return try Command.fetchAll(db, sql: sql, arguments: StatementArguments(arguments))
+        }
+    }
+
+    // MARK: - Enumeration (SCR-0005)
+
+    /// Every reason this item is in the working set. Empty means it is not a member — membership
+    /// is the disjunction, and clause 20's removal rule is "remove when no reason remains".
+    public func workingSetReasons(
+        domainId: String,
+        fileId: String
+    ) throws -> Set<WorkingSetReason> {
+        try store.read { db in
+            let raw = try String.fetchAll(
+                db,
+                sql: """
+                    SELECT reason FROM working_set_membership
+                    WHERE domain_id = ? AND file_id = ?
+                    """,
+                arguments: [domainId, fileId]
+            )
+            // An unrecognised reason from a newer build still counts toward membership, so it is
+            // not dropped silently: it is preserved in the row and simply not surfaced as a case.
+            return Set(raw.compactMap(WorkingSetReason.init(rawValue:)))
+        }
+    }
+
+    /// The working set for a domain, one page at a time, ordered by `file_id` (R19).
+    public func workingSetPage(
+        domainId: String,
+        after: String? = nil,
+        limit: Int = StoreTuning.defaultPageSize
+    ) throws -> [String] {
+        let limit = try Paging.validate(limit)
+        return try store.read { db in
+            var sql = "SELECT DISTINCT file_id FROM working_set_membership WHERE domain_id = ?"
+            var arguments: [DatabaseValueConvertible?] = [domainId]
+            if let after {
+                sql += " AND file_id > ?"
+                arguments.append(after)
+            }
+            sql += " ORDER BY file_id LIMIT \(limit)"
+            return try String.fetchAll(db, sql: sql, arguments: StatementArguments(arguments))
+        }
+    }
+
+    /// The poll interval, defaulted rather than optional: a domain with no row polls at
+    /// `SyncSettings.defaultPollIntervalSeconds`, which is what the mock's default says, and the
+    /// delta loop must never have to decide what "no setting" means.
+    public func syncSettings(domainId: String) throws -> SyncSettings {
+        try store.read { db in
+            try SyncSettings.fetchOne(
+                db,
+                sql: "SELECT * FROM sync_settings WHERE domain_id = ?",
+                arguments: [domainId]
+            ) ?? SyncSettings(domainId: domainId)
+        }
+    }
+
+    /// Optional, unlike `syncSettings`: "no status row" is a real state — nothing has enumerated
+    /// yet — and it is what `currentSyncAnchor` returns nil for (clause 12).
+    public func syncStatus(domainId: String) throws -> SyncStatus? {
+        try store.read { db in
+            try SyncStatus.fetchOne(
+                db,
+                sql: "SELECT * FROM sync_status WHERE domain_id = ?",
+                arguments: [domainId]
+            )
+        }
+    }
+
+    /// Journal entries recorded **after** `afterGeneration`, oldest first. Bounded, so
+    /// `enumerateChanges` pages with `moreComing: true` rather than composing one huge batch
+    /// (clause 15).
+    public func changeJournalPage(
+        domainId: String,
+        afterGeneration: Int64,
+        limit: Int = StoreTuning.defaultPageSize
+    ) throws -> [ChangeJournalEntry] {
+        let limit = try Paging.validate(limit)
+        return try store.read { db in
+            try ChangeJournalEntry.fetchAll(
+                db,
+                sql: """
+                    SELECT * FROM change_journal
+                    WHERE domain_id = ? AND generation > ?
+                    ORDER BY generation, id
+                    LIMIT \(limit)
+                    """,
+                arguments: [domainId, afterGeneration]
+            )
+        }
+    }
+
+    public func pageCursor(domainId: String, cursorKey: String) throws -> PageCursorRecord? {
+        try store.read { db in
+            try PageCursorRecord.fetchOne(
+                db,
+                sql: "SELECT * FROM page_cursors WHERE domain_id = ? AND cursor_key = ?",
+                arguments: [domainId, cursorKey]
+            )
+        }
+    }
+
+    /// Every change-log token row for a domain — the user log plus one per shared drive
+    /// (clause 18). Bounded by the number of shared drives an account can see, which is why this
+    /// one is not paged.
+    public func changeLogAnchors(domainId: String) throws -> [SyncAnchor] {
+        try store.read { db in
+            try SyncAnchor.fetchAll(
+                db,
+                sql: """
+                    SELECT * FROM sync_anchors
+                    WHERE domain_id = ? AND scope LIKE 'changes:%'
+                    ORDER BY scope
+                    """,
+                arguments: [domainId]
+            )
         }
     }
 }
