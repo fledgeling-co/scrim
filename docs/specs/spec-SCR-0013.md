@@ -243,11 +243,24 @@ no surface of its own.
     (`docs/TESTING.md` harness map); the protocol conformance is a thin shell over them.
 21. Search activity is recorded in the existing diagnostics counters as query count and quota
     units spent, with the query string itself never logged.
-22. Every `NSFileProviderDomain` the app registers on macOS 26+ sets `supportsStringSearchRequest`
-    to `true` before or at registration; the property defaults to `NO` and the feature is inert
-    without it. Domains registered by an earlier build must reach the same state on upgrade — the
-    mechanism is EQ1, and until EQ1 is answered this requirement is not implementable for existing
-    installs.
+22. On macOS 26+, every `NSFileProviderDomain` is constructed with
+    `supportsStringSearchRequest = true` **before the first
+    `NSFileProviderManager.add(_:)`**. The property defaults to `NO`, and conformance without it is a
+    silent no-op — search that looks like it works and simply finds nothing.
+
+    **Re-`add` is not a migration path for this flag.** `NSFileProviderManager.h`: *"If a domain with
+    the same identifier already exists, `addDomain` will update the display name and hidden state of
+    the domain and succeed."* That list is exhaustive and does not include this property. Mutating it
+    on a fetched domain does nothing either, since SCR-0004 already records that
+    `NSFileProviderDomain` is an immutable snapshot. So an earlier draft's "domains registered by an
+    earlier build must reach the same state on upgrade" named a mechanism that does not exist.
+
+    **Construction is SCR-0004's**, which owns the factory and every `add` call site (its A3 forbids
+    the extension from calling `add` at all). This spec's AC21 asserts the factory sets the flag; it
+    does not introduce a second registration path. A domain already registered without it stays inert
+    until the next genuine remove-and-re-add — account removal, or SCR-0004's repair path — and **this
+    spec never removes a live domain to flip it**, which would be a destructive operation performed to
+    enable a search feature.
 23. The `files.list` call for a search is issued with the OAuth credential bound to the domain that
     owns the enumerator. A domain whose credential is missing takes the R19 path rather than
     falling back to any other domain's credential.

@@ -111,7 +111,12 @@ No "current account" concept may exist anywhere in the product.
    asserts it and refuses to construct otherwise, so an identifier from a future non-UUID source
    cannot reach `addDomain` unchecked.
 4. Domains are constructed with `NSFileProviderDomain(identifier:displayName:)` — the replicated
-   initialiser. The non-replicated `pathRelativeToDocumentStorage` initialiser is not used.
+   initialiser. **On macOS 26+ the factory also sets `supportsStringSearchRequest = true` before the
+   first `add`** (SCR-0013 R22): the property defaults to `NO`, `addDomain` updates only display name
+   and hidden state on a re-add, and the class is an immutable snapshot — so this is the only moment
+   it can be set, and without it SCR-0013 ships a search that finds nothing. Clause 8's
+   `displayName` re-add must still set the flag on the object it passes, and must not be read as
+   evidence that `add` applied it. The non-replicated `pathRelativeToDocumentStorage` initialiser is not used.
 5. `displayName` is the account email address (e.g. `luke@rhodes.gg`). `finder-sidebar-location.html`
    draws the sidebar row as "Scrim — luke@rhodes.gg"; that mock is our design intent, and **no
    evidence in the corpus or the SDK establishes how macOS composes the visible string from
