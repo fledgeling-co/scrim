@@ -97,6 +97,10 @@ public final class ActionViewController: FPUIActionExtensionViewController {
         Task { [weak self] in
             let client = PinPreflightClient(
                 transport: FileProviderPinPreflightTransport(
+                    // `NSFileProviderManager(for:)` resolves by identifier, and the extension
+                    // context hands this process an identifier rather than a domain — so the
+                    // domain value is reconstructed around it. The display name is cosmetic here
+                    // and is never shown.
                     domain: NSFileProviderDomain(
                         identifier: domain,
                         displayName: services.domainId

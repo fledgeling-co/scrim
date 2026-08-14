@@ -1,7 +1,7 @@
 # spec-SCR-0019 — Keep Offline, for real: the shipping pin set
 
 **ID:** SCR-0019 · **Surface:** macos · **Pipeline:** native / device-gated · **Priority:** P0
-**Status:** Triaged — ready to plan
+**Status:** In Review — built 2026-08-15 (see Progress)
 **Brief:** `docs/features-to-triage/consumed/SCR-0019-shipping-pin-set.md`
 **Mocks:** `design/mocks/html/menubar-pinned-roots.html`, `finder-preflight-alert.html`,
 `settings-offline.html` (kept-offline list only — see "Where the mock cannot be built as drawn")
@@ -503,3 +503,93 @@ that must have changed. A criterion that would pass against an empty pin set is 
   discipline and short-transaction rule are what keep that safe, and clause 12's
   transition-with-work transaction must not be read as licence to hold a transaction open across a
   File Provider callback (SCR-0001 R15).
+
+## Progress — built 2026-08-15
+
+**Status:** In Review · branch `scr-0019-keep-offline` · gate green.
+`pnpm install --frozen-lockfile` + `turbo run typecheck build --force` → 5/5 tasks, **0 cached**
+(the cache is defeated deliberately; a replayed `typecheck` proves nothing about this diff).
+`swift build` + `swift test` → **Executed 1030 tests, with 57 tests skipped and 0 failures**,
+against a baseline measured in this worktree before any code was written (`d994a6e`) of
+**992 / 54 / 0**. The 38 new tests are this feature's; the 3 new skips are `PinDeviceLaneTests`.
+No test present at the baseline is absent here.
+
+### Before this merges: the migration number is taken
+
+This branch is cut from `d994a6e`, where the head schema was **v5**, so its migration is
+`registerV6`. Main has since moved and **already has a `registerV6`** (SCR-0017's). Two migrations
+sharing an identifier is not a merge nuisance — it is a corrupt sequence: two databases both
+recording `user_version = 6` would carry different schemas depending on which build created them,
+which is the exact failure `Migrations.swift` documents against `registerV1`. The number is decided
+by landing order, so **renumber this one at merge**. Five sites, all greppable:
+
+1. `SchemaVersion.head`
+2. the `registerV6(&migrator)` call in `migrator()`
+3. `registerV6`'s declaration and its `setSchemaVersion(db, 6)`
+4. `Migrations.v6PinMembershipStates` — the frozen literal's name
+5. `PinMembershipStateTests` — the `XCTAssertEqual(version, 6, ...)` assertion and the two
+   references to `v6PinMembershipStates`
+
+Nothing else in the feature reads the number.
+
+### Where it lives
+
+| Layer | Files |
+| --- | --- |
+| Schema (SCR-0001's rules) | `Migrations.registerV6` — `pin_membership.state` / `byte_size` / `state_changed_at`, the CHECK frozen as `v6PinMembershipStates`, plus `pin_membership_on_domain_state` |
+| Store surface | `Sources/SyncStore/PinModels.swift` (`PinMembershipState`, `PinTransitionOrigin`, `PinMembershipTransition`, `PinRootProgress`) and `PinStore.swift` (`applyPinRoot`, `clearPinRoot`, `addPinMembers`, `advancePinMembership`, the reads) |
+| Pin engine | `Sources/AppCore/Pins/` — `PinEngine`, `FillRun`, `MaterializationReconciler`, `PinAdoption`, `FillClassifier`, `ContentPolicyResolver`, `PinnableSize`, `PinFillBounds`, `PinSeams`, `FileProviderPinSeams`, `PinPreflightService` |
+| Emit path | `EnumeratedItem.contentPolicy` + the `isPinRoot` input; `DriveEnumerator.decorated` reads `pins` once per page |
+| Growth | `DeltaLoop` adopts each applied batch into the roots covering its parents (R15) |
+| FPUI | `ActionViewController` — the selection's `isPinned` now reads `pin_membership`, the pre-flight's figures are recursive, and `refinePreflight` replaces the floor with the vended service's exact figure |
+
+### Acceptance criteria
+
+| AC | State | Where |
+| --- | --- | --- |
+| AC1 the three content-policy cases | met | `ContentPolicyTests` — three *distinct* values, asserted through `DriveEnumerator.decorated`, and the former pin root answers `.inherited` after an unpin so the eager value cannot be a constant |
+| AC2 one signal, working set, after the membership write | met | `PinEngineTests` — the store is read *inside* the signal call, because reading it afterwards passes against an implementation that signalled first |
+| AC3 `pinnableSize` vs pinned occupancy | met | `PinnableSizeTests` — manifest totals written by hand (A2), and the two figures required to differ |
+| AC4 paired block threshold | met | `PinEngineTests` — the blocked branch's zeros asserted against the confirmed branch's counts |
+| AC5 paired cancel | met | `PinEngineTests` — unconfirmed warn writes nothing; confirming the same selection writes, in the same test |
+| AC6 3,000-item aggregate | met | `PinEngineTests` — no single item near the threshold, the aggregate over it, both branches against the computed figure |
+| AC7 discovery through the system | met | `FillRunTests` — the fake fails the test on an unrequestable identifier rather than returning an error the engine could swallow |
+| AC8 `materialized` only from the system | met | `MaterializationReconcilerTests` — written as the negative; the store *refuses* a `.fill` transition into `materialized`, so the rule survives a rearrangement of the engine |
+| AC9 durable resume | met | `FillRunTests` — a fresh handle over the same store file, no regression from a terminal state, and per-identifier request counts across both lifetimes |
+| AC10 survives a reboot | **[device] unrun** | `PinDeviceLaneTests` — skipped with what it needs; the durable half is AC9 |
+| AC11 reserve floor | met | `FillRunTests` — the pause is a state and writes no error row; a second test proves the item's own size is counted against the floor |
+| AC12 Workspace docs leave both sides | met | `FillRunTests` — Complete with a skip count of 1, plus the control whose denominator is one larger |
+| AC13 overlapping pins | met | `PinEngineTests` and `PinMembershipStateTests` — both categories non-zero, asserted separately |
+| AC14 `clearPin` ordering | met | `PinEngineTests` — one ordering log; the local bytes fixture is untouched |
+| AC15 growth after the pin | met | `FillRunTests` — both halves in one test |
+| AC16 progress is counted | met | `PinProgressTests` — 412/980, a growing denominator, and nil rather than 0 for a root with no enumeration. No assertion reads `globalProgress` |
+| AC17 host-role command path | met | `PinEngineTests` (runtime) and `scripts/check-host-role-negative-compile.sh` (compile) — the fixture now also names the four pin-set writers |
+| AC18 non-evictable on device | **[device] unrun** | `PinDeviceLaneTests` — and the skip records that `nonEvictableChildren` names offenders by URL and is capped, so the assertion must be about refusal rather than about a complete list |
+
+### Where the build diverges from the plan, and why
+
+- **The transition table lives in `SyncStore`, not `AppCore/Pins`.** The plan put
+  `PinMembershipState` in the engine; it is enforced at the single write point instead, which is
+  what makes "a fill cannot write `materialized`" a property of the store rather than a rule call
+  sites are asked to remember. `AppCore/Pins/FillClassifier.swift` holds the part that is genuinely
+  the fill's: which state a newly discovered member starts in.
+- **Exactness is earned by the walk, not read from a coverage record.** A3 assumed SCR-0005 would
+  record per-container enumeration coverage. It does not — `sync_status` counts containers for the
+  whole domain — and a folder with no child rows is indistinguishable from one nobody listed. So
+  `PinnableSize` marks a figure exact only when its bounded walk completed, and `StorePinnableSize`
+  is *always* a floor. This is the stricter of the two readings.
+- **Discovery adopts children of folders in `requested` or `materialized`.** Only `requested` is a
+  race with reconciliation: the system reports a folder materialized once its contents are listed,
+  so a reconciliation landing between two fill passes would move the folder out of `requested` and
+  its children would never be adopted — a pinned folder that quietly covers nothing.
+- **`prepare(forAction:)` shows the floor first and refines it.** R26's exact figure comes over XPC
+  and the framework entry point is synchronous, so the sheet goes up with the store's recursive
+  floor and is replaced when the service answers. An unreachable service leaves the floor, which is
+  the fallback R26 already names.
+
+### What a reviewer should not read as covered
+
+A green suite here is not evidence that the marketed row is true (R-f). Everything above runs
+against fakes: that `contentPolicy` is read by the system at all, that it prevents eviction, and
+that the commitment survives a reboot are AC18 and AC10, and both are unrun. The XPC service's
+reply-block shape (four scalars) also compiles but has never carried a message.

@@ -4,6 +4,15 @@
 **Decisions:** `docs/reviews/decisions-SCR-0015.md` · **Ships in:** SCR-0019, not here
 **Status: NO ARM NAMED — the measurement has not been performed.** Updated 2026-08-15.
 
+> **What SCR-0019 built while this stayed unmeasured.** Both halves, per its D1: the declarative
+> policy for retention (the only mechanism that prevents eviction, so it ships whatever a run
+> concludes) *and* its own durable fill. The bet is not symmetric — betting on the policy alone and
+> being wrong ships a marketed row that does nothing, while betting the other way costs redundant
+> work that is idempotent, because SCR-0019 clause 13 takes materialization from the system's own
+> materialized set and an item already materialized is never requested. A surprising yes to gate
+> zero therefore makes the fill redundant; it does not make it wrong, and it does not remove it.
+> The arms' *speed* comparison is still unmeasured and still device-gated.
+
 ## The state, first
 
 This document exists so that the answer, when it arrives, has somewhere to live that is not a

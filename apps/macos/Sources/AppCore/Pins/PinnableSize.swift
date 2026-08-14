@@ -112,6 +112,11 @@ public struct PinnableSize: PinnableSizing, @unchecked Sendable {
         var pages = 0
         var isExact = true
         var queue = [root]
+        // Drive still returns several parents for legacy data, so a subtree is a graph rather than
+        // a tree and a walk without this can revisit a folder forever. A6's bounds would stop it,
+        // but they would stop it *having spent the whole budget going in circles* and then report
+        // the result as a floor — a wrong figure wearing an honest label.
+        var seen: Set<String> = [root]
         let deadline = clock.now().addingTimeInterval(wallClock)
         let driveId = rootRow?.driveId
 
@@ -145,7 +150,7 @@ public struct PinnableSize: PinnableSizing, @unchecked Sendable {
                 if page.incompleteSearch { isExact = false }
                 for file in page.files where !file.trashed {
                     if file.isFolder {
-                        queue.append(file.id)
+                        if seen.insert(file.id).inserted { queue.append(file.id) }
                     } else if file.isWorkspaceNative {
                         docs += 1
                     } else {
