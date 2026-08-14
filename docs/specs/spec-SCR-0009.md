@@ -16,9 +16,10 @@ the protocol refines `NSFileProviderItem`, so the conformance and the `decoratio
 the item, not on `NSFileProviderReplicatedExtension` — and declare the matching decorations in the
 extension's `Info.plist`, backed by one custom badge UTI each. The decorations cover exactly the
 states macOS does not model itself: **kept offline**, **needs attention**, and (conditionally, see
-clause 12) **shared**. Cloud-only, downloading and on-this-Mac get no custom badge; they are conveyed
-by returning correct `isDownloaded` / `isDownloading` / `isUploading` and letting Finder draw what it
-elects to draw.
+clause 12) **shared**. Cloud-only, downloading and on-this-Mac get no custom badge: cloud-only and
+downloading are inferred by the system from the `fetchContents` path (the header ignores
+`isDownloaded` / `isDownloading` on a replicated extension — clause 5), `isUploading` / `isUploaded`
+remain live and are returned, and Finder draws what it elects to draw.
 
 The whole feature is shaped by one framework limit: macOS displays **only the first decoration in each
 category** (`Badge`, `Sharing`, `FolderBadge`). Kept-offline and needs-attention both want the `Badge`
@@ -35,8 +36,11 @@ slot, so the item must resolve to a single winner before it returns anything, an
   WWDC21 ("You provide custom artwork for the decorations via a UTType declared in your app"). Artwork is
   never an image path.
 - Same section: "It only displays the first `Badge` image" — and likewise for `Sharing` and `FolderBadge`.
-  Same section again recommends reserving the custom budget for states the system does not model, since
-  cloud-only and downloading come free from `isDownloaded`/`isDownloading`.
+  Same section again recommends reserving the custom budget for states the system does not model. Note
+  that its stated reason — that cloud-only and downloading "come free from
+  `isDownloaded`/`isDownloading`" — is wrong for our extension type: the header ignores both on a
+  replicated extension and infers them from `fetchContents` instead (clause 5). The *recommendation*
+  survives; the mechanism it cites does not.
 - **Corroboration is weaker than it looks.** `docs/deep-research/openai-gpt56.md` §1.9 states the same
   three categories and the same first-only rule, but cites the *same* Apple page
   (`developer.apple.com/documentation/fileprovider/nsfileprovideritemdecorating`) that `claude-local.md`
@@ -230,8 +234,10 @@ rule, and each is a gate a human runs and records, not a claim anyone may mark d
   specifically is the point — a UTI declared only in the host app is R4's silent failure and would pass a
   bundle-agnostic check.
 - **AC6** — Guards clause 5, restated as something a test can reach: for every combination of
-  `isDownloaded` / `isDownloading` / `isUploading` with the item absent from the pin set and carrying no
-  clause-8 error, the resolver returns an empty decoration array. Plus a static assertion that the set of
+  `isUploading` / `isUploaded` and of materialization state, with the item absent from the pin set and
+  carrying no clause-8 error, the resolver returns an empty decoration array. (`isDownloaded` /
+  `isDownloading` are deliberately not among the inputs — the system ignores them here, so varying
+  them would prove nothing.) Plus a static assertion that the set of
   identifiers the resolver can emit is exactly the set clause 2 declares. (The previous wording asserted
   that no identifier "maps to" those states; no artifact carries such a mapping, so nothing could have
   been asserted.)
