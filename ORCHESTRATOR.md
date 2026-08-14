@@ -67,8 +67,8 @@ stalling the fleet.
 | ID | Title | Category | Depends on | Deep research | Mock | Lane | Worktree/branch | Status | Notes / outcome |
 |---|---|---|---|---|---|---|---|---|---|
 | SCR-0001 | The durable store both processes share | ready-for-work | — | openai-gpt56.md, claude-local.md | — | opus | wf_907b51c1-a4f (worktree) | Running | spec: `docs/features-to-triage/SCR-sync-state-store.md` |
-| SCR-0002 | Google sign-in and shared token storage | ready-for-work | — | claude-local.md, openai-gpt56.md | design/mocks/html/onboarding-connect.html | opus | wf_907b51c1-a4f (worktree) | Ready for work | spec: `docs/features-to-triage/SCR-drive-oauth-keychain.md` |
-| SCR-0003 | Port the marketing page into apps/web | ready-for-work | — | — | design/mocks/html/marketing-hero.html | opus | wf_907b51c1-a4f (worktree) | Ready for work | spec: `docs/features-to-triage/SCR-marketing-site.md` |
+| SCR-0002 | Google sign-in and shared token storage | ready-for-work | — | claude-local.md, openai-gpt56.md | design/mocks/html/onboarding-connect.html | opus | wf_907b51c1-a4f (worktree) | Running | spec: `docs/features-to-triage/SCR-drive-oauth-keychain.md` |
+| SCR-0003 | Port the marketing page into apps/web | ready-for-work | — | — | design/mocks/html/marketing-hero.html | opus | wf_907b51c1-a4f (worktree) | Running | spec: `docs/features-to-triage/SCR-marketing-site.md` |
 | SCR-0004 | Finder location per Google account | ready-for-work | SCR-0002 | claude-local.md, openai-gpt56.md | design/mocks/html/finder-sidebar-location.html | opus | — | Ready for work | spec: `docs/features-to-triage/SCR-fileprovider-domain-lifecycle.md` |
 | SCR-0005 | Listing Drive and tracking changes | ready-for-work | SCR-0004, SCR-0001 | claude-local.md, openai-gpt56.md | — | opus | — | Ready for work | spec: `docs/features-to-triage/SCR-enumeration-and-sync-anchor.md` |
 | SCR-0006 | Opening a cloud-only file | ready-for-work | SCR-0005 | claude-local.md | design/mocks/html/finder-item-states.html | opus | — | Ready for work | spec: `docs/features-to-triage/SCR-fetch-contents-materialization.md` |
