@@ -6,7 +6,7 @@
 | SCR-0002 | Google sign-in and shared token storage | Merged |
 | SCR-0003 | Port the marketing page into apps/web | Merged |
 | SCR-0004 | Finder location per Google account | Merged |
-| SCR-0005 | Listing Drive and tracking changes | Running |
+| SCR-0005 | Listing Drive and tracking changes | Merged |
 | SCR-0006 | Opening a cloud-only file | Ready for work |
 | SCR-0007 | Saving, creating, moving and deleting | Ready for work |
 | SCR-0008 | The menu bar control plane | Merged |
