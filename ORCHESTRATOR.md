@@ -63,6 +63,31 @@ Holding pen (external deps / needs input): none at fleet start. `SCR-0002` will 
 Google OAuth client-id decision that only the owner can make; park it there rather than
 stalling the fleet.
 
+### Seam ownership across the remaining plans
+
+Run `scripts/plan-collision-check.sh` on a wave's plans before dispatching it — that is what
+catches the failure SCR-0004 and SCR-0008 shipped, where both declared `DomainManaging` and
+`DomainSnapshot`, each compiled alone, and only the union failed. Over all eleven unbuilt plans it
+flags fourteen names; every one resolved to a stated owner on 2026-08-15, recorded here so a later
+wave does not re-derive it:
+
+| Seam | Declared by | Consumed by |
+|---|---|---|
+| `ContentFetcher` | SCR-0006 | SCR-0012 (extends it for the interactive-fetch count) |
+| `StagingLocation`, `WorkspaceContentProviding` | SCR-0006 | SCR-0011 (clause 9 is the real implementation of the protocol 0006 reserves) |
+| `CloneStore`, `DriveWriting`, `LocalChangeCoordinator`, `TransferJournal` | SCR-0007 | SCR-0017 |
+| `DecorationSource` | SCR-0009 | SCR-0017 (fills the conflict leg 0009 left as a seam) |
+| `CopyLint` | SCR-0008 (merged) | SCR-0016, SCR-0017 |
+| `CommandName` | **SCR-0001** (merged, closed enum) | SCR-0016 adds `freeUpSpace`; SCR-0017 adds `keepMine`/`keepTheirs`; SCR-0019 adds `pinRoot`/`unpinRoot` |
+
+`CommandName` is the one to watch: three separate items widen one closed enum in one merged file.
+That is a textual conflict the serialized rebase resolves, not a compile ambiguity — but putting two
+of them in the same wave buys a guaranteed conflict for no schedule, so **do not schedule SCR-0016
+and SCR-0017 together**. All four cases are listed in `spec-SCR-0001.md`'s consolidated table, which
+is where a new one goes.
+
+The remaining flags are SDK constants and the extension's target name, and are noise.
+
 ## Ledger
 | ID | Title | Category | Depends on | Deep research | Mock | Lane | Worktree/branch | Status | Notes / outcome |
 |---|---|---|---|---|---|---|---|---|---|
