@@ -42,22 +42,27 @@ final class MigrationTests: StoreTestCase {
 
     // MARK: - AC2 — the fixture mechanism, proven
 
-    /// AC2's synthetic two-version case: capture a fixture at v1, add a v2 migration, migrate the
-    /// captured fixture forward, assert its rows survived.
+    /// AC2's synthetic two-version case: capture a fixture at v1, add a migration one past head,
+    /// migrate the captured fixture forward, assert its rows survived.
     ///
     /// The fixture is written to disk and reopened rather than kept in memory, because the thing
     /// under test is whether a *stored* database from an older version can be carried forward.
+    ///
+    /// The added migration is `head + 1` rather than a hardcoded 2: registering an identifier the
+    /// real migrator already owns is a duplicate-registration trap, so this test would have had to
+    /// be rewritten every time a migration shipped. It is the *mechanism* under test and the
+    /// mechanism does not care which number it is.
     func testCapturedFixtureMigratesForwardPreservingRows() throws {
         let fixtureURL = directory.appendingPathComponent("fixture-v1.sqlite")
         try MigrationFixtures.materialise(version: 1, at: fixtureURL)
 
-        // A v2 migration layered on the real migrator — the shape a future schema change takes.
+        let next = SchemaVersion.head + 1
         var migrator = Migrations.migrator()
-        migrator.registerMigration(SchemaVersion.migrationIdentifier(2)) { db in
+        migrator.registerMigration(SchemaVersion.migrationIdentifier(next)) { db in
             try db.alter(table: "items") { t in
                 t.add(column: "starred", .boolean).notNull().defaults(to: false)
             }
-            try db.execute(sql: "PRAGMA user_version = 2")
+            try db.execute(sql: "PRAGMA user_version = \(next)")
         }
 
         let pool = try DatabasePool(
@@ -80,7 +85,7 @@ final class MigrationTests: StoreTestCase {
         }
 
         XCTAssertEqual(after, before, "migrating forward must preserve every row (AC2)")
-        XCTAssertEqual(version, 2, "the recorded version must move to the new head")
+        XCTAssertEqual(version, next, "the recorded version must move to the new head")
         XCTAssertTrue(hasNewColumn, "the v2 migration must actually have run")
     }
 
@@ -114,14 +119,15 @@ final class MigrationTests: StoreTestCase {
     /// A migration that fails leaves the database at its prior version.
     func testFailedMigrationLeavesThePriorVersionIntact() throws {
         let fixtureURL = directory.appendingPathComponent("rollback.sqlite")
-        try MigrationFixtures.materialise(version: 1, at: fixtureURL)
+        try MigrationFixtures.materialise(version: SchemaVersion.head, at: fixtureURL)
 
+        let next = SchemaVersion.head + 1
         var migrator = Migrations.migrator()
-        migrator.registerMigration(SchemaVersion.migrationIdentifier(2)) { db in
+        migrator.registerMigration(SchemaVersion.migrationIdentifier(next)) { db in
             try db.alter(table: "items") { t in
                 t.add(column: "starred", .boolean).notNull().defaults(to: false)
             }
-            try db.execute(sql: "PRAGMA user_version = 2")
+            try db.execute(sql: "PRAGMA user_version = \(next)")
             throw MigrationFixtures.DeliberateFailure()
         }
 
@@ -140,9 +146,100 @@ final class MigrationTests: StoreTestCase {
                 try MigrationFixtures.rowCounts(db)
             )
         }
-        XCTAssertEqual(version, 1, "a failed migration must leave the prior version (R14)")
+        XCTAssertEqual(
+            version,
+            SchemaVersion.head,
+            "a failed migration must leave the prior version (R14)"
+        )
         XCTAssertFalse(hasNewColumn, "a failed migration must not leave half its schema behind")
         XCTAssertGreaterThan(counts["items"] ?? 0, 0)
+    }
+
+    // MARK: - v2 — SCR-0009's `attention` reason
+
+    /// The migration is only worth anything if a database that already exists at v1 ends up able
+    /// to hold the new reason. A fresh database proves nothing here: `registerV1` and `registerV2`
+    /// both run, so it would be green even if v2 did nothing at all.
+    func testV1DatabaseGainsTheAttentionReasonAndKeepsItsRows() throws {
+        let fixtureURL = directory.appendingPathComponent("reasons-v1.sqlite")
+        try MigrationFixtures.materialise(version: 1, at: fixtureURL)
+
+        let pool = try DatabasePool(
+            path: fixtureURL.path,
+            configuration: StoreConfiguration.makeConfiguration(label: "reasons")
+        )
+        defer { try? pool.close() }
+
+        // The positive control: at v1 the CHECK rejects it, so a v2 that forgot to rebuild the
+        // table cannot pass the assertion below by accident.
+        let before = try pool.read { db in try MigrationFixtures.rowCounts(db) }
+        try pool.write { db in
+            XCTAssertThrowsError(
+                try db.execute(
+                    sql: """
+                        INSERT INTO working_set_membership (domain_id, file_id, reason, added_at)
+                        VALUES (?, ?, 'attention', ?)
+                        """,
+                    arguments: [TestData.domain, "fixture-item", "2026-08-15T00:00:00Z"]
+                ),
+                "v1's CHECK must reject 'attention' — otherwise v2 is unnecessary"
+            )
+        }
+
+        try Migrations.migrator().migrate(pool)
+
+        try pool.write { db in
+            try WorkingSetMembership(
+                domainId: TestData.domain,
+                fileId: "fixture-item",
+                reason: .attention
+            ).insert(db)
+        }
+
+        let (version, reasons, after) = try pool.read { db in
+            (
+                try Migrations.recordedSchemaVersion(db),
+                try Set(
+                    String.fetchAll(
+                        db,
+                        sql: "SELECT reason FROM working_set_membership WHERE file_id = ?",
+                        arguments: ["fixture-item"]
+                    )
+                ),
+                try MigrationFixtures.rowCounts(db)
+            )
+        }
+        XCTAssertEqual(version, 2)
+        XCTAssertEqual(
+            reasons,
+            ["materialized", "attention"],
+            "the pre-existing reason must survive the rebuild alongside the new one"
+        )
+        // Every other table is untouched; only working_set_membership gains a row.
+        var expected = before
+        expected["working_set_membership"] = (before["working_set_membership"] ?? 0) + 1
+        XCTAssertEqual(after, expected, "the rebuild must not drop a row from any table")
+    }
+
+    /// The rebuild drops the old table, and SQLite drops its triggers with it. A guarded table
+    /// that stopped rejecting writes to a purged domain is SCR-0001 clause 4a's race with nothing
+    /// left to catch it — and it would look exactly like a healthy schema.
+    func testTheRebuiltTableStillRejectsWritesToATombstonedDomain() throws {
+        let fixture = try makeFixture()
+        defer { fixture.close() }
+
+        try fixture.hostStore.purgeDomain(TestData.domain)
+
+        XCTAssertThrowsError(
+            try fixture.extensionStore.addWorkingSetReason(
+                domainId: TestData.domain,
+                fileId: "any",
+                reason: .attention
+            ),
+            "the tombstone triggers must have been recreated on the rebuilt table"
+        ) { error in
+            XCTAssertEqual(error as? StoreError, .domainTombstoned(operation: "addWorkingSetReason"))
+        }
     }
 
     /// Forward-only: the migrator never erases a user's store to fit a schema change.

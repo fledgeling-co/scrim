@@ -296,6 +296,8 @@ adds it here rather than assuming it.**
 | `thumbnailLink`, `thumbnailVersion`, `hasThumbnail` on `items` | SCR-0012 R3 | **every item reads as "no thumbnail"** and Finder shows no previews at all |
 | `shared`, `ownedByMe` on `items` | SCR-0009 Q1 | the Sharing decoration cannot be computed |
 | A working-set membership table with a **reason** column | SCR-0005 clause 20 | membership cannot be "remove when no reason remains", so SCR-0019 / SCR-0007 / SCR-0017 cannot add theirs without a schema change |
+| `WorkingSetReason` case `attention`, and the migration that widens the CHECK to accept it | SCR-0009 clause 13 | an item badged needs-attention that is neither pinned, uploading nor conflicted has no reason to be a working-set member — and the working set is the **only** channel a decoration change reaches Finder by, so the badge is computed correctly and never seen |
+| An **original**-side identifier on `conflicts` (today's columns are `local_file_id` / `remote_file_id`, and neither says which side is the original) | SCR-0017 clause 15, consumed by SCR-0009 clause 8 | needs-attention for an open conflict cannot be attributed to an item: badging the wrong side puts the warning on the conflict copy, and the store cannot tell the two apart |
 
 **Shipped 2026-08-15 with SCR-0005.** Every row above except `export_formats`, the shortcut-resolution
 cache and the `transfers` reshape is now in the head schema. The column names carry this schema's

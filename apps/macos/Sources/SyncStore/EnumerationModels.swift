@@ -29,6 +29,18 @@ public enum WorkingSetReason: String, Codable, CaseIterable, Sendable {
     case conflict
     case favorite
     case recent
+    /// SCR-0009 — the item carries durable, user-actionable failure and must be redrawable.
+    ///
+    /// Added by SCR-0009 rather than reserved by SCR-0005, and it is the case that proves the
+    /// vocabulary was worth designing as extensible. Every input to a Finder decoration is local —
+    /// a pin, an `ENOSPC`, a Drive-quota rejection — so none of them moves a Drive field, none
+    /// fires `changes.list`, and neither version component may move to carry one. The only channel
+    /// left is the working set: *"only call this method with
+    /// `NSFileProviderWorkingSetContainerItemIdentifier`. Other container identifiers are ignored"*
+    /// (`NSFileProviderManager.h`). An item badged needs-attention that is neither pinned,
+    /// uploading nor conflicted therefore has **no other reason to be a member**, and its badge
+    /// would be correct and invisible.
+    case attention
 }
 
 /// One reason one item is in one domain's working set. Membership is the disjunction of these
