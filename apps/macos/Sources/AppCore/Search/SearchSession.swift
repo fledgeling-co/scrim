@@ -161,7 +161,7 @@ public final class SearchSession: @unchecked Sendable {
         }
         guard !Task.isCancelled, !isTerminated else { return }
 
-        let isFirstPage = page == nil || PageCursor.isInitialPage(page!)
+        let isFirstPage = page.map(PageCursor.isInitialPage) ?? true
         let pageToken = SearchPageCursor.driveToken(from: page, domainId: domainId, store: store)
         let driveRequest = DriveSearchRequest(
             query: expression,
@@ -244,10 +244,9 @@ public final class SearchSession: @unchecked Sendable {
                     counters.increment(.searchFailed)
                     return .emptyPage
                 }
-            } catch let error as AuthError {
+            } catch is AuthError {
                 // The token provider refused before the request left the process — no credential,
                 // an expired one, or an account latched out of refresh.
-                _ = error
                 return .failed(Self.notAuthenticated)
             } catch {
                 if Task.isCancelled { return .emptyPage }

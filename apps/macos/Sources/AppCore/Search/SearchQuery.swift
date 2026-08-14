@@ -85,7 +85,7 @@ public enum SearchQuery {
     /// trailing escape with nothing after it.
     public static func literals(in expression: String) -> [String]? {
         var found: [String] = []
-        var characters = Array(expression)
+        let characters = Array(expression)
         var index = 0
         while index < characters.count {
             guard characters[index] == "'" else {
@@ -114,7 +114,6 @@ public enum SearchQuery {
             guard closed else { return nil }
             found.append(literal)
         }
-        characters = []
         return found
     }
 
@@ -139,7 +138,7 @@ public enum SearchQuery {
         // Replace each quoted literal with a placeholder, so the operator can be read off the
         // skeleton without the literal's own contents being able to impersonate one.
         var skeleton = ""
-        var characters = Array(expression)
+        let characters = Array(expression)
         var index = 0
         while index < characters.count {
             guard characters[index] == "'" else {
@@ -161,7 +160,6 @@ public enum SearchQuery {
                 index += 1
             }
         }
-        characters = []
 
         guard skeleton.hasPrefix(skeletonPrefix), skeleton.hasSuffix(skeletonSuffix) else {
             return nil
