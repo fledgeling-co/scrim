@@ -1,6 +1,6 @@
 # SCR-0016 — Reclaiming disk, honestly
 
-**Status:** Ready for Plan
+**Status:** In Review — built 2026-08-15 (`docs/plans/plan-SCR-0016.md`)
 **Surface:** macOS (`apps/macos` — File Provider extension + host) · **Pipeline:** native / device-gated · **Priority:** P1
 **Brief:** `docs/features-to-triage/consumed/SCR-eviction-free-up-space.md`
 **Mocks:** `design/mocks/html/state-partial-eviction.html`, `state-disk-full.html`, `menubar-storage.html`, `settings-offline.html`
@@ -290,3 +290,96 @@ as asked *and* as meant.
 - **R6** — Blocker names come from item display names; a `nonEvictableChildren` unwrap that yields identifiers
   for items no longer in our store would surface a raw identifier to the user. Clause 4 needs a fallback the
   planner should define.
+
+## Progress — built 2026-08-15
+
+### Before this merges: the migration number
+
+This branch's migration is **`registerV8`**. It was authored against v7, which SCR-0019 took while
+this was in flight — the fifth item in this fleet to write "the next migration" against a number
+that was free when it started. If anything else lands first, this becomes v9: renumber
+`registerV8`, `SchemaVersion.head`, the three frozen vocabularies below it and
+`MigrationTests`' head-schema table list, together. Two migrations sharing an identifier is a
+corrupt sequence, not a merge nuisance.
+
+Its vocabularies (`v8EvictionReasons`, `v8EvictionTerminationReasons`, `v8EvictionTriggers`) are
+**frozen literals**, never `EvictionReason.allCases`. `EvictionVocabularyTests` asserts each list
+still agrees with its enum, so a seventh reason needs either a v9 or a failing test — which is the
+difference between a frozen literal and a stale one.
+
+Two existing tests were corrected rather than weakened by this change.
+`DomainPurgeTests.seed` now writes an eviction run and a blocker, because its own precondition is
+that every domain-scoped table carries a row before the purge runs and this added two.
+`PinMembershipStateTests` now migrates **up to v7 exactly** instead of to head and no longer
+asserts `version == SchemaVersion.head`: head moves as later features land, and that test is about
+what v7 does.
+
+### Where it lives
+
+| Layer | Files |
+|---|---|
+| Schema and row types | `SyncStore/Migrations.swift` (`registerV8`), `SyncStore/EvictionModels.swift`, `SyncStore/EvictionStore.swift`, `CommandName.freeUpSpace` |
+| Engine | `AppCore/Eviction/` — `EvictionErrorMapper`, `EvictionSeams`, `EvictionEngine`, `CeilingEnforcer`, `AutomaticEvictionAttributor`, `EvictionEntryPoints`, `FileProviderEvictionSeams` |
+| Surfaces | `AppUI/Eviction/EvictionCopy.swift`, `AppUI/Eviction/EvictionResultView.swift`, the storage panel's one control in `AppUI/MenuBar/StorageSection.swift` |
+| Wiring | `FileProviderExtension.handlers(for:domain:)` — the `freeUpSpace` case now reaches the engine |
+
+`EvictionReason` lives in `SyncStore` rather than in `AppCore/Eviction` as the plan's file table
+had it, for the reason `PinMembershipState` does: the value round-trips through SQLite and is read
+by both processes, and an enum declared above the store would need a second spelling in a column
+vocabulary that could then disagree with it. The taxonomy carries a *wording key*; the words are in
+`AppUI`, so no user-facing English lives in the engine.
+
+### Acceptance criteria
+
+| Criterion | State | Where |
+|---|---|---|
+| AC1 directory failure names its descendants | met | `EvictionErrorMapperTests` (the unwrap) and `EvictionEngineTests` (siblings counted from the closing enumeration, not the call log) |
+| AC2 the six-case table, distinct | met | `EvictionErrorMapperTests` — six cases plus pairwise distinctness over reason codes and wording keys; raw domain/code preserved |
+| AC3 the pass cap | met | `EvictionEngineTests` — a nested chain revealing one new blocker per pass caps at 4; the control with nothing blocking completes in fewer. The item cap has its own test and control |
+| AC4 bytes from the diff | met | `EvictionEngineTests` — free disk space perturbed mid-run, and `bytesConsidered` fixed at start |
+| AC5 no boolean surface | met | `EvictionSurfaceShapeTests` (signatures, and no stored verdict on the record) and `EvictionEntryPointTests` (the `(Error?)` completion carries `nil` over a run that produced a blocker and a shortfall) |
+| AC6 overlapping requests coalesce | met | `EvictionEngineTests` — same run id, one traversal, one row |
+| AC7 the ceiling both ways | met | `CeilingEnforcerTests` — pinned-over ⇒ zero calls off a recorder that does record; pinned-under ⇒ LRU order, stopping under the ceiling |
+| AC8 the default evicts nothing | met | `CeilingEnforcerTests` — with the positive control that the same double records when a ceiling is set |
+| AC9 nothing but `evictItem` | met, **strengthened** | `EvictionSafetyGateTests` — a real-file survival test in place of the shim (a shim only catches calls that go through it), plus the module-scoped source scan matching the four APIs as *calls* |
+| AC10 a Finder invoke names exactly two blockers | **[device] unrun** | `EvictionDeviceLaneTests` — and its `isDownloaded == false` clause is replaced by `enumeratorForMaterializedItems`, which is the only signal a replicated extension has |
+| AC11 pinned target: clear then evict | **[device] unrun** | `EvictionDeviceLaneTests`; the ordering itself is asserted off one shared log in `EvictionEngineTests` |
+| AC12(a) attribution by exclusion | met | `AutomaticEvictionAttributorTests` — the report, **and the two zeros**, and no error row (with a control that the error table does record) |
+| AC12(b) pinned roots survive a system eviction | **[device] unrun** | `EvictionDeviceLaneTests` — a measured check with a written result, not a gate (R5) |
+
+### Where the build diverges from the spec or the plan, and why
+
+- **AC9(a) is a survival test, not the shim the criterion describes.** A shim catches only calls
+  routed through it; an engine reaching `FileManager.default` directly would satisfy it while
+  deleting a user's files. The engine is run against a directory of real files and every file and
+  byte length is asserted present afterwards, which fails on a removal by any route. The source
+  scan is the second gate.
+- **AC9(b) matches calls, not substrings.** The substring form failed on the engine's own
+  `scopeTruncated` flag. A rule that has to be exempted stops being read, so the pattern names the
+  call shape — which is what clause 1 forbids. The residual gap (a function reference taken without
+  calling it) is what the survival test closes.
+- **Clause 7 gained a third way to report `.capped`.** A scope the item cap cut short is capped
+  *before a pass runs*: a run that reported completion over a tree it never finished enumerating
+  would be stating a `bytesConsidered` it cannot support.
+- **The Finder action does not wire a pin clearer.** Assembling SCR-0019's `PinEngine` needs the
+  Drive client and the pre-flight sizing, and the handler runs on a selection that may not be
+  pinned at all. A pinned target reached from Finder therefore reports its descendants as
+  `keptOffline` blockers — the honest report rather than a silent unpin. Clause 11's ordering is
+  implemented and tested in the engine (`PinClearing`); what is not yet wired is the composition,
+  and AC11 is the device criterion that would catch it.
+- **The engine reconciles `items.is_materialized` after a run.** Those columns cache state macOS
+  owns (SCR-0001 R5) and this run just moved it; leaving them would make the storage panel's byte
+  figures and the next run's `bytesConsidered` read off rows this run invalidated.
+- **`items` gained `last_access_at` and `last_materialized_at`, and neither is on the `Item`
+  model.** Clause 16's LRU had nothing to sort on. They are written by `setLocalState` (on the
+  transition *into* materialized) and by a narrow `recordItemAccess`; keeping them off the model
+  means an ordinary `upsertItems` cannot clobber them and the fixture stays a fixture.
+
+### What a reviewer should not read as covered
+
+A green suite here is not evidence that the marketed row is true. Every assertion above runs
+against fakes: which error macOS raises for a locally modified descendant, whether the offender
+URLs translate through `getIdentifierForUserVisibleFileAtURL:`, how many offenders one error names,
+and whether `waitForStabilization` settles the system without the testing-mode entitlement are all
+unmeasured. R3 is also still open and this feature cannot close it — clause 13's honest `isUploaded`
+is set in SCR-0005 and SCR-0007, and the source scan here proves only that *we* never write it.
