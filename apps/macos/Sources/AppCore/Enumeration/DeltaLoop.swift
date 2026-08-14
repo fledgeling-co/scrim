@@ -23,6 +23,16 @@ public struct AlwaysReachable: NetworkReachability {
     public var isReachable: Bool { true }
 }
 
+/// A `SyncSignalling` that records nothing and calls nothing.
+///
+/// The delta loop already owns clause 19's "at most one signal per tick" decision, so the
+/// membership reconciliation it runs inside a tick must not send a second one. Handing it a
+/// suppressed signaller keeps that decision in one place rather than teaching `AttentionWorkingSet`
+/// about ticks — and keeps AC7's "exactly one" assertable over the loop.
+struct SuppressedSignalling: SyncSignalling {
+    func signalWorkingSet(domainId: String) async throws {}
+}
+
 /// What one tick did, so a caller (and a test) can tell the four outcomes apart without reading
 /// the store.
 public struct DeltaTickOutcome: Sendable, Equatable {
@@ -145,6 +155,17 @@ public actor DeltaLoop {
             }
         }
 
+        // SCR-0009 clause 13 — bring the `attention` membership rows in line before deciding
+        // whether to signal, so a badge that appeared or cleared travels on this tick's one call
+        // rather than waiting for a Drive change that is never coming. A local `ENOSPC` or a
+        // quota rejection moves no Drive field, so nothing above would have noticed it.
+        let attention = AttentionWorkingSet(
+            domainId: domainId,
+            store: store,
+            signalling: SuppressedSignalling()
+        )
+        let attentionChanged = ((try? await attention.reconcile())?.didChange) ?? false
+
         // Clause 19 — **once**, working set, nothing else. A tick that changed nothing signals
         // nothing: signalling anyway would make Finder re-enumerate on a timer, which is the
         // over-signalling risk AC7 guards.
@@ -153,7 +174,9 @@ public actor DeltaLoop {
         // is what makes the next `enumerateChanges` report `syncAnchorExpired`, and without a
         // signal nothing would ask until some other event happened to prompt it — leaving the
         // domain quietly stale for as long as nobody browsed it.
-        if outcome.itemsChanged > 0 || outcome.itemsDeleted > 0 || outcome.didDiscardToken {
+        if outcome.itemsChanged > 0 || outcome.itemsDeleted > 0 || outcome.didDiscardToken
+            || attentionChanged
+        {
             try? await signalling.signalWorkingSet(domainId: domainId)
             outcome.didSignalWorkingSet = true
         }

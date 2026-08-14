@@ -232,6 +232,96 @@ final class DecorationDeliveryTests: XCTestCase {
         XCTAssertEqual(signalling.workingSetSignals, [])
     }
 
+    // MARK: - The periodic caller
+
+    /// The half that makes any of this run: something has to reconcile membership, and it cannot
+    /// be driven off the change journal. A local `ENOSPC` moves no Drive field, so the tick's
+    /// changed-item list never contains the item that just failed — the candidate set has to come
+    /// from the error rows and from the `attention` members themselves.
+    ///
+    /// Without this the resolver would be correct, the plist correct, the item conforming, and no
+    /// badge would ever appear on an item that was not already a working-set member for some other
+    /// feature's reason.
+    func testTheDeltaLoopReconcilesAttentionMembershipAndSignalsOnce() async throws {
+        try seedItem("lonely")
+        _ = try store.recordError(
+            domainId: domainId,
+            errorClass: .diskFull,
+            fileId: "lonely",
+            message: "no space left on device"
+        )
+
+        let signalling = RecordingSignalling()
+        let loop = DeltaLoop(
+            domainId: domainId,
+            store: store,
+            client: RecordingDriveClient(),
+            signalling: signalling
+        )
+        let outcome = await loop.tick()
+
+        XCTAssertEqual(
+            try store.workingSetReasons(domainId: domainId, fileId: "lonely"),
+            [.attention],
+            "the loop is what grants the reason; nothing else runs on a timer"
+        )
+        XCTAssertTrue(outcome.didSignalWorkingSet)
+        XCTAssertEqual(
+            signalling.workingSetSignals,
+            [domainId],
+            "clause 19 is still one signal per tick — the reconciliation must not send its own"
+        )
+    }
+
+    /// And a tick with nothing to reconcile stays silent, which is the control for the assertion
+    /// above: without it, the signal there could have been the tick's own unconditional call.
+    func testATickWithNothingToReconcileStillSignalsNothing() async throws {
+        try seedItem("quiet-item")
+
+        let signalling = RecordingSignalling()
+        let loop = DeltaLoop(
+            domainId: domainId,
+            store: store,
+            client: RecordingDriveClient(),
+            signalling: signalling
+        )
+        let outcome = await loop.tick()
+
+        XCTAssertFalse(outcome.didSignalWorkingSet)
+        XCTAssertEqual(signalling.workingSetSignals, [])
+    }
+
+    /// The candidate set has to include items that are *already* badged, or a cleared error would
+    /// never remove its row — the badge would be granted once and stay forever.
+    func testAClearedErrorIsFoundByTheCandidateSweep() async throws {
+        try seedItem("was-failing")
+        _ = try store.recordError(
+            domainId: domainId,
+            errorClass: .quotaPaused,
+            fileId: "was-failing",
+            message: "Drive is full"
+        )
+        let attention = AttentionWorkingSet(
+            domainId: domainId,
+            store: store,
+            signalling: RecordingSignalling()
+        )
+        _ = try await attention.reconcile()
+        XCTAssertEqual(
+            try store.workingSetReasons(domainId: domainId, fileId: "was-failing"),
+            [.attention]
+        )
+
+        // The error row is gone, so the item is no longer in the *first* half of the candidate
+        // set. It has to be found by the second.
+        try store.clearError(domainId: domainId, errorClass: .quotaPaused, fileId: "was-failing")
+        XCTAssertTrue(try attention.candidates().contains("was-failing"))
+
+        let cleared = try await attention.reconcile()
+        XCTAssertEqual(cleared.cleared, ["was-failing"])
+        XCTAssertEqual(try store.workingSetReasons(domainId: domainId, fileId: "was-failing"), [])
+    }
+
     // MARK: - No content refetch
 
     /// The assertion that stops the badge mechanism re-downloading a user's pinned Drive.

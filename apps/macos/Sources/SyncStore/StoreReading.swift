@@ -27,6 +27,15 @@ public protocol StoreReading: StoreBacked {
         -> [Command]
     func workingSetReasons(domainId: String, fileId: String) throws -> Set<WorkingSetReason>
     func workingSetPage(domainId: String, after: String?, limit: Int) throws -> [String]
+    /// The members holding **one** reason — the sweep clause 20's index exists for. A feature that
+    /// clears its own reason has to be able to find what it granted; `workingSetPage` answers
+    /// membership, which is the disjunction, and cannot.
+    func workingSetPage(
+        domainId: String,
+        reason: WorkingSetReason,
+        after: String?,
+        limit: Int
+    ) throws -> [String]
     /// SCR-0009 A5 — the two per-item reads a decoration is resolved from, in **batch** form.
     ///
     /// Batch because the caller is an enumeration page: a 1,000-row page resolving decorations one
@@ -267,6 +276,30 @@ extension StoreReading {
         return try store.read { db in
             var sql = "SELECT DISTINCT file_id FROM working_set_membership WHERE domain_id = ?"
             var arguments: [DatabaseValueConvertible?] = [domainId]
+            if let after {
+                sql += " AND file_id > ?"
+                arguments.append(after)
+            }
+            sql += " ORDER BY file_id LIMIT \(limit)"
+            return try String.fetchAll(db, sql: sql, arguments: StatementArguments(arguments))
+        }
+    }
+
+    /// The members holding one reason, ordered by `file_id` (R19). Served by
+    /// `working_set_on_domain_reason`, the index clause 20 created for exactly this sweep.
+    public func workingSetPage(
+        domainId: String,
+        reason: WorkingSetReason,
+        after: String? = nil,
+        limit: Int = StoreTuning.defaultPageSize
+    ) throws -> [String] {
+        let limit = try Paging.validate(limit)
+        return try store.read { db in
+            var sql = """
+                SELECT file_id FROM working_set_membership
+                WHERE domain_id = ? AND reason = ?
+                """
+            var arguments: [DatabaseValueConvertible?] = [domainId, reason.rawValue]
             if let after {
                 sql += " AND file_id > ?"
                 arguments.append(after)

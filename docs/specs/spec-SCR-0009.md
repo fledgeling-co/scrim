@@ -380,7 +380,7 @@ settled Q2/Q3/Q5 by measurement, since measurement supersedes review on all thre
 
 **Status:** In Review · branch `scr-0009-decorations` · gate green
 (`pnpm install --frozen-lockfile` + `turbo run typecheck build --force`, 5/5 tasks, 0 cached;
-`swift build` + `swift test` → **Executed 424 tests, with 19 tests skipped and 0 failures**,
+`swift build` + `swift test` → **Executed 427 tests, with 19 tests skipped and 0 failures**,
 against a `main` baseline of 375 / 16 / 0. No existing test was removed or weakened; the three
 extra skips are this spec's own device lane, added rather than inherited.)
 
@@ -393,6 +393,7 @@ extra skips are this spec's own device lane, added rather than inherited.)
 | Delivery | `.../Decorations/DecorationSource.swift`, `AttentionWorkingSet.swift` |
 | Conformance | `.../Decorations/ItemDecorations.swift` — `EnumeratedItem: NSFileProviderItemDecorating`, the one file here that imports FileProvider |
 | Emission | `.../Enumeration/Enumerators/DriveEnumerator.swift` — `decorated(_:)`, which every emit path goes through |
+| Periodic caller | `.../Enumeration/DeltaLoop.swift` — one `AttentionWorkingSet.reconcile()` per tick, folded into clause 19's single signal |
 | Bundle | `apps/macos/Signing/Info-Extension.plist`, `apps/macos/Resources/FileProviderDecorations.xcassets`, `apps/macos/project.yml` |
 | Schema | `apps/macos/Sources/SyncStore/EnumerationModels.swift` (`WorkingSetReason.attention`), `Migrations.swift` (v2), `StoreReading.swift` (`pinMembers`, `errorClasses`) |
 
@@ -452,6 +453,15 @@ Two divergences from `docs/plans/plan-SCR-0009.md`, both deliberate:
   SCR-0001's `items` already stores them, so the Sharing decoration is computed from rows that were
   already being written. Q5 re-confirmed against the shipping SDK:
   `FILEPROVIDER_API_AVAILABILITY_V3_IOS` expands to `API_AVAILABLE(macos(11.0), ios(16.0))`.
+- **The delta loop reconciles membership once per tick, and it cannot be driven off the change
+  journal.** A local `ENOSPC` or a Drive-quota rejection moves no Drive field, so the tick's
+  changed-item list never contains the item that just failed. The candidate set is instead the
+  union of "items carrying an error row" and "items already holding the `attention` reason" — the
+  second half is the only thing that ever clears a badge. The reconciliation is handed a suppressed
+  signaller so clause 19's "at most one signal per tick" decision stays in the loop, which is where
+  AC7 asserts it. Without a caller the resolver would be correct, the plist correct, the item
+  conforming, and no badge would ever appear on an item that was not already a working-set member
+  for some other feature's reason.
 - **`isUploading` / `isUploaded` are resolver inputs and not item properties.** AC6 varies them and
   requires an empty array, which is what clause 5 asks for. Returning them *on the item* needs
   upload state that does not exist yet — SCR-0007 owns it — and a property hardcoded to `false`

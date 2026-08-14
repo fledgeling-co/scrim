@@ -89,4 +89,33 @@ public struct AttentionWorkingSet: @unchecked Sendable {
         }
         return outcome
     }
+
+    /// The candidate set, for a caller that does not already know which items to look at.
+    ///
+    /// **A local error moves no Drive field**, so a tick's changed-item list never contains the
+    /// item that just failed to write — which is exactly why this cannot be driven off the change
+    /// journal. The candidates are instead the two sets that can differ from the membership rows:
+    /// items carrying an error row now, and items holding the `attention` reason from before. The
+    /// union is what makes both directions work, and the second half is the only thing that ever
+    /// clears a badge.
+    ///
+    /// Both halves are bounded reads: `errors` is one row per condition per item, and the
+    /// `attention` set is by construction the items that were badged. A conflict-only item is not
+    /// in either set — when SCR-0017 lands, its records join the candidates here.
+    public func candidates() throws -> [String] {
+        var ids = Set(
+            try store.errorPage(domainId: domainId, faultsOnly: false, after: nil, limit: 500)
+                .compactMap(\.fileId)
+        )
+        ids.formUnion(
+            try store.workingSetPage(domainId: domainId, reason: .attention, after: nil, limit: 500)
+        )
+        return ids.sorted()
+    }
+
+    /// `candidates()` then `reconcile(fileIds:)`. The call a periodic caller makes.
+    @discardableResult
+    public func reconcile() async throws -> Outcome {
+        try await reconcile(fileIds: try candidates())
+    }
 }
