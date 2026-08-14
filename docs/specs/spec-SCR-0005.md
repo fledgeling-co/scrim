@@ -23,11 +23,12 @@
 The enumeration layer of the File Provider extension: a root enumerator, a per-folder
 enumerator, a working-set enumerator and a trash enumerator, all paginated; plus the delta
 loop that drives them — Drive's `changes.list` polled on an interval, applied to the shared
-store, followed by `signalEnumerator` on exactly the containers that changed. Under clause 14's
-single-change-log form, Drive's `startPageToken` **is** the File Provider `syncAnchor`,
-serialised; under the per-drive form the anchor is a fixed-width shared-store generation key
-that resolves to the N tokens, because N serialised tokens would breach the 500-byte cap
-(clauses 12 and 18). Nothing here downloads file bytes; this feature moves metadata only.
+store, followed by `signalEnumerator` on exactly the containers that changed. Shared drives keep
+**separate change logs** from the user's (settled from Google's own docs — see Decisions), so the
+loop reads one log per drive plus the user log, and the File Provider `syncAnchor` is a fixed-width
+shared-store generation key resolving to those N tokens rather than the tokens themselves, which
+would breach the 500-byte cap (clauses 12 and 18). Nothing here downloads file bytes; this feature
+moves metadata only.
 
 ## Context & evidence
 
@@ -163,20 +164,26 @@ that resolves to the N tokens, because N serialised tokens would breach the 500-
 
 **Sync anchor and the delta loop**
 
-12. `currentSyncAnchor` returns `nil` before any token is obtained. Once one exists, what it
-    returns depends on which form clause 14 resolves to: under the single-change-log form it is
-    the persisted page token for that domain serialised to `Data`; under the per-drive form it
-    is the fixed-width shared-store generation key of clause 18, never a concatenation of the
-    N tokens, which would breach the 500-byte cap. Exactly one of the two ships.
-13. First run calls `changes.getStartPageToken` and persists it transactionally before any
-    enumeration result is reported.
-14. The delta loop is `changes.list(pageToken, pageSize ≤ 1000, supportsAllDrives: true,
-    includeItemsFromAllDrives: true, includeRemoved: true)` → apply each change to the store
-    → follow `nextPageToken` → persist `newStartPageToken` atomically when it appears
-    (`openai-gpt56.md` §1.11; `claude-local.md` §5.2). This is the **single-change-log** form
-    and it presumes OQ3 resolves that way. If shared drives carry separate change logs, this
-    becomes one `changes.list` per `driveId` and clause 18 stores N tokens; the two forms are
-    alternatives, not both.
+12. `currentSyncAnchor` returns `nil` before any token is obtained. Once tokens exist it returns the
+    **fixed-width shared-store generation key** of clause 18 — never a concatenation of the N page
+    tokens, which would breach the 500-byte cap and be treated as a permanently expired anchor.
+    OQ3 is settled toward the per-drive form (see Decisions), so this is the form that ships and the
+    single-serialised-token alternative is withdrawn.
+13. First run calls `changes.getStartPageToken` **once per change log** — once with no `driveId` for
+    the user log, and once per shared drive with that drive's `driveId` — and persists each token
+    transactionally before any enumeration result is reported.
+14. The delta loop runs **one `changes.list` per change log**: the user log with no `driveId`, and one
+    per shared drive passing that `driveId`. Each call uses `(pageToken, pageSize ≤ 1000,
+    supportsAllDrives: true, includeItemsFromAllDrives: true, includeRemoved: true)` → apply each
+    change to the store → follow `nextPageToken` → persist that log's `newStartPageToken` atomically
+    when it appears. A log's failure is isolated: one shared drive returning `5xx` does not stop the
+    others and does not touch their tokens.
+
+    **This is the per-drive form, and OQ3 is settled toward it from Google's own documentation**
+    rather than from the corpus (see Decisions). `includeItemsFromAllDrives: true` is still passed —
+    it governs which *items* a response may contain, not which log is read — but it does not make the
+    user log a superset, because a file moved into a shared drive stops being logged in the user log
+    altogether.
 15. `enumerateChanges(for:from:)` reports intermediate pages with `moreComing: true` and the
     final page with `moreComing: false`, carrying the anchor built from `newStartPageToken`.
 16. Permanent removals report through `didDeleteItems(withIdentifiers:)`. A **trash** is not a
@@ -194,11 +201,11 @@ that resolves to the N tokens, because N serialised tokens would breach the 500-
     stale `changes.list` page token. `401`, `403`, `408`, `429`, every `5xx`, a `400` or `404`
     whose body does not name the token, and every transport-level failure are transient: they
     retry under clause 23 and leave the stored token untouched.
-18. Page tokens are stored in the shared SQLite (SCR-0001), never in process memory alone, one
-    row per change log — `(domain)` under clause 14's single-log form, `(domain, drive)` under
-    the per-drive form. Whichever holds, the anchor handed to the system must stay ≤ 500 bytes,
-    so an N-token design serialises a shared-store generation key into the anchor rather than
-    the tokens themselves.
+18. Page tokens are stored in the shared SQLite (SCR-0001), never in process memory alone, **one
+    row per change log, keyed `(domain, driveId)`** with a sentinel `driveId` for the user log. The
+    anchor handed to the system is a fixed-width generation key resolving to that row set, never the
+    tokens themselves: ten shared drives' tokens serialised together would exceed 500 bytes, and an
+    oversized anchor is treated as permanently expired with no error reported. AC13 guards it.
 
 **Signalling**
 
@@ -352,7 +359,8 @@ representation (SCR-0011). No server-side webhook relay: polling is the shipped 
   account's `.rootContainer`, not as separate domains") and puts "Shared Drives as separate
   domains" out of scope; it is recorded there as a product decision on a corpus that is not
   unanimous, so a reversal is possible but is not an open question. If it did reverse,
-  clause 2 changes, and clause 18 changes only if OQ3 also resolves toward per-drive logs.
+  clause 2 changes. Clause 18 does not: OQ3 is settled toward per-drive change logs from Google's
+  own documentation, so the per-drive token rows stand regardless of how the domain layout resolves.
 - **A2** "Shared with me" is not enumerated here. `openai-gpt56.md` §1.4 lists it as a policy
   choice, and the brief names only My Drive, shared drives and trash.
 - **A3** Trash is read-only here: it enumerates; restore and permanent-delete are not built.
@@ -373,32 +381,50 @@ representation (SCR-0011). No server-side webhook relay: polling is the shipped 
   is what emits filenames, and the framework raises `filenameCollision` if it is skipped; the
   scheme is pinned in clause 6 rather than deferred because it is irreversible once shipped.
 
-## Open questions
+## Decisions and remaining open questions
 
-- Does a `startPageToken` ever expire? Undocumented; `perplexity.md` asserts it does not,
-  which `SYNTHESIS.md` records as unsupported and from the weakest backend in the panel.
-  Clause 17 exists regardless, but the retry cadence after an expiry cannot be tuned without
-  an answer.
-- What is `changes.list` history retention? If a token can age past it, a long-offline Mac
-  needs a full re-enumeration path with a visible duration, not a silent one (`SYNTHESIS.md`).
-- **OQ3** Are shared-drive change logs separate from the user change log under
-  `includeItemsFromAllDrives: true`? Clauses 14 and 18 are written as a matched pair per
-  outcome and cannot both be built; this question picks one. `openai-gpt56.md` §1.11 says only
-  to "retain a page-token scope per user or shared-drive change log", which does not settle it.
-- **OQ4** *(downgraded from a blocker, 2026-08-15.)* This was recorded as "does the mock
-  contradict clause 2's root layout?" on the reading that
-  `design/mocks/html/finder-sidebar-location.html` shows folders and a blob file at the top
-  level of the domain. It does not: the mock's Finder window is titled **"Brand assets"**
-  (`<span class="t">Brand assets</span>`), so the pane is a folder inside the domain, not the
-  domain root — the sidebar entry stays highlighted while you are inside it, which is ordinary
-  Finder behaviour. A window showing the domain root would be titled with the account email
-  (SCR-0004 clause 5). SCR-0004's A1 settles the layout and its Open questions do not list it.
-  What remains is confirmation, not a block: if SCR-0004's A1 is reversed, clause 2 and AC1
-  change with it.
-- **OQ5** What enumeration throughput is achievable at 100k+ items? No published macOS File
-  Provider benchmark exists (`claude-local.md` §6.3, MISSING_DATA), so AC6 asserts a flat curve
-  (100k within 15% of 10k) rather than an absolute ceiling. An absolute target remains
-  unanswerable until a first measurement exists.
+Three of the five were settled on 2026-08-15 against **Google's own reference and guides**, which
+outrank the research corpus as first-party. The corpus had them as inference or as a split between
+backends; the docs answer two outright and leave one genuinely open.
+
+**Settled — OQ3: shared drives have separate change logs. The per-drive form ships.**
+`about-changelogs`: *"After a file is moved to a shared drive, that shared drive change log continues
+logging changes for that file, **not the user change log**."* and *"You should then query the shared
+drive change log to detect new changes to that item."* and, in the other direction, *"changes to those
+items are tracked in the user change log, not the shared drive change log."* `changes.getStartPageToken`
+accepts a `driveId` — *"The ID of the shared drive for which the starting pageToken for listing future
+changes from that shared drive will be returned"* — and `changes.list`'s `driveId` says *"If specified
+the change IDs will be reflective of the shared drive; use the combined drive ID and change ID as an
+identifier."* Two distinct logs with two distinct id spaces. `includeItemsFromAllDrives` does not make
+the user log a superset: it governs which *items* a response may contain, not which log is read.
+Clauses 12, 13, 14 and 18 are rewritten to the per-drive form and the single-log alternative is
+withdrawn. AC13 stops being defensive and becomes load-bearing, because ten drives' tokens really
+would exceed the 500-byte anchor cap.
+
+**Settled — a `startPageToken` does not expire.** `changes.getStartPageToken`'s response documents
+that the returned page token *"doesn't expire."* This is the first-party confirmation of what
+`perplexity.md` asserted and `SYNTHESIS.md` recorded as unsupported from the weakest backend. Clause
+17 stays exactly as written — a token can still be *rejected* for reasons other than expiry, and the
+clause is the guard against discarding one on a transient fault — but expiry is not a steady-state
+event to tune a retry cadence around. Note the precise scope: the guarantee is stated for the token
+`getStartPageToken` returns, not for every `nextPageToken` mid-pagination.
+
+**Still open — `changes.list` history retention.** Not documented on `manage-changes`,
+`about-changelogs`, or either REST reference; all four were read. If a stored token can age past a
+retention window, a long-offline Mac needs a full re-enumeration path with a visible duration rather
+than a silent one. Clause 17 already routes a rejected token to `syncAnchorExpired` and re-obtains,
+so the behaviour is correct either way; what is unknown is how often it fires and whether it warrants
+telling the user "this is going to take a while" rather than re-syncing quietly. **Not blocking:**
+build clause 17 as specified and measure.
+
+**Settled — OQ4** was downgraded to confirmation on 2026-08-15 and is not reopened: the mock's pane
+is a folder inside the domain, not the domain root. If SCR-0004's A1 is ever reversed, clause 2 and
+AC1 change with it.
+
+**Still open — OQ5: enumeration throughput at 100k+ items.** No published macOS File Provider
+benchmark exists, so AC6 asserts a flat curve (100k within 15% of 10k) rather than an absolute
+ceiling. An absolute target is unanswerable until a first measurement exists, and AC6 produces that
+measurement.
 
 ## Risks
 
