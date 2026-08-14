@@ -90,11 +90,20 @@ public struct FillRun: @unchecked Sendable {
         // (1) Discovery follow-up. A folder we asked to enumerate now has children in our
         // catalogue, put there by our own enumerator serving that container — this is where they
         // become members (R16).
-        let inFlight = try nonTerminalMembers()
-        let requestedFolders = try inFlight
-            .filter { $0.state == .requested }
-            .filter { try isFolder($0.fileId) }
-            .map(\.fileId)
+        //
+        // The candidates are folders in `requested` **or** `materialized`. Only `requested` would
+        // be a race with reconciliation: the system reports a folder materialized once its
+        // contents are listed, so a reconciliation pass landing before the next fill pass would
+        // move the folder out of `requested` and its children would never be adopted at all — a
+        // pinned folder that quietly covers nothing.
+        let asked = try store.pinMembershipPage(
+            domainId: domainId,
+            pinRootId: nil,
+            states: [.requested, .materialized],
+            after: nil,
+            limit: PinFillBounds.membershipPageSize
+        )
+        let requestedFolders = try asked.filter { try isFolder($0.fileId) }.map(\.fileId)
         outcome.adopted = try adoption.adoptChildren(
             ofFolders: Array(Set(requestedFolders)).sorted()
         )

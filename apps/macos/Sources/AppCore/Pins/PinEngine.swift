@@ -140,8 +140,11 @@ public actor PinEngine {
         )
         // R7 — after the membership write, and only ever the working set.
         try await signalling.signalWorkingSet(domainId: domainId)
-        // Children we already hold join the root now; the rest arrive as discovery proceeds (R15).
-        _ = try adoption.adoptChildren(ofFolders: [fileId])
+        // Nothing is adopted here on purpose. R16 makes discovery go *through* the system: the
+        // first pass asks the folder to enumerate, and its children become members on the pass
+        // after that. Seeding them from our catalogue up front would issue a request for a child
+        // in the same breath as the request that discovers it — which reads as working and is the
+        // ordering R18 exists to prevent.
         isCancelled = false
         _ = try await fill.pump(isCancelled: false)
         return .pinned(size)
