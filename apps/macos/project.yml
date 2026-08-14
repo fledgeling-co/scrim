@@ -24,17 +24,20 @@ targets:
         product: AppCore
       - package: ScrimPackage
         product: AppUI
-      # The durable shared store (SCR-0001). Linked by the app now; the File Provider extension
-      # target links the same product when SCR-0004 lands.
+      # The durable shared store (SCR-0001), linked by both processes.
       - package: ScrimPackage
         product: SyncStore
+      # SCR-0004 R1 — the extension is embedded in the app, which is what makes the domain
+      # mountable at all: `addDomain` registers a domain against a provider the system can find,
+      # and it can only find one that ships inside an installed app.
+      - target: ScrimFileProvider
+        embed: true
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: app.scrim.mac
         MARKETING_VERSION: "0.1.0"
         CURRENT_PROJECT_VERSION: "1"
         INFOPLIST_FILE: Signing/Info-App.plist
-        CODE_SIGN_ENTITLEMENTS: Signing/App.entitlements
         CODE_SIGN_STYLE: Manual
         # Manual Developer ID signing needs the Team ID to disambiguate the cert.
         # Injected from the environment at `xcodegen generate` time (or per-build
@@ -50,5 +53,48 @@ targets:
       configs:
         Debug:
           CODE_SIGN_IDENTITY: "Apple Development"
+          # R20 — the testing-mode entitlement lives in a Debug-only file, never in Release.
+          CODE_SIGN_ENTITLEMENTS: Signing/App-Debug.entitlements
         Release:
           CODE_SIGN_IDENTITY: "Developer ID Application"
+          CODE_SIGN_ENTITLEMENTS: Signing/App.entitlements
+
+  # SCR-0004 R1 — one extension instance per registered domain, so this is where per-account
+  # isolation comes from. Its principal class lives in Sources/FileProviderExtension and is
+  # compiled by `swift build` as well (see Package.swift): the class that decides whether a
+  # domain mounts at all must not be the one file in the repo outside the gate.
+  #
+  # Deployment target stays at 14.0 rather than rising to the macOS 15 API set SYNTHESIS.md
+  # advises. Every symbol this feature uses is macos(12.0) or earlier — `removeDomain(_:mode:)`,
+  # `disconnect`/`reconnect`, `NSFileProviderDomainDidChange` — and the only macos(15.0) File
+  # Provider surface (`NSFileProviderKnownFolders`, the external-volume initialiser) is
+  # explicitly out of scope. Raising the floor costs supported OS versions and buys this
+  # feature nothing.
+  ScrimFileProvider:
+    type: app-extension
+    platform: macOS
+    sources:
+      - path: Sources/FileProviderExtension
+    dependencies:
+      - package: ScrimPackage
+        product: AppCore
+      - package: ScrimPackage
+        product: SyncStore
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: app.scrim.mac.fileprovider
+        PRODUCT_MODULE_NAME: ScrimFileProvider
+        MARKETING_VERSION: "0.1.0"
+        CURRENT_PROJECT_VERSION: "1"
+        INFOPLIST_FILE: Signing/Info-Extension.plist
+        CODE_SIGN_STYLE: Manual
+        DEVELOPMENT_TEAM: ${DEVELOPMENT_TEAM}
+        ENABLE_HARDENED_RUNTIME: YES
+        SKIP_INSTALL: YES
+      configs:
+        Debug:
+          CODE_SIGN_IDENTITY: "Apple Development"
+          CODE_SIGN_ENTITLEMENTS: Signing/Extension-Debug.entitlements
+        Release:
+          CODE_SIGN_IDENTITY: "Developer ID Application"
+          CODE_SIGN_ENTITLEMENTS: Signing/Extension.entitlements

@@ -6,8 +6,8 @@ import XCTest
 /// the failure mode is a signed build that cannot bind its loopback listener or read its own
 /// Keychain item, and neither shows up in a `swift test` run of the logic.
 ///
-/// The File Provider extension target does not exist yet (SCR-0004 creates it), so
-/// `Signing/Extension.entitlements` is staged as a file and asserted for content only.
+/// SCR-0004 created the File Provider extension target these files were staged for, and adds the
+/// Release/Debug split (`DomainEntitlementsTests`); the assertions here are unchanged.
 final class EntitlementsTests: XCTestCase {
     private func signingDirectory() -> URL {
         URL(fileURLWithPath: #filePath)

@@ -2,10 +2,10 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
-	<!-- Staged by SCR-0002 (R12) as a file only. The File Provider extension target is
-	     created by SCR-0004 clause 19; this feature cannot assert an entitlement on a target
-	     that does not exist yet, but the identifiers are the contract that target must adopt
-	     verbatim, so recording them here stops the requirement being re-derived.
+	<!-- The **Release** entitlements for the File Provider extension (R19). Staged by SCR-0002
+	     as a file only, and adopted verbatim by the target SCR-0004 created; the Debug variant
+	     beside it is the only file carrying the testing-mode key (R20), which is what lets AC10a
+	     assert this one does not.
 
 	     The extension needs the Keychain access group and App Group to read the credential
 	     the host app wrote, and network.client to talk to Drive. It binds no listening

@@ -8,6 +8,7 @@ Mount Google Drive natively into macOS Finder — dataless files, real progress,
 |---|---|---|---|---|
 | Web app | `apps/web` | Next.js App Router, React, TS strict | `docs/CODING_PRACTICES.md` + `docs/NEW_PROJECT_BEST_PRACTICES.md` | Vercel (syd1) |
 | macOS app | `apps/macos` | Swift/SwiftUI via XcodeGen (SPM `AppCore` holds logic, SPM `SyncStore` holds the shared durable store) | Apple platform conventions + CP cross-cutting rules | Developer ID DMG / TestFlight (fastlane) |
+| macOS File Provider extension | `apps/macos/Sources/FileProviderExtension` | Swift, `NSFileProviderReplicatedExtension`; an SPM target as well as an Xcode `app-extension` target, embedded in the app | Apple platform conventions + CP cross-cutting rules | inside the app bundle (`Contents/PlugIns`) |
 | Design tokens | `packages/design-tokens` | Generated `tokens.css` from one source, drift-gated | BP §22 | consumed by every UI surface |
 
 ## Boundary rules (the ones that don't move)
@@ -26,13 +27,20 @@ host plus two extension processes, not two processes. Neither may hold essential
 memory.
 
 - **`apps/macos/Sources/SyncStore`** is the SPM target holding that state: one SQLite database (GRDB,
-  WAL) in the App Group container `$(TeamIdentifierPrefix)app.scrim.shared`, carrying item metadata,
+  WAL) in the App Group container `group.app.scrim.mac`, carrying item metadata,
   Drive page tokens, the transfer queue, the pin set, conflict records, error rows and the host's
   command queue. One file for every domain, with a `domain_id` column where a row is domain-scoped.
 - **Ownership is by role, not process.** `ExtensionStore` is the sole writer of sync state.
   `HostStore` writes only the command queue and reaches everything else through reads — enforced in
   the type system (there is no sync-state write member to call) with a runtime check behind it.
   Adding a sync-state write member to the host surface is a build failure, by design.
+- **`purgeDomain(_:)` is the one documented exception to that rule** (SCR-0001 R4a, SCR-0004
+  clause 16), because after `removeDomain` there is no extension instance left to delete the
+  removed domain's rows and the next sign-in mints a fresh identifier — so without it a
+  removed-and-re-added account leaks every sync row it ever had. It writes a durable tombstone
+  *before* the domain is deregistered, and deletes in short chunks afterwards: `removeDomain`
+  returning does not mean the extension process has exited, and one `DELETE` across a large domain
+  is the very large write transaction the WAL bound exists to prevent.
 - **No credential material lands here.** OAuth tokens live only in the Keychain (SCR-0002). The
   schema carries no name from the credential denylist, and a byte-scan test proves the store holds
   only what was written to it.

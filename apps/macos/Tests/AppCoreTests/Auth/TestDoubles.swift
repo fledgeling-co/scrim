@@ -54,6 +54,10 @@ final class StubHTTPClient: HTTPPerforming, @unchecked Sendable {
 enum TokenFixtures {
     static let accountID = "112233445566778899000"
     static let email = "luke@work.com"
+    /// SCR-0004 R2 — every account record carries one. Fixed rather than minted per call so an
+    /// assertion about a record can be an assertion about equality.
+    static let domainIdentifier = DomainIdentifier(rawValue: "11111111-2222-3333-4444-555555555555")
+        ?? DomainIdentifier.mint()
 
     static let refreshTokenValue = "fixture-refresh-token-9f2a41cc"
     static let secondRefreshTokenValue = "fixture-refresh-token-rotated-71bd"

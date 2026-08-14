@@ -9,7 +9,8 @@ BP §15 posture: bias toward end-to-end coverage over unit tests; type checking 
 | `apps/web` | Playwright (`e2e/`) | `pnpm --filter web test:e2e` | golden-path flows; build suites with the acceptance-e2e skill |
 | `apps/macos` | XCTest over SPM `AppCore` | `cd apps/macos && swift test` | UI-free app logic (keep AppMain a thin shell) |
 | `apps/macos` | XCTest over SPM `AppUI` | `cd apps/macos && swift test` | SwiftUI screens and their copy. Views live in the `AppUI` SPM target, not `AppMain`, so `swift build` compiles them — a view written into `AppMain` is only ever built by Xcode and ships outside the gate |
-| `apps/macos` shared store | XCTest over SPM `SyncStore` | `cd apps/macos && swift test` | schema, migrations, the transfer queue, role discipline, WAL bounds, credential audit ([SPM] lane only — see below) |
+| `apps/macos` shared store | XCTest over SPM `SyncStore` | `cd apps/macos && swift test` | schema, migrations, the transfer queue, role discipline, WAL bounds, credential audit, domain purge ([SPM] lane only — see below) |
+| `apps/macos` File Provider extension | `swift build` type-checks it; XCTest asserts its target wiring | `cd apps/macos && swift build`, then `swift test` | The extension's principal class is an SPM target *as well as* an Xcode target (`Sources/FileProviderExtension`) so the gate compiles it — the Xcode target builds the same sources and does not link the SPM product, so nothing is built twice into one binary. Whether the domain actually mounts is device work |
 
 ## The [SPM] / [ENTITLED] split (macOS shared store)
 
@@ -40,9 +41,12 @@ Two checks live outside `swift test` because XCTest cannot express them:
 Two kinds of check are present but skipped by default, each naming its reason in the skip
 message rather than being deleted:
 
-- **Device-verified criteria** (SCR-0002 A14/A15) need a reboot, a signed build with a real
-  team prefix, or a real Google account. They are `XCTSkip`ped and recorded in the owning
-  plan's manual checklist.
+- **Device-verified criteria** (SCR-0002 A14/A15; SCR-0004 AC4a/AC5/AC10b and R5's rendered
+  sidebar string) need a reboot, a signed build with a real team prefix, the File Provider
+  testing-mode entitlement, or a real Google account. They are `XCTSkip`ped and recorded in the
+  owning plan's manual checklist. **SCR-0004 AC5 is the one to watch**: it is not a regression
+  test but the experiment that settles whether re-adding a live domain updates it or throws, and
+  the reconciler's display-name arm is built on the unverified reading.
 - **`SCRIM_LOOPBACK_LIVE_TEST=1`** binds a real `127.0.0.1` listener for the OAuth loopback
   round trip. Off by default: binding a listening socket can raise a firewall prompt, and a
   gate that can hang is worse than one that skips.

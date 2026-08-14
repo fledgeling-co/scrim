@@ -30,10 +30,10 @@ final class MigrationTests: StoreTestCase {
         XCTAssertEqual(
             tables,
             [
-                "commands", "conflicts", "errors", "items", "pin_membership", "pins",
-                "sync_anchors", "transfers",
+                "commands", "conflicts", "domain_tombstones", "errors", "items", "pin_membership",
+                "pins", "sync_anchors", "transfers",
             ],
-            "the head schema must carry every table the requirements name (R5–R13)"
+            "the head schema must carry every table the requirements name (R5–R13, R4a)"
         )
     }
 

@@ -115,7 +115,14 @@ public actor AuthCoordinator {
         )
 
         var record = try records.record(for: identity.accountID)
-            ?? AccountRecord(accountID: identity.accountID, email: identity.email)
+            ?? AccountRecord(
+                accountID: identity.accountID,
+                email: identity.email,
+                // SCR-0004 R2 — minted once, at first sign-in, and never again for this account.
+                // A signed-out account keeps its record (and so its identifier), so signing back
+                // in reconnects the same domain rather than creating a second sidebar entry.
+                domainIdentifier: DomainIdentifier.mint()
+            )
         record.email = identity.email.isEmpty ? record.email : identity.email
         record.connectionState = .connected
         record.lastErrorClass = .none
@@ -128,8 +135,22 @@ public actor AuthCoordinator {
         return record
     }
 
-    /// Spec R25 — revoke, then delete the credential, then clear the record, in that order. A
-    /// failed revocation still deletes the local credential and never blocks sign-out.
+    /// Spec R25, **as amended by SCR-0004 clause 16a** — revoke, delete the credential, then mark
+    /// the record signed out. A failed revocation still deletes the local credential and never
+    /// blocks sign-out.
+    ///
+    /// R25 originally cleared the account record here, and this feature shipped that way. It is
+    /// wrong once domains exist, and in two directions at once: deleting the row while the domain
+    /// is registered makes it an orphan under SCR-0004 clause 8, and deleting both the row and the
+    /// domain erases the "signed out · local files kept" row that `settings-accounts.html` and
+    /// `menubar-accounts.html` both draw. Deregistering while keeping the row is worse still —
+    /// clause 8's first arm would re-add the domain on *every launch*.
+    ///
+    /// So the credential teardown is unchanged and the row survives with
+    /// `connectionState == .signedOut`. Removing an account, which does delete the record, is
+    /// SCR-0004's removal sequence and not this method.
+    ///
+    /// The caller (`DomainCoordinator.signOut`) disconnects the domain before this runs.
     public func signOut(account: String) async throws {
         let config = try? configuration.get()
         if let config, let credential = try credentials.load(account: account) {
@@ -141,7 +162,13 @@ public actor AuthCoordinator {
             }
         }
         try credentials.delete(account: account)
-        try records.delete(account: account)
+        if var record = try records.record(for: account) {
+            record.connectionState = .signedOut
+            record.lastErrorClass = .none
+            // `connectionEndedAt` is left alone: it carries R27's "Google ended the connection
+            // 2 hours ago", and a sign-out the user asked for is not that.
+            try records.upsert(record)
+        }
         broadcast.post(.signedOut)
         log.notice("account \(account) signed out")
     }

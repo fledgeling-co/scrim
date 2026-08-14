@@ -123,7 +123,17 @@ public struct TokenProvider: Sendable {
 
     /// Spec R22 — latch, publish to both processes, stop refreshing until a repair completes.
     public func latchNeedsReauthorization(account: String, reason: TerminalTokenError) throws {
-        var record = try records.record(for: account) ?? AccountRecord(accountID: account, email: "")
+        var record =
+            try records.record(for: account)
+            ?? AccountRecord(
+                accountID: account,
+                email: "",
+                // SCR-0004 R2 — every account record carries a domain identifier, including one
+                // created by this defensive path. Minting rather than leaving it blank keeps
+                // reconciliation total: an account row with no identifier could not be matched
+                // against a registered domain in either direction.
+                domainIdentifier: DomainIdentifier.mint()
+            )
         record.connectionState = .needsReauthorization
         record.lastErrorClass = .terminal
         if record.connectionEndedAt == nil { record.connectionEndedAt = clock.now() }

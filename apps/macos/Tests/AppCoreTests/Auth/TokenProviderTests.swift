@@ -30,7 +30,8 @@ final class TokenProviderTests: XCTestCase {
         credential: StoredCredential?,
         record: AccountRecord? = AccountRecord(
             accountID: TokenFixtures.accountID,
-            email: TokenFixtures.email
+            email: TokenFixtures.email,
+            domainIdentifier: TokenFixtures.domainIdentifier
         ),
         maxRefreshAttempts: Int = 8
     ) throws -> Harness {
@@ -223,7 +224,11 @@ final class TokenProviderTests: XCTestCase {
     /// A10 — a 503 then a 200 succeeds, and nothing about the account changes.
     func testTransientFailureRetriesAndLeavesAccountStateAlone() async throws {
         let clock = FixedClock()
-        let before = AccountRecord(accountID: TokenFixtures.accountID, email: TokenFixtures.email)
+        let before = AccountRecord(
+            accountID: TokenFixtures.accountID,
+            email: TokenFixtures.email,
+            domainIdentifier: TokenFixtures.domainIdentifier
+        )
         let harness = try makeHarness(
             outcomes: [
                 .response(status: 503, body: Data()),

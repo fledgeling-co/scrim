@@ -50,6 +50,7 @@ public enum Migrations {
             try createConflicts(db)
             try createErrors(db)
             try createCommands(db)
+            try createDomainTombstones(db)
             try setSchemaVersion(db, 1)
         }
     }
@@ -223,6 +224,46 @@ public enum Migrations {
                 ON errors(domain_id, error_class, IFNULL(file_id, ''))
                 """
         )
+    }
+
+    /// R4a — the durable half of `purgeDomain(_:)`.
+    ///
+    /// A tombstone is written **before** `removeDomain` and outlives the deletes, because
+    /// `removeDomain` returning does not mean the extension process has exited: Apple calls
+    /// `invalidate()` "just before terminating your extension process", so an in-flight
+    /// `createItem` / `modifyItem` callback can still commit afterwards and reinsert the rows the
+    /// purge just deleted. Without the tombstone the corpse survives the purge.
+    ///
+    /// **The guard is a schema trigger rather than a Swift check in the coordinator, deliberately.**
+    /// R4a asks for the coordinator to consult the tombstone on every sync-state write, but the
+    /// coordinator receives an opaque closure and never learns which domain the write is for —
+    /// several `ExtensionStoring` members (`deleteItems(fileIds:)`, `setLocalState(fileId:)`,
+    /// `heartbeatTransfer(id:)`) do not carry a domain at all. A `BEFORE INSERT` / `BEFORE UPDATE`
+    /// trigger keyed on the row's own `domain_id` covers every one of them, including a raw
+    /// `db.execute` inside a `writeSyncState` block, and cannot be forgotten by a future write
+    /// member. The rejection still surfaces through the coordinator as `StoreError`
+    /// (`SyncStore.performWrite` translates it), which is the runtime path R4a asks for.
+    private static func createDomainTombstones(_ db: Database) throws {
+        try db.create(table: "domain_tombstones") { t in
+            t.primaryKey("domain_id", .text).notNull()
+            t.column("purged_at", .text).notNull()
+        }
+        for table in StoreLayout.tombstoneGuardedTables {
+            for event in ["INSERT", "UPDATE"] {
+                try db.execute(
+                    sql: """
+                        CREATE TRIGGER \(table)_reject_tombstoned_\(event.lowercased())
+                        BEFORE \(event) ON \(table)
+                        WHEN EXISTS (
+                            SELECT 1 FROM domain_tombstones WHERE domain_id = NEW.domain_id
+                        )
+                        BEGIN
+                            SELECT RAISE(ABORT, '\(StoreLayout.tombstoneRejectionMessage)');
+                        END
+                        """
+                )
+            }
+        }
     }
 
     private static func createCommands(_ db: Database) throws {

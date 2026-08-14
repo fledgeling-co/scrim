@@ -115,7 +115,14 @@ answer.
    enforces the role split in the type system: the host-role handle has no write member for
    sync-state tables to call.
 
-4a. **`purgeDomain(_:)` is the one documented exception, and it is not a bare `DELETE`.** SCR-0004
+4a. **`purgeDomain(_:)` is the one documented exception, and it is not a bare `DELETE`.**
+   **Delivered by SCR-0004's build** (`HostStore.purgeDomain`, `Tests/SyncStoreTests/DomainPurgeTests.swift`):
+   the tombstone is a `domain_tombstones` table in the v1 head schema, consulted by a
+   `BEFORE INSERT`/`BEFORE UPDATE` trigger on every R4 sync-state table rather than by a Swift check
+   in the coordinator — the coordinator receives an opaque closure and never learns the domain of a
+   write, and several `ExtensionStoring` members carry no domain at all. The rejection is still
+   translated into `StoreError.domainTombstoned` by the coordinator, which is the runtime path this
+   clause asks for. SCR-0004
    clause 16 needs it: after `removeDomain` no extension instance remains to delete that domain's
    rows, clause 2 mints a fresh UUID at the next sign-in, and without a host purge a
    removed-and-re-added 100,000-item account leaves a permanent 100,000-row corpse that an
