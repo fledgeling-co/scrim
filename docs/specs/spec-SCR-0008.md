@@ -181,15 +181,22 @@ command channel.
     bytes) is read from the shared App Group store; the host caches nothing across a popover open
     as authoritative and refreshes on a Darwin notification wake plus on popover presentation.
     These are hints, not the correctness path. SCR-0001 R18 states that **a missed notification is
-    expected** and that "no correctness decision may be made on a notification alone", and it exposes
-    a change-observation API over the store for exactly this. So the inputs are three: a
-    process-lifetime subscription to that observation API (the correctness path, and not a timer), the
-    Darwin notification as a hint to poke it, and popover presentation as a forced reread. Where the
-    observer is unavailable, a slow ~30s correctness poll of the status-item derivation is the R18
-    fallback. Throughput stays KVO on the retained progress and is never polled. An earlier draft said
-    "there is no polling timer" as a correctness claim; that would leave the always-visible status
-    item reading idle over a `signedOut` or `driveFull` row until the user happened to open the
-    popover.
+    expected** and that "no correctness decision may be made on a notification alone".
+
+    **Corrected against the merged store, 2026-08-15.** An earlier revision of this clause treated
+    SCR-0001's change-observation API as an independent correctness path with the Darwin notification
+    as a mere hint. It is not independent: `SyncStore.observeChanges` calls `notifier.observe`, which
+    is `CFNotificationCenterAddObserver(CFNotificationCenterGetDarwinNotifyCenter(), …)`. The observer
+    **is** the Darwin channel, so "observer plus Darwin hint" is one lossy mechanism counted twice.
+    The store's own comment adds that delivery is on the main runloop and a blocked main thread misses
+    wakes entirely — measured at 200 writes, zero wakes.
+
+    So the correctness path is the **~30s status-derivation poll, armed unconditionally**, not as a
+    fallback for an unavailable observer but because the only observer available is the lossy one R18
+    warns about. Every notification is a hint to reread early, and popover presentation is a forced
+    reread. Throughput stays KVO on the retained progress and is never polled. The original draft's
+    "there is no polling timer" would have left the always-visible status item reading idle over a
+    `signedOut` or `driveFull` row until the user happened to open the popover.
 13. The popover's default (idle) layout matches `menubar-popover-idle.html`: one-line verdict,
     last-checked time, the `Pause` control, account section with item count, kept-offline total,
     Drive storage bar, and the `Open in Finder` / `Settings…` rows. No activity feed when idle.
@@ -397,14 +404,12 @@ with a dated note and an attached screen recording, not by CI.
   mock draws a titlebar window.
 - **A5.** Per-row `Cancel` is expressed as a store-level queue mutation plus, for in-flight items,
   `Progress.cancel()`; there is no framework call to cancel an arbitrary queued transfer.
-- **A6.** Refresh is **observation-driven**, not notification-driven: a process-lifetime subscription
-  to SCR-0001's store-observation API is the correctness path, with the Darwin notification as a hint
-  and popover presentation as a forced reread (clause 12). SCR-0001 R18 is explicit that a missed
-  notification is expected and that no correctness decision may rest on one, so an earlier "no
-  polling timer" claim here was wrong in a way that fails silently — the always-visible status item
-  would sit on stale state over a `signedOut` or `driveFull` row. A slow (~30s) status-derivation
-  poll is the R18 fallback where the observer is unavailable. Throughput remains KVO-only and is
-  never polled. The pending set enumerator's `refreshInterval` is **not** repurposed as the UI
+- **A6.** Refresh is **poll-driven with event hints**: a ~30s status-derivation poll is armed
+  unconditionally and is the correctness path, with the store's change notification as a hint to
+  reread early and popover presentation as a forced reread (clause 12). Both earlier framings here
+  were wrong — "no polling timer" fails silently on a missed wake, and "the observation API is the
+  correctness path" double-counts one mechanism, because that API is itself the Darwin notify centre.
+  Throughput remains KVO-only and is never polled. The pending set enumerator's `refreshInterval` is **not** repurposed as the UI
   cadence: it describes how often that one extension-side enumerator refreshes, the host does not
   hold the enumerator (clause 8), and transfer rows change far faster than it. An earlier draft
   of this spec asserted the opposite and contradicted its own clause 12.
