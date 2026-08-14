@@ -299,8 +299,17 @@ adds it here rather than assuming it.**
 | `domain_tombstones` | clause 4a | `purgeDomain` races a dying extension writer and the rows come back |
 | `export_formats`, account-scoped | SCR-0011 clause 16 | the `about.get` format set has nowhere to live |
 | A shortcut-resolution cache keyed `(domain_id, shortcutFileId)` | SCR-0011 clause 22 | every shortcut resolution repeats a `files.get` |
-| `transfers`: `item_identifier`, `operation`, `clone_path`, `total_bytes`, `confirmed_offset`, `idempotency_key`; states `queued`/`active`/`failed`/`complete`/`cancelled` | SCR-0007 clause 21a | a `createItem` has no `fileId` until it returns, so the unique index cannot stop a duplicate in-flight create; and R9 cannot resume a kill without the clone path |
+| `transfers`: `item_identifier`, `operation`, `clone_path`, `total_bytes`, `confirmed_offset`, `idempotency_key`; states `pending`/`inFlight`/`failed`/`completed`/`cancelled` **as shipped in `TransferState`** — the presentation words `queued`/`active`/`complete` are SCR-0008's `TransferRowMapping`, not this enum | SCR-0007 clause 21a | a `createItem` has no `fileId` until it returns, so the unique index cannot stop a duplicate in-flight create; and R9 cannot resume a kill without the clone path |
 | `domainIdentifier` on the account record | SCR-0004 clause 2 | the domain UUID has nowhere to live and AC1 has nothing to assert against |
+| Per-item state on `pin_membership`: a state from the closed set `pendingEnumeration` / `pendingDownload` / `requested` / `materialized` / `skippedWorkspaceDoc` / `failed`, the item's known byte size, and a last-transition timestamp | SCR-0019 R11 | the fill has no durable representation, so a kill restarts it; and there is no way to resume from "the non-terminal rows" without a second queue table that can disagree with this one |
+| A **last-access timestamp** on `items` | SCR-0016 clause 16 | the schema carries `is_materialized` and `local_bytes` and **no time column at all**, so LRU eviction has nothing to sort on and "free up the least recently used" is unimplementable |
+| An `eviction_runs` table (targets, bytes considered, bytes freed, items evicted, blockers) | SCR-0016 clauses 3, 20 | a run's result and its diagnostics record have nowhere to live, and the report cannot be re-read after the sheet closes |
+| `CommandName` cases `freeUpSpace`, `pinRoot`, `unpinRoot`, and the conflict resolutions `keepMine` / `keepTheirs` | SCR-0016, SCR-0019 R2, SCR-0017 | the enum is closed, and the host cannot ask the extension to do any of these — `HostStore` has no sync-state write, so a host-side resolution is not merely inconvenient but impossible |
+
+The four rows above arrived from wave-4 planning rather than from review, and three of them are
+**absences rather than mistakes** — a column nobody wrote, an enum case nobody added. That is the
+same failure the table above exists for, one layer later: SCR-0016's LRU reads perfectly sensibly
+and cannot be built, because `items` has no time column and nothing in its own spec says so.
 
 Every Drive field above is already in `files.list`'s default field set or costs nothing extra to
 request, so **the only reason any of them was missing is that nobody wrote it down**. The field-mask
