@@ -16,7 +16,7 @@
 | SCR-0012 | Previews without downloading | Running |
 | SCR-0013 | Finding cloud-only files | Merged |
 | SCR-0014 | When Finder looks wrong | Merged |
-| SCR-0015 | Settle how recursive offline actually works | Running |
+| SCR-0015 | Settle how recursive offline actually works | Merged |
 | SCR-0016 | Reclaiming disk, honestly | Ready for work |
 | SCR-0017 | Never overwrite | Running |
 | SCR-0018 | The four things that actually go wrong | Merged |
