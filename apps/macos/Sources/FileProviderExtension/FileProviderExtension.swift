@@ -117,6 +117,23 @@ public final class FileProviderExtension: NSObject, NSFileProviderReplicatedExte
         return try EnumeratorFactory.make(for: containerItemIdentifier, services: services)
     }
 
+    // MARK: - SCR-0014 R22 — the import a rebuild performs
+
+    /// `importDidFinishWithCompletionHandler:` (`NSFileProviderReplicatedExtension.h:895`).
+    ///
+    /// SCR-0014's rebuild ends by asking the system to take a preserved directory back into a
+    /// freshly created domain. "At the end of an import the
+    /// `-[NSFileProviderExtension importDidFinishWithCompletionHandler:]` method will be called"
+    /// (`:882`), and that call is the extension's only signal that the import is over — which is
+    /// what step (i) waits for before clearing the rebuild marker and reconnecting.
+    ///
+    /// It completes immediately because there is nothing to flush: this build's item behaviour is
+    /// SCR-0005/0006/0007's and does not exist yet. Not implementing it at all would leave the
+    /// system waiting on a method that is never called.
+    public func importDidFinish(completionHandler: @escaping () -> Void) {
+        completionHandler()
+    }
+
     /// Named once, so a reader sees a single deliberate decision rather than six coincidences.
     private static let notImplemented = NSError(
         domain: NSCocoaErrorDomain,
