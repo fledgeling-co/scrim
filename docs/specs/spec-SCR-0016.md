@@ -4,7 +4,7 @@
 **Surface:** macOS (`apps/macos` — File Provider extension + host) · **Pipeline:** native / device-gated · **Priority:** P1
 **Brief:** `docs/features-to-triage/consumed/SCR-eviction-free-up-space.md`
 **Mocks:** `design/mocks/html/state-partial-eviction.html`, `state-disk-full.html`, `menubar-storage.html`, `settings-offline.html`
-**Depends on:** SCR-0001 (durable shared store), SCR-0004 (domain), SCR-0008 (menu bar + XPC control plane + storage panel), SCR-0010 (context-menu declaration and predicates), SCR-0015 (pin set and content policy)
+**Depends on:** SCR-0001 (durable shared store), SCR-0004 (domain), SCR-0008 (menu bar + XPC control plane + storage panel), SCR-0010 (context-menu declaration and predicates), **SCR-0019 (the pin set and content policy)** — *not* SCR-0015, which is a measurement spike whose clause 22 states its code is not promoted into the shipping feature; that mis-attribution is why nothing owned the pin set until SCR-0019 was allocated on 2026-08-15
 
 > **Review lane (2026-08-15).** The in-workflow review agent for this spec died on gateway exhaustion, so the
 > adversarial pass ran **out-of-family** via grok-4.6 (`docs/reviews/review-SCR-0016.md`) rather than the
