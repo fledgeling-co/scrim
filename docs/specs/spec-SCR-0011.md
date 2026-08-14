@@ -86,6 +86,15 @@ Drive's 10 MB export ceiling. Drive shortcuts (`vnd.google-apps.shortcut`) resol
     set of keys clause 3 writes into the stub, so the version changes when and only when the stub bytes do.
     It must not incorporate `modifiedTime` or Drive `version`, so editing the document in the browser does
     not invalidate every local stub.
+
+    **It does, however, include `thumbnailVersion`** (added 2026-08-15 after SCR-0012's review). Without
+    it, a Doc's `contentVersion` never moves when the document is edited in the browser — and the
+    system's thumbnail cache invalidates on `contentVersion` alone, so macOS would hold the *first*
+    preview of every Google Doc forever and never ask us for another, even while our own cache held
+    the correct new bytes. Including `thumbnailVersion` moves `contentVersion` exactly when the
+    preview goes stale, and the `fetchContents` that follows is clause 9 — the local stub, no
+    network, no progress pie. `modifiedTime` and Drive `version` stay excluded on their own, which is
+    the invalidation storm this clause was written to prevent.
 11. `metadataVersion` is derived from Drive `version` plus `modifiedTime`.
 12. Workspace-native items never enter the conflict path (SCR-0017). The prevention is **two gates
     then a restore, never an auth error**:

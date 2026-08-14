@@ -374,11 +374,25 @@ plan rather than settled here.
   to this assumption. **Depends on SCR-0005 persisting these three fields** — they are not part of
   a minimal Drive `files.list` field mask, so if SCR-0005 ships without them this feature makes one
   `files.get` per item and the quota risk below becomes the normal case, not the cold-batch case.
-- **A2** — The system's own thumbnail cache invalidates on `itemVersion.contentVersion` (SDK
-  header), while Drive's invalidation token is `thumbnailVersion`. Our disk cache keys on
-  `thumbnailVersion`; we accept that the system may hold a stale thumbnail until `contentVersion`
-  changes, and do not manipulate `contentVersion` to force a refresh (that would trigger content
-  re-download).
+- **A2** — The system's thumbnail cache invalidates **only** on `itemVersion.contentVersion` (SDK
+  header), while Drive's invalidation token is `thumbnailVersion`; our disk cache keys on the latter.
+
+  For **binary** items the two move together, because SCR-0005 clause 5 derives `contentVersion` from
+  `md5Checksum` / `headRevisionId`. For **Workspace-native** items they do not, and an earlier draft
+  wrote that off as a mismatch we "accept". It is not acceptable, because under R23 it is the steady
+  state rather than a rare case: SCR-0011 clause 10 derives a Doc's `contentVersion` from the **stub
+  bytes alone**, and a browser edit moves Drive `version`, `modifiedTime` and almost always
+  `thumbnailVersion` — but not the stub. So the system holds the *first* preview of every Google
+  Doc **forever**, never asks us again, and our disk cache can sit on correct new bytes that Finder
+  will never request.
+
+  The fix belongs to SCR-0011, which owns Workspace `contentVersion`: its clause 10 digest includes
+  `thumbnailVersion` alongside the stub-bearing fields. A `thumbnailVersion` change then moves
+  `contentVersion`, the system invalidates its thumbnail cache, and the `fetchContents` that follows
+  is SCR-0011 clause 9 — local stub, no network, no progress pie. It still must not incorporate
+  `modifiedTime` or Drive `version` on their own, which is what clause 10 was protecting against.
+  We continue not to manipulate `contentVersion` for binary items, where forcing a refresh would
+  trigger a content re-download.
 - **A3** — Reporting an `NSError` rather than `(nil, nil)` for transient failures is the safer
   reading: the header documents `(nil, nil)` as "no thumbnail exists" and documents a system-side
   cache, so using it for a temporary failure risks a blank that persists until content changes.
