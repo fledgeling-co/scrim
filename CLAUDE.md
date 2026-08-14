@@ -24,11 +24,11 @@ Mount Google Drive natively into macOS Finder — dataless files, real progress,
 
 ```bash
 pnpm dev              # turbo run dev — every app's dev server
-pnpm gate             # lint + typecheck + build — run before claiming done
+pnpm gate             # lint + typecheck + build + test — run before claiming done
 pnpm format           # prettier --write
 ```
 
-The quality gate is the **husky pre-push hook** (`.husky/pre-push`) running `pnpm turbo run lint typecheck build`; bypass only with `SKIP_GATE=1 git push`. There is intentionally no hosted CI (BP §19).
+The quality gate is the **husky pre-push hook** (`.husky/pre-push`) running `pnpm turbo run lint typecheck build test`; bypass only with `SKIP_GATE=1 git push`. There is intentionally no hosted CI (BP §19).
 
 ## Feature pipeline
 

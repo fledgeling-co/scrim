@@ -2,16 +2,18 @@
   "name": "scrim",
   "private": true,
   "version": "0.1.0",
-  "description": "Mount Google Drive natively into macOS Finder — dataless files, real progress, and offline pinning that survives a reboot.",
+  "description": "Mount Google Drive natively into macOS Finder \u2014 dataless files, real progress, and offline pinning that survives a reboot.",
   "packageManager": "pnpm@10.14.0",
-  "engines": { "node": ">=20.9.0" },
+  "engines": {
+    "node": ">=20.9.0"
+  },
   "scripts": {
     "dev": "turbo run dev",
     "build": "turbo run build",
     "lint": "turbo run lint",
     "typecheck": "turbo run typecheck",
     "test": "turbo run test",
-    "gate": "turbo run lint typecheck build",
+    "gate": "turbo run lint typecheck build test",
     "format": "prettier --write \"**/*.{ts,tsx,js,jsx,json,css,md}\"",
     "prepare": "husky"
   },
