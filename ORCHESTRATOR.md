@@ -1,7 +1,7 @@
 # ORCHESTRATOR — Scrim remaining-work plan & ledger
 
-**Status:** Planning
-**Updated:** 2026-08-14 23:59 — artifacts written, ids allocated, no slot started yet.
+**Status:** Running
+**Updated:** 2026-08-15 00:01 — pre-triage fleet in flight (wf_6062eb57-def), 18 items triage→review.
 
 ## How to resume
 You are the fleet orchestrator (ship-fleet skill). Read this file top to bottom, reconcile
@@ -50,24 +50,24 @@ stalling the fleet.
 ## Ledger
 | ID | Title | Category | Depends on | Deep research | Mock | Lane | Worktree/branch | Status | Notes / outcome |
 |---|---|---|---|---|---|---|---|---|---|
-| SCR-0001 | The durable store both processes share | Untriaged | — | openai-gpt56.md, claude-local.md | — | opus | — | Untriaged | brief: `docs/features-to-triage/SCR-sync-state-store.md` |
-| SCR-0002 | Google sign-in and shared token storage | Untriaged | — | claude-local.md, openai-gpt56.md | design/mocks/html/onboarding-connect.html | opus | — | Untriaged | brief: `docs/features-to-triage/SCR-drive-oauth-keychain.md` |
-| SCR-0003 | Port the marketing page into apps/web | Untriaged | — | — | design/mocks/html/marketing-hero.html | opus | — | Untriaged | brief: `docs/features-to-triage/SCR-marketing-site.md` |
-| SCR-0004 | Finder location per Google account | Untriaged | SCR-0002 | claude-local.md, openai-gpt56.md | design/mocks/html/finder-sidebar-location.html | opus | — | Untriaged | brief: `docs/features-to-triage/SCR-fileprovider-domain-lifecycle.md` |
-| SCR-0005 | Listing Drive and tracking changes | Untriaged | SCR-0004, SCR-0001 | claude-local.md, openai-gpt56.md | — | opus | — | Untriaged | brief: `docs/features-to-triage/SCR-enumeration-and-sync-anchor.md` |
-| SCR-0006 | Opening a cloud-only file | Untriaged | SCR-0005 | claude-local.md | design/mocks/html/finder-item-states.html | opus | — | Untriaged | brief: `docs/features-to-triage/SCR-fetch-contents-materialization.md` |
-| SCR-0007 | Saving, creating, moving and deleting | Untriaged | SCR-0005, SCR-0001 | claude-local.md, openai-gpt56.md | — | opus | — | Untriaged | brief: `docs/features-to-triage/SCR-local-change-upload.md` |
-| SCR-0008 | The menu bar control plane | Untriaged | SCR-0001 | claude-local.md | design/mocks/html/menubar-popover-syncing.html | opus | — | Untriaged | brief: `docs/features-to-triage/SCR-menubar-status-app.md` |
-| SCR-0009 | The states macOS does not draw | Untriaged | SCR-0005 | claude-local.md | design/mocks/html/finder-item-states.html | opus | — | Untriaged | brief: `docs/features-to-triage/SCR-finder-badges-decorations.md` |
-| SCR-0010 | The right-click menu | Untriaged | SCR-0005 | claude-local.md | design/mocks/html/finder-context-menu.html | opus | — | Untriaged | brief: `docs/features-to-triage/SCR-finder-custom-actions.md` |
-| SCR-0011 | Google Docs, Sheets and Slides | Untriaged | SCR-0005 | claude-local.md, openai-gpt56.md | design/mocks/html/finder-workspace-doc.html | opus | — | Untriaged | brief: `docs/features-to-triage/SCR-workspace-docs.md` |
-| SCR-0012 | Previews without downloading | Untriaged | SCR-0005 | claude-local.md | — | opus | — | Untriaged | brief: `docs/features-to-triage/SCR-thumbnails.md` |
-| SCR-0013 | Finding cloud-only files | Untriaged | SCR-0005 | gemini.md | — | opus | — | Untriaged | brief: `docs/features-to-triage/SCR-spotlight-search.md` |
-| SCR-0014 | When Finder looks wrong | Untriaged | SCR-0004 | claude-local.md | design/mocks/html/settings-advanced.html | opus | — | Untriaged | brief: `docs/features-to-triage/SCR-diagnostics-and-rebuild.md` |
-| SCR-0015 | Settle how recursive offline actually works | Untriaged | SCR-0006 | claude-local.md, openai-gpt56.md | design/mocks/html/menubar-pinned-roots.html | opus | — | Untriaged | brief: `docs/features-to-triage/SCR-pin-offline-spike.md` |
-| SCR-0016 | Reclaiming disk, honestly | Untriaged | SCR-0006 | claude-local.md | design/mocks/html/state-partial-eviction.html | opus | — | Untriaged | brief: `docs/features-to-triage/SCR-eviction-free-up-space.md` |
-| SCR-0017 | Never overwrite | Untriaged | SCR-0007 | claude-local.md, openai-gpt56.md | design/mocks/html/finder-conflict-copy.html | opus | — | Untriaged | brief: `docs/features-to-triage/SCR-conflict-handling.md` |
-| SCR-0018 | The four things that actually go wrong | Untriaged | SCR-0008 | claude-local.md | design/mocks/html/menubar-errors.html | opus | — | Untriaged | brief: `docs/features-to-triage/SCR-error-surfaces.md` |
+| SCR-0001 | The durable store both processes share | Untriaged | — | openai-gpt56.md, claude-local.md | — | opus | — | Triaging | brief: `docs/features-to-triage/SCR-sync-state-store.md` |
+| SCR-0002 | Google sign-in and shared token storage | Untriaged | — | claude-local.md, openai-gpt56.md | design/mocks/html/onboarding-connect.html | opus | — | Triaging | brief: `docs/features-to-triage/SCR-drive-oauth-keychain.md` |
+| SCR-0003 | Port the marketing page into apps/web | Untriaged | — | — | design/mocks/html/marketing-hero.html | opus | — | Triaging | brief: `docs/features-to-triage/SCR-marketing-site.md` |
+| SCR-0004 | Finder location per Google account | Untriaged | SCR-0002 | claude-local.md, openai-gpt56.md | design/mocks/html/finder-sidebar-location.html | opus | — | Triaging | brief: `docs/features-to-triage/SCR-fileprovider-domain-lifecycle.md` |
+| SCR-0005 | Listing Drive and tracking changes | Untriaged | SCR-0004, SCR-0001 | claude-local.md, openai-gpt56.md | — | opus | — | Triaging | brief: `docs/features-to-triage/SCR-enumeration-and-sync-anchor.md` |
+| SCR-0006 | Opening a cloud-only file | Untriaged | SCR-0005 | claude-local.md | design/mocks/html/finder-item-states.html | opus | — | Triaging | brief: `docs/features-to-triage/SCR-fetch-contents-materialization.md` |
+| SCR-0007 | Saving, creating, moving and deleting | Untriaged | SCR-0005, SCR-0001 | claude-local.md, openai-gpt56.md | — | opus | — | Triaging | brief: `docs/features-to-triage/SCR-local-change-upload.md` |
+| SCR-0008 | The menu bar control plane | Untriaged | SCR-0001 | claude-local.md | design/mocks/html/menubar-popover-syncing.html | opus | — | Triaging | brief: `docs/features-to-triage/SCR-menubar-status-app.md` |
+| SCR-0009 | The states macOS does not draw | Untriaged | SCR-0005 | claude-local.md | design/mocks/html/finder-item-states.html | opus | — | Triaging | brief: `docs/features-to-triage/SCR-finder-badges-decorations.md` |
+| SCR-0010 | The right-click menu | Untriaged | SCR-0005 | claude-local.md | design/mocks/html/finder-context-menu.html | opus | — | Triaging | brief: `docs/features-to-triage/SCR-finder-custom-actions.md` |
+| SCR-0011 | Google Docs, Sheets and Slides | Untriaged | SCR-0005 | claude-local.md, openai-gpt56.md | design/mocks/html/finder-workspace-doc.html | opus | — | Triaging | brief: `docs/features-to-triage/SCR-workspace-docs.md` |
+| SCR-0012 | Previews without downloading | Untriaged | SCR-0005 | claude-local.md | — | opus | — | Triaging | brief: `docs/features-to-triage/SCR-thumbnails.md` |
+| SCR-0013 | Finding cloud-only files | Untriaged | SCR-0005 | gemini.md | — | opus | — | Triaging | brief: `docs/features-to-triage/SCR-spotlight-search.md` |
+| SCR-0014 | When Finder looks wrong | Untriaged | SCR-0004 | claude-local.md | design/mocks/html/settings-advanced.html | opus | — | Triaging | brief: `docs/features-to-triage/SCR-diagnostics-and-rebuild.md` |
+| SCR-0015 | Settle how recursive offline actually works | Untriaged | SCR-0006 | claude-local.md, openai-gpt56.md | design/mocks/html/menubar-pinned-roots.html | opus | — | Triaging | brief: `docs/features-to-triage/SCR-pin-offline-spike.md` |
+| SCR-0016 | Reclaiming disk, honestly | Untriaged | SCR-0006 | claude-local.md | design/mocks/html/state-partial-eviction.html | opus | — | Triaging | brief: `docs/features-to-triage/SCR-eviction-free-up-space.md` |
+| SCR-0017 | Never overwrite | Untriaged | SCR-0007 | claude-local.md, openai-gpt56.md | design/mocks/html/finder-conflict-copy.html | opus | — | Triaging | brief: `docs/features-to-triage/SCR-conflict-handling.md` |
+| SCR-0018 | The four things that actually go wrong | Untriaged | SCR-0008 | claude-local.md | design/mocks/html/menubar-errors.html | opus | — | Triaging | brief: `docs/features-to-triage/SCR-error-surfaces.md` |
 
 ## Deferred children discovered mid-fleet
 | Child | Parent | Where it runs | Status |
@@ -83,4 +83,9 @@ stalling the fleet.
   baseline, which a File Provider extension needs either way, so nothing is blocked.
 
 ## Event log (append-only, newest first)
+- 2026-08-15 00:01 pre-triage fleet launched — workflow `wf_6062eb57-def`, 18 items through
+  triage→adversarial-review as a pipeline (no barrier: each spec is reviewed the moment it
+  lands). Ids were pre-allocated centrally, which is the only reason triage can fan out at
+  all — the serial rule exists to protect LEDGER id allocation, and that write is already done.
+  Spec review runs IN-FAMILY and is a logged downgrade: codex is rate-limited until 20 Aug.
 - 2026-08-14 23:59 artifacts written, 18 ids allocated SCR-0001..SCR-0018, DESIGN.md authored. No slot started.

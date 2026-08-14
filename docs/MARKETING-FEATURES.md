@@ -4,10 +4,31 @@
 
 Each row pairs the feature with its benefit in the reader's terms and the proof (shipped behaviour, never aspiration). Pricing-relevant rows note their tier.
 
+**Status vocabulary:** `spec'd` means a spec exists and nothing is built. **No row may claim `shipped` until its feature has merged**, because this file is read as public copy.
+
 | Feature | Benefit (reader's terms) | Proof / mechanics | Tier | Status |
 |---|---|---|---|---|
-| *(add as features ship — grounded in OVERVIEW.md and docs/deep-research/)* | | | | |
+| Whole Drive in the Finder | Every file is there the moment you sign in, using no disk | One `NSFileProviderDomain` per account; the system creates dataless placeholders from enumerated metadata | Free | spec'd (SCR-0004, SCR-0005) |
+| Open anything on demand | Double-click a cloud-only file and it just opens, from any app | The kernel pauses the read, calls `fetchContents`, and unpauses when the bytes land — Finder's progress pie is the system's own | Free | spec'd (SCR-0006) |
+| Keep a folder offline | The folders you chose are still there on a plane, and after a reboot | Content policy `downloadEagerlyAndKeepDownloaded` with descendants inherited, plus a pin set held in our own store so it stays queryable | Free (one folder) / Pro (unlimited) | spec'd (SCR-0015) |
+| Free up space, honestly | Reclaim disk without wondering what actually went | `evictItem` recurses on a directory; partial failures are reported with the specific blockers named, never as a boolean | Free | spec'd (SCR-0016) |
+| Google Docs that don't lie | Docs and Sheets open where they're edited instead of pretending to be files you can edit offline | Shown as links; export is a separate read-only copy, and the 10 MB export ceiling is surfaced rather than hit silently | Free (links) / Pro (exports) | spec'd (SCR-0011) |
+| Nothing is overwritten | Edit in two places and you lose neither version | Conflict copies named with machine and date; the server version stays canonical | Free | spec'd (SCR-0017) |
+| A menu bar that tells the truth | See what's actually transferring, including what's queued | Queued work comes from our own store, because the system's pending set excludes newly created local files even during a long upload | Free | spec'd (SCR-0008) |
+| Errors you can act on | Four different problems get four different fixes | Rate limiting, full Drive, full disk and revoked token are distinguished; three of them are labelled as normal operation | Free | spec'd (SCR-0018) |
+| Multiple accounts, side by side | Personal and work Drive both mounted, no switching | One domain per account — two Finder sidebar entries, independent sync | Pro | spec'd (SCR-0004) |
+| Find cloud-only files in Spotlight | Search finds files that were never downloaded | `NSFileProviderSearching`, verified present in the macOS 26.5 SDK; macOS 26+ only | Pro | spec'd (SCR-0013) |
 
 ## Pricing (recommendation)
 
-<Tiers + price points with the reasoning, grounded in the market-context section of OVERVIEW.md and docs/deep-research/ competitor pricing. Mark as recommendation until the owner confirms.>
+**There is no pricing recommendation yet, and the two-tier split shown in `design/mocks/html/marketing-pricing.html` is a placeholder, not a decision.**
+
+The research corpus is technical; it contains no competitor pricing and no willingness-to-pay evidence, and the tier column above is a first guess at what separates a useful free product from a paid one — not an evidenced boundary. Publishing it as-is would make a public claim with nothing behind it.
+
+What has to happen first:
+
+1. A commercial research pass on the category, with **vendor pricing verified against each vendor's own page** rather than an aggregator.
+2. A decision on distribution — Mac App Store takes a commission and adds a review gate; Developer ID does not and adds notarization. That changes the floor.
+3. The Google OAuth scope decision, because restricted scopes carry an **annual third-party security assessment** whose cost lands on whatever this is priced at.
+
+Until those land, treat the tier column as a working hypothesis for internal planning and keep it off the site.
