@@ -127,8 +127,8 @@ change. Tokens stay in the Keychain, unchanged — this is the *record*, not the
 - **The reachability gate is a test that builds the real graph, not a grep.** Grepping for `Type(`
   is what found this defect, and it is defeated by any factory or generic. A test that constructs
   the root and asserts the object graph cannot be dodged that way. It needs the root to be
-  constructible without a signed build, which is a design constraint on the root and is stated
-  here rather than discovered later.
+  constructible without a signed build, which is a design constraint on the root.
+- **The root does not live in `AppMain`.** There is no `AppMain` target in `Package.swift` at all — not merely no test target — so `swift build` never compiles it and `swift test` cannot reach it; `App.swift` says as much in its own header. Putting the composition root there would leave the one file that makes nineteen items reachable outside the only gate this project runs, which is the same shape as the defect being fixed. It goes in a new `AppComposition` package target, as `AppUI` is one.
 - **This lands after SCR-0016 and SCR-0019**, so R7's drain is written once against the final
   `CommandName` set rather than three times. It is not blocked on them for R1–R4, which is the
   larger half; a plan may split on that line.
