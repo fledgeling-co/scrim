@@ -112,6 +112,25 @@ rather than as a bug report.
   baseline, which a File Provider extension needs either way, so nothing is blocked.
 
 ## Event log (append-only, newest first)
+- 2026-08-15 04:00 **The open-question count was overstated and is now measured properly.** I claimed
+  the project had "no open questions left for a human". It did not: fourteen specs still listed them.
+  What was actually true was narrower — no spec was *blocked* on one.
+
+  Correct position now: **7 specs, 36 items.** SCR-0001, 0002, 0004, 0005, 0007, 0008, 0009, 0010,
+  0011, 0012 and 0013 are settled, with the decisions and their cost-if-wrong written into each spec.
+  Decision passes are running on 0003, 0006, 0015, 0016 and 0017. **SCR-0014 and SCR-0018 are held
+  deliberately** — both are being built right now, and editing a spec under its own running agent is
+  the stale-spec risk this run already created once; their questions get decided at merge.
+
+  The most valuable answer so far came from re-asking a question that had been parked as
+  unanswerable. SCR-0002 recorded "does an unverified client shorten refresh-token lifetime enough to
+  make repair routine? Not established anywhere in `docs/deep-research/`; measure in the first beta."
+  Google's OAuth page states it plainly: a Testing-status consent screen issues a refresh token
+  **expiring in 7 days**, exempt only for name/email/profile scopes. Every beta tester is signed out
+  weekly by construction, which makes `auth-repair.html` a routine weekly surface whose copy must not
+  read as alarming. The pattern is worth naming: **"not in the corpus" was repeatedly mistaken for
+  "not knowable"**, and the first-party source answered it in one fetch.
+
 - 2026-08-15 03:58 **Wave 2 complete; wave 3 dispatched.** SCR-0008 merged after its integration
   pass: **298 tests, 15 skipped, 0 failures** on main, above both branch baselines (218/11 and
   187/10) with no test deleted, renamed, or weakened.
