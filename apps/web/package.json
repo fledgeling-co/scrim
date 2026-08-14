@@ -6,12 +6,13 @@
     "dev": "next dev --port 3150",
     "build": "next build",
     "start": "next start --port 3150",
-    "lint": "eslint .",
+    "lint": "node scripts/check-no-literal-colors.mjs && eslint .",
     "typecheck": "tsgo --noEmit",
     "test": "echo 'unit tests: add vitest for pure lib/ logic (BP \u00a715)'",
     "test:e2e": "playwright test"
   },
   "dependencies": {
+    "@scrim/design-tokens": "workspace:*",
     "ai": "catalog:",
     "@ai-sdk/anthropic": "catalog:",
     "next": "catalog:",
@@ -34,6 +35,7 @@
     "eslint-config-next": "catalog:",
     "typescript": "catalog:",
     "@typescript/native-preview": "catalog:",
-    "@playwright/test": "latest"
+    "@playwright/test": "latest",
+    "@axe-core/playwright": "latest"
   }
 }

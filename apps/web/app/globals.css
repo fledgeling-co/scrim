@@ -1,5 +1,344 @@
-/* Minimal reset — replace with design tokens (packages/design-tokens) as the
-   design system lands (BP §22). Components use var(--*), never literal hex. */
-*, *::before, *::after { box-sizing: border-box; }
-body { margin: 0; font-family: system-ui, -apple-system, sans-serif; line-height: 1.5; }
-main { max-width: 42rem; margin: 0 auto; padding: 4rem 1.5rem; }
+/* Scrim — apps/web global stylesheet.
+ *
+ * Every colour resolves through a token custom property (spec-SCR-0003 R9,
+ * BP §22). There are no token DEFINITIONS in this file: they live in
+ * `packages/design-tokens` and arrive through the import below, which is why a
+ * `:root { --color-… : #… }` block here would itself be a violation (AC6).
+ *
+ * One stylesheet rather than CSS Modules: one file to audit for literal colour,
+ * and it mirrors `design/mocks/html/_scrim.css`, DESIGN.md's shipped form.
+ */
+
+@import '@scrim/design-tokens/tokens.css';
+
+/* Tell the UA which form controls, scrollbars and default canvas to draw.
+ * Mirrors the three-block structure the tokens use (R10) so an explicit
+ * data-theme wins in both directions. Not a colour value, so not an R9 concern. */
+:root {
+  color-scheme: light;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme='light']) {
+    color-scheme: dark;
+  }
+}
+:root[data-theme='dark'] {
+  color-scheme: dark;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  background: var(--color-paper);
+  color: var(--color-ink);
+  font-family: var(--font-sans);
+  font-size: 15px;
+  line-height: 1.5;
+  -webkit-font-smoothing: antialiased;
+}
+
+/* Fluid container. The mocks' fixed 920px is a mock-sheet artefact (A2); the
+   shipped page has a comparable max width and no horizontal overflow at 390px
+   (R24, AC2). */
+.shell {
+  width: 100%;
+  max-width: 1000px;
+  margin: 0 auto;
+  /* padding-inline, not the `padding` shorthand: `.hero`/`.section`/`.prose`
+     also set vertical padding, and a shorthand there would silently reset this
+     gutter to 0 and run every section edge-to-edge. It did, until measured. */
+  padding-inline: var(--space-lg);
+}
+
+a {
+  color: inherit;
+}
+
+:focus-visible {
+  /* --color-lamp measures 4.85:1 on light paper and 6.90:1 on dark — above the
+     3:1 the focus ring itself has to meet (R25, AC10). */
+  outline: 2px solid var(--color-lamp);
+  outline-offset: 2px;
+  border-radius: var(--radius-sm);
+}
+
+/* ---- header ------------------------------------------------------------- */
+
+.site-header {
+  border-bottom: 1px solid var(--color-line-2);
+}
+
+.site-header-inner {
+  display: flex;
+  align-items: center;
+  gap: var(--space-lg);
+  flex-wrap: wrap;
+  padding-top: var(--space-md);
+  padding-bottom: var(--space-md);
+}
+
+.brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-weight: 600;
+  text-decoration: none;
+  color: var(--color-ink);
+}
+
+.brand-mark {
+  color: var(--color-lamp);
+  flex: none;
+}
+
+.site-header nav {
+  display: flex;
+  align-items: center;
+  gap: var(--space-lg);
+  margin-left: auto;
+  font-size: 13.5px;
+  flex-wrap: wrap;
+}
+
+.site-header nav a {
+  color: var(--color-ink-2);
+  text-decoration: none;
+}
+
+/* ---- hero --------------------------------------------------------------- */
+
+.hero {
+  text-align: center;
+  padding-block: clamp(48px, 9vw, 88px) clamp(40px, 7vw, 64px);
+}
+
+/* Both centred marks are pinned to block + auto margins rather than left to
+   `text-align: center` on an inline SVG. Engines disagree on the UA default
+   `display` for <svg> — Chromium says `inline`, Obscura says `block` — and only
+   the inline reading centres. Pinning it makes the layout engine-independent. */
+.hero-mark,
+.pricing-mark {
+  display: block;
+  margin-inline: auto;
+  color: var(--color-lamp);
+}
+
+.hero h1 {
+  font-size: clamp(30px, 6.2vw, 42px);
+  line-height: 1.08;
+  letter-spacing: -0.03em;
+  font-weight: 600;
+  margin: var(--space-lg) auto var(--space-md);
+  max-width: 17ch;
+}
+
+.lede {
+  margin: 0 auto var(--space-lg);
+  max-width: 48ch;
+  color: var(--color-ink-2);
+  font-size: clamp(15px, 2.2vw, 17px);
+}
+
+.compat {
+  margin: var(--space-md) 0 0;
+  color: var(--color-muted);
+  font-family: var(--font-mono);
+  font-size: 12.5px;
+}
+
+/* ---- buttons ------------------------------------------------------------ */
+
+.btn {
+  display: inline-block;
+  font: inherit;
+  font-size: 15px;
+  padding: 10px 22px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--color-line);
+  background: var(--color-panel);
+  color: var(--color-ink);
+  text-decoration: none;
+  cursor: pointer;
+}
+
+/* The lamp's foreground FLIPS between themes: white on the light lamp is 5.10:1,
+   but white on the dark lamp is 2.67:1 and fails. --color-on-lamp carries white
+   in light and near-black in dark (R11, AC9). Never a literal #fff here. */
+.btn-primary {
+  background: var(--color-lamp);
+  border-color: var(--color-lamp);
+  color: var(--color-on-lamp);
+  font-weight: 500;
+}
+
+/* Hover swaps in --color-lamp-2, a light orange in BOTH themes — so its
+   foreground is near-black in both (--color-on-lamp-2, 6.60:1 light / 8.60:1
+   dark). This is the state AC9 asserts that axe's static sweep cannot reach. */
+.btn-primary:hover {
+  background: var(--color-lamp-2);
+  border-color: var(--color-lamp-2);
+  color: var(--color-on-lamp-2);
+}
+
+/* ---- how it works ------------------------------------------------------- */
+
+.section {
+  padding-block: clamp(40px, 7vw, 64px);
+  border-top: 1px solid var(--color-line-2);
+}
+
+.section > h2 {
+  font-size: clamp(22px, 3.6vw, 27px);
+  line-height: 1.15;
+  letter-spacing: -0.02em;
+  font-weight: 600;
+  margin: 0 0 var(--space-lg);
+  max-width: 24ch;
+}
+
+.panels {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: var(--space-lg);
+}
+
+@media (min-width: 760px) {
+  .panels {
+    grid-template-columns: repeat(3, 1fr);
+  }
+}
+
+.panel {
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius-lg);
+  background: var(--color-panel);
+  padding: var(--space-lg);
+}
+
+.panel-fig {
+  height: 104px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--color-sunk);
+  border-radius: var(--radius-md);
+  color: var(--color-lamp);
+}
+
+.panel h3 {
+  font-size: 16px;
+  font-weight: 600;
+  margin: var(--space-md) 0 6px;
+}
+
+.panel p {
+  margin: 0;
+  color: var(--color-ink-2);
+  font-size: 14px;
+}
+
+/* ---- pricing ------------------------------------------------------------ */
+
+.pricing {
+  text-align: center;
+}
+
+.pricing > h2 {
+  margin-left: auto;
+  margin-right: auto;
+}
+
+.pricing p {
+  margin: 0 auto var(--space-lg);
+  max-width: 46ch;
+  color: var(--color-ink-2);
+}
+
+.pricing .note {
+  margin: var(--space-lg) auto 0;
+  max-width: 46ch;
+  color: var(--color-muted);
+  font-size: 13px;
+}
+
+/* ---- footer ------------------------------------------------------------- */
+
+.site-footer {
+  border-top: 1px solid var(--color-line-2);
+}
+
+.site-footer-inner {
+  display: flex;
+  align-items: center;
+  gap: var(--space-lg);
+  flex-wrap: wrap;
+  padding-top: var(--space-lg);
+  padding-bottom: var(--space-xl);
+  font-size: 13.5px;
+}
+
+.footer-brand {
+  font-weight: 600;
+}
+
+.site-footer nav {
+  display: flex;
+  gap: var(--space-lg);
+  margin-left: auto;
+}
+
+.site-footer nav a {
+  color: var(--color-ink-2);
+}
+
+/* ---- legal pages -------------------------------------------------------- */
+
+.prose {
+  max-width: 68ch;
+  padding-block: clamp(40px, 7vw, 64px);
+}
+
+.prose h1 {
+  font-size: clamp(26px, 4.6vw, 32px);
+  letter-spacing: -0.02em;
+  font-weight: 600;
+  margin: 0 0 var(--space-sm);
+}
+
+.prose h2 {
+  font-size: 17px;
+  font-weight: 600;
+  margin: var(--space-xl) 0 var(--space-sm);
+}
+
+.prose p {
+  margin: 0 0 var(--space-md);
+  color: var(--color-ink-2);
+}
+
+.prose > p:first-of-type em {
+  color: var(--color-muted);
+  font-style: normal;
+  font-family: var(--font-mono);
+  font-size: 12.5px;
+}
+
+/* ---- motion -------------------------------------------------------------
+ * Static is the baseline; motion is added only where it is absent (DESIGN.md
+ * § Motion, R14). There are no entrance animations at all, so `getAnimations()`
+ * is empty on load (AC14) — these are state changes and nothing more. */
+@media (prefers-reduced-motion: no-preference) {
+  .btn,
+  .site-header nav a,
+  .site-footer nav a {
+    transition:
+      background-color 120ms ease,
+      color 120ms ease,
+      border-color 120ms ease;
+  }
+}
