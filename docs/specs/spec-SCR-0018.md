@@ -324,3 +324,36 @@ support load for a system working correctly (`DESIGN.md`, "Writing").
 - **R6** — `--bad` styling is applied by cause, not by severity, so any later cause added to the
   enumeration must pick a side in clause 15 explicitly. An unclassified cause defaulting to `other`
   must render as neutral, never as an error.
+
+## Delivered
+
+Built on branch `scr-0018-classifier`. `Cause` / `FailureClassifier` / `EvictionReporter` /
+`PresentedCondition` / `RecoverySignaller` / `CauseNotifications` / `SyncChecklist` /
+`ErrorRowStore` in `apps/macos/Sources/AppCore/Failure/`; `CauseCopy`, `CauseSurfaces` and
+`SyncChecklistView` in `Sources/AppUI/Failure/`.
+
+Four decisions this build took, each where the text left a fork:
+
+- **`isFault` is a property of `Cause`, not a flag a caller sets.** `localDiskPressure` carries its
+  origin inside the case (`.writeFailed` / `.automaticEviction`) so the plan's "same cause,
+  different fault flag" holds while `isFault` stays one exhaustive switch. This makes clause 15's
+  needs-attention set `{signedOut, driveFull, localDiskPressure(.writeFailed)}` rather than the
+  two the clause lists — the plan is the later reading, and the shipped `ErrorClass` already draws
+  the same line (`diskFull` is a fault, `automaticallyEvicted` is not).
+- **`ErrorClass.driveQuotaExceeded` added** (SCR-0001's enum). Drive-full had no storable class, so
+  clause 20 was unrepresentable; `remoteRejected` would have conflated it with everything else the
+  server rejects. A test asserts `Cause.isFault` and `ErrorClass.isFault` agree case by case.
+- **An ambiguous 403 with no cached quota classifies as `other`**, not as either side. Clause 4
+  forbids defaulting on the status code, and `other` renders neutral.
+- **A 403’s storage reason is recognised but unproven** (`storageQuotaExceeded`, Q1). AC2b is
+  present and skipped naming the missing live fixture; the cached-quota fallback that actually
+  covers the storage side is asserted unskipped.
+
+Skipped and named: **AC2b** (needs a captured live 403), **AC9** (device — the repair round trip,
+which is what settles Q3), **AC10**'s real-eviction half (Q4 — macOS gives no callback and will not
+evict on demand). Q2 is answered as clause 22 wrote it and asserted. Q5 is unresolved but no longer
+blocking: `signalErrorResolved` accepts `insufficientQuota`, so `driveFull` recovers through the
+same path as `signedOut`.
+
+`design/mocks/html/menubar-errors.html` now tints by `isFault` — `driveFull` was reading as calm as
+rate limiting — and its header counts faults only, which is what clause 15 asks for.

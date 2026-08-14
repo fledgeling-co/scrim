@@ -416,6 +416,10 @@ public enum ErrorClass: String, Codable, CaseIterable, Sendable {
     // Faults: something is actually wrong.
     case authenticationFailed
     case diskFull
+    /// The user's **Google** storage is exhausted (SCR-0018 clause 3). Distinct from `diskFull`,
+    /// which is this Mac: the two have opposite fixes, and sending a user with a full Drive to
+    /// local disk cleanup wastes their time entirely (`state-drive-full.html`).
+    case driveQuotaExceeded
     case remoteRejected
     case transferFailed
     case storeCorrupted
@@ -425,8 +429,8 @@ public enum ErrorClass: String, Codable, CaseIterable, Sendable {
         switch self {
         case .rateLimited, .automaticallyEvicted, .offline, .quotaPaused:
             return false
-        case .authenticationFailed, .diskFull, .remoteRejected, .transferFailed,
-            .storeCorrupted, .unknown:
+        case .authenticationFailed, .diskFull, .driveQuotaExceeded, .remoteRejected,
+            .transferFailed, .storeCorrupted, .unknown:
             return true
         }
     }

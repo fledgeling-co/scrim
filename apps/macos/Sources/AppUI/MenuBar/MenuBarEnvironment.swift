@@ -51,7 +51,7 @@ public final class MenuBarEnvironment {
             quota: UnavailableDriveQuota(),
             localBytes: UnavailableLocalMaterializedBytes(),
             pending: UnavailablePendingSummary(),
-            attentionCopy: StoreMessageAttentionCopy(),
+            attentionCopy: CauseAttentionCopy(),
             failureReasonFallback: MenuBarCopy.unknownFailureReason,
             progressSource: FileProviderProgressSource(manager: domainManager),
             dispatcher: store.map { CommandDispatcher(store: $0, waker: NoOpExtensionWaker()) }
