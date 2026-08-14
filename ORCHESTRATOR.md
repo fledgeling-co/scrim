@@ -89,12 +89,12 @@ stalling the fleet.
 ## Deferred children discovered mid-fleet
 | Child | Parent | Where it runs | Status |
 |---|---|---|---|
-| `domainIdentifier` field on `AccountRecordStore` (SCR-0002 R16) | SCR-0004 review | SCR-0004's build | Open — spec amended, code not yet written |
-| Sign-out must stop clearing the account record (SCR-0002 R25) | SCR-0004 review | SCR-0004's build | Open — spec amended, **shipped code diverges** |
+| `domainIdentifier` field on `AccountRecordStore` (SCR-0002 R16) | SCR-0004 review | SCR-0004's build | **DONE** |
+| Sign-out must stop clearing the account record (SCR-0002 R25) | SCR-0004 review | SCR-0004's build | **DONE** — the live divergence is closed; `signOut` marks the record `signedOut` and its tests assert the survivor |
 | Host-role `purgeDomain(_:)` on the store (SCR-0001 R4 exception) | SCR-0004 review | SCR-0001's build if it lands in time, else SCR-0004's | Open — SCR-0001 is mid-build; findings held for merge |
 | `signalErrorResolved` / `signalEnumerator` ownership → SCR-0018 / SCR-0006 | SCR-0004 review | SCR-0018 and SCR-0006 | Open — spec amended, no code affected yet |
-| **Domain-scoped primary keys on `items`, `pins`, `pin_membership`, `transfers`, `errors`, `commands`** | SCR-0001 review | **Must land before SCR-0005** | Open — **defect in merged v1 schema** |
-| `purgeDomain` tombstone + batched deletes (SCR-0001 4a) | SCR-0001 review | SCR-0004's build | Open — spec written, code not |
+| **Domain-scoped primary keys** on `items`, `pins`, `pin_membership` | SCR-0001 review | main | **DONE 2026-08-15** (`d17ac44`) — before SCR-0005. `transfers`/`errors`/`commands` indexes still to follow with SCR-0007/0018 |
+| `purgeDomain` tombstone + batched deletes (SCR-0001 4a) | SCR-0001 review | SCR-0004's build | **DONE** — tombstone enforced by a BEFORE INSERT/UPDATE trigger rather than a Swift check, because several `ExtensionStoring` members carry no domain id |
 | Drop `CommandName.pauseDomain` / `.resumeDomain` | SCR-0008 review | SCR-0008's build | Open — stale once pause is `disconnect` |
 | Record `sqlite_version()` in the WAL spike; pin ≥ 3.51.3 if unpatched | SCR-0001 review | SCR-0001 follow-up | Open — this Mac ships 3.51.0 |
 
@@ -112,6 +112,22 @@ rather than as a bug report.
   baseline, which a File Provider extension needs either way, so nothing is blocked.
 
 ## Event log (append-only, newest first)
+- 2026-08-15 03:42 **SCR-0004 merged, and the schema key fix landed behind it — deliberately before
+  SCR-0005.** 187 tests, 10 skipped, 0 failures. The extension target now exists and builds a real
+  `.appex`, which also makes SCR-0001's [ENTITLED] lane runnable for the first time.
+
+  **The key fix found a second defect the spec review could not see.** Changing `items` and `pins`
+  to `PRIMARY KEY (domain_id, file_id)` broke three things immediately: `pin_membership`'s foreign
+  key pointed at `pins(file_id)`, which SQLite accepts at `CREATE` and then rejects at runtime with
+  *"foreign key mismatch"*; GRDB's filter-by-primary-key requires a single-column key; and — the
+  real one — **`item(fileId:)` and `removePin(fileId:)` had the same defect as the schema.** Neither
+  can address a row without a domain, so both would have returned or unpinned whichever account's
+  copy SQLite handed back. A review reading the spec could not have found that; only compiling
+  against the corrected schema did.
+
+  Three of the four deferred children are now closed, including the live divergence where SCR-0002
+  shipped sign-out clearing the account record that SCR-0004 forbids.
+
 - 2026-08-15 03:32 **The out-of-family review pass is complete: 18 specs reviewed, every finding
   applied.** What it changed, beyond the individual fixes:
 
