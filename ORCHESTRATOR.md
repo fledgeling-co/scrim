@@ -112,6 +112,20 @@ rather than as a bug report.
   baseline, which a File Provider extension needs either way, so nothing is blocked.
 
 ## Event log (append-only, newest first)
+- 2026-08-15 03:12 **Merge-review checkpoint for SCR-0008, noted while it builds.** SourceKit warned
+  on `ProgressObserving.swift`: *"Passing reference to non-`@objc dynamic` property
+  `fileCompletedCount` to KVO method `observe(_:options:changeHandler:)` may lead to unexpected
+  behavior or runtime trap."* Swift's typed key-path KVO requires `@objc dynamic`, and `NSProgress`'s
+  `fileCompletedCount` is not that from Swift's side.
+
+  This is exactly the failure SCR-0008's own Risks section puts first — "Failing to retain
+  `globalProgress` produces a menu bar that never moves and looks like a sync failure" — reached by a
+  different route. It will **not** fail the gate: it is a warning, and a unit test driving a fake
+  progress object never exercises the real KVO path, so only AC14 (device) would catch it, late.
+  Check it at merge: either use `\.fileCompletedCount` via `NSObject.observe` on a genuinely
+  KVO-compliant path, or observe with the string-keypath API and say why. Do not accept a green
+  `swift test` as evidence this works.
+
 - 2026-08-15 03:07 **A marketed feature had no implementation item. SCR-0019 allocated.**
   `MARKETING-FEATURES.md` row 3 sells "Keep a folder offline … still there after a reboot", and the
   backlog had a **spike** (SCR-0015, whose clause 22 says "neither arm's code is promoted into the
