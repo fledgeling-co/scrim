@@ -76,4 +76,10 @@ git worktree remove --force "$WT" 2>/dev/null
 git branch -d "$BRANCH" 2>/dev/null || git branch -D "$BRANCH"
 python3 scripts/ledger.py "$ID=Merged" || die "MERGED but the ledger write failed — fix the ledger before the next item"
 
+# 7. commit that ledger write immediately. Leaving it uncommitted blocks the NEXT
+#    merge on this script's own step-1 clean check, and an uncommitted ledger is
+#    the state a `git reset --hard` has already silently discarded once.
+git add docs/features-to-triage/LEDGER.md ORCHESTRATOR.md 2>/dev/null
+git commit -q -m "Mark $ID merged in the ledger" 2>/dev/null || true
+
 echo "── $ID merged and ledger updated. main is now $(git rev-parse --short HEAD)"
