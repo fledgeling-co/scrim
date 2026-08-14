@@ -62,13 +62,18 @@ every merge. Do not spawn subagents.
 
 phase('Build')
 
-// Default is SCR-0015 alone: it is the head of the tail chain
-// (SCR-0015 -> SCR-0019 -> SCR-0016) and its four dependencies have merged, while
-// SCR-0011/0012/0017 still need SCR-0006 and SCR-0007 from wave 4. Pass `args` to
-// dispatch a different set once those land.
-const ITEMS = (typeof args !== 'undefined' && Array.isArray(args) && args.length > 0)
-  ? args
-  : [
+// All four wave-5 briefs live here, but **the default dispatches SCR-0015 alone**, because it is
+// the only one whose dependencies have merged. The other three are gated on wave 4:
+//
+//   SCR-0011, SCR-0012  need SCR-0006 (`ContentFetcher`, `StagingLocation`,
+//                       `WorkspaceContentProviding`) — a consumer cannot consume an unmerged seam
+//   SCR-0017            needs SCR-0007 (`CloneStore`, `DriveWriting`, `LocalChangeCoordinator`,
+//                       `TransferJournal`)
+//
+// Select them by id once those merge, e.g. `args: ["SCR-0011", "SCR-0012"]`. Passing ids rather
+// than whole item objects is deliberate: the briefs are reviewed here, and an inline object passed
+// at dispatch would bypass that review.
+const ALL = [
       {
         id: 'SCR-0015',
         what: 'the measurement spike that settles how recursive offline actually works',
@@ -102,7 +107,98 @@ computed from its own item count.
 Rate limiting is normal operation. 403/429 is a recorded metric, never a pass/fail and never a
 reason to pick an arm.`,
       },
+      {
+        id: 'SCR-0011',
+        what: 'Google Docs, Sheets and Slides — the items that are not files',
+        extra: `**The framework has no vocabulary for "not a file", so every refusal this feature
+makes is spelled as a success.** Four of them, and in each case the plausible-looking alternative
+destroys something:
+
+1. **A \`.contents\` write to a stub is rejected by returning success with
+   \`shouldFetchContent == YES\`**, which restores the stub. Two alternatives were proposed in review
+   and both are wrong. \`NSFileProviderError.excludedFromSync\` — verbatim: "The system will ensure
+   that the item (and any descendents …) are downloaded, and then issue a \`deleteItem\` call" — would
+   have **deleted the user's Google Doc from Drive**. \`notAuthenticated\` (-1000, "The user
+   credentials cannot be verified") makes the system "back off until the next time it is signalled",
+   stalling the whole domain and telling a signed-in user they are signed out.
+2. **A finished \`Progress\` is 1/1, not 0/0.** Measured on this machine:
+   \`Progress(totalUnitCount: 0)\` reports \`isFinished == false\` and \`fractionCompleted == 0.0\`, so
+   the "both zero" form a review specified satisfies the stated equality while being an unfinished,
+   0% progress. Assert \`isFinished\`.
+3. **Menu absence, not a disabled item** — there is no documented way to show a custom action
+   disabled rather than absent.
+4. **Keep Offline is offered on a Workspace item and downloads nothing** (clause 13). Its old
+   acceptance criterion said the predicate matches nothing; that criterion has been replaced, because
+   an action that silently vanishes teaches the user nothing while one that appears and explains
+   itself is the row's whole point.
+
+You consume \`WorkspaceContentProviding\` and \`StagingLocation\` from SCR-0006 — clause 9 is the real
+implementation of the protocol SCR-0006 reserves. \`app.scrim.canExport\` is an admitted eighth
+\`userInfo\` key (SCR-0010 R6).`,
+      },
+      {
+        id: 'SCR-0012',
+        what: 'previews without downloading — the thumbnail scheduler',
+        extra: `**The disk cache key is two components, \`{fileId, thumbnailVersion}\`, not three.**
+No documented parameter exists for requesting a thumbnail at a chosen size, so \`requestedSize\` is
+neither a key component nor a URL parameter — keying on it fragments the cache by a value Finder
+chooses and we cannot influence, while every entry holds identical bytes. The research corpus
+proposes three components; it assumed a size parameter that does not exist. The structural assertion
+is the one that cannot be faked: **the URL builder takes no size argument**.
+
+Three criteria were added on 2026-08-15 because the originals could not fail:
+
+- **AC4c** — the retry bound is a hard cap, not per-class: at most two image GETs and one
+  \`files.get\` per item per batch. A 401 followed by a 403 is the only sequence that tests it; a
+  per-class counter satisfies AC4 and AC4b while permitting three GETs.
+- **AC7b** — a **system**-initiated \`fetchContents\` (\`isSystemRequest == true\`) must **not** freeze
+  the scheduler. Without it, R14's freeze is satisfiable by halting on any fetch at all, which stalls
+  previews through every background fill.
+- **AC10** — on cancel, \`completedUnitCount\` equals the handlers that ran and stays short of the
+  total, or an implementation can complete the progress to full and report a batch that never
+  finished.
+
+You extend SCR-0006's \`ContentFetcher\` for the interactive-fetch count. \`isDownloaded\` is ignored
+on a replicated extension and is not evidence of anything.`,
+      },
+      {
+        id: 'SCR-0017',
+        what: 'never overwrite — conflict detection and the conflict copy',
+        extra: `**The guarantee is an ordering inside a callback whose length the system controls,
+and the only copy of the local bytes is the system's clone URL, unlinked the instant the handler
+returns — so returning the server item *is* the discard.** Make the loss state unconstructable: the
+success arm takes a \`ConflictCopyReceipt\` that only a Drive-confirmed \`files.create\` can mint, so
+R2 is a type property rather than a code review. Build that first.
+
+Four things to get right, each of which a plausible reading gets wrong:
+
+1. **Read SCR-0005 clause 16 yourself.** A review claimed it routes trash to \`didDeleteItems\`. It
+   says the opposite.
+2. **\`baseVersion\` may carry \`beforeFirstSyncComponent\`.** Byte-compared it always mismatches, so
+   it is a row in the decision table — otherwise clause 1 declares conflicts on files that never
+   diverged.
+3. **There is no numeric upload deadline in the SDK.** One was proposed for the conflict path and
+   rejected: inventing a deadline manufactures a failure mode the framework does not have.
+4. **The system's \`Progress.cancel()\` completes with \`(nil, [], NO, NSUserCancelledError)\`**, per
+   the header and SCR-0007 R22 — not \`localVersionConflictingWithServer\`, which the decisions
+   document maps it to. Build to the header and say so.
+
+One trap in merged code: the shipped \`Conflict\` row's \`local*\` columns are the **conflict copy**
+and \`remote*\` the original, which reads backwards. \`CommandName\` gains \`keepMine\` and
+\`keepTheirs\` — the host cannot resolve a conflict directly because \`HostStore\` has no sync-state
+write, so these are commands the extension executes.`,
+      },
     ]
+
+const requested = (typeof args !== 'undefined' && Array.isArray(args) && args.length > 0)
+  ? args.map(String)
+  : ['SCR-0015']
+const ITEMS = requested.map(id => {
+  const found = ALL.find(i => i.id === id)
+  if (!found) throw new Error(`no brief for ${id} in wave5.workflow.js — add one rather than dispatching without it`)
+  return found
+})
+log(`dispatching ${ITEMS.map(i => i.id).join(', ')}`)
 
 const built = await parallel(ITEMS.map(it => () => agent(
 `Implement ${it.id} — ${it.what} — in the Scrim repo at ${REPO}. Deliver what the spec asks, at the
