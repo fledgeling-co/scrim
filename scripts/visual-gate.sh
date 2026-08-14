@@ -82,3 +82,8 @@ for r in bad:
 
 sys.exit(1 if (bad or errs) else 0)
 PY
+
+# The tone rule, checked over every mock rather than the ones anybody happened to open.
+# Separate from the probe run above because it is static: it reads the markup, needs no
+# browser, and is therefore unaffected by the surfaces obscura cannot lay out.
+python3 "$(dirname "$0")/mock-tone-check.py" "$(dirname "$0")/../design/mocks/html" || exit 1
