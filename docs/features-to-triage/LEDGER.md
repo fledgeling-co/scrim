@@ -2,9 +2,9 @@
 
 | ID | Feature | Status |
 |---|---|---|
-| SCR-0001 | The durable store both processes share | Parked |
-| SCR-0002 | Google sign-in and shared token storage | Parked |
-| SCR-0003 | Port the marketing page into apps/web | Parked |
+| SCR-0001 | The durable store both processes share | Running |
+| SCR-0002 | Google sign-in and shared token storage | Running |
+| SCR-0003 | Port the marketing page into apps/web | Running |
 | SCR-0004 | Finder location per Google account | Ready for work |
 | SCR-0005 | Listing Drive and tracking changes | Ready for work |
 | SCR-0006 | Opening a cloud-only file | Ready for work |

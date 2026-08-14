@@ -66,9 +66,9 @@ stalling the fleet.
 ## Ledger
 | ID | Title | Category | Depends on | Deep research | Mock | Lane | Worktree/branch | Status | Notes / outcome |
 |---|---|---|---|---|---|---|---|---|---|
-| SCR-0001 | The durable store both processes share | ready-for-work | — | openai-gpt56.md, claude-local.md | — | opus | wf_907b51c1-a4f (worktree) | Parked | spec: `docs/features-to-triage/SCR-sync-state-store.md` |
-| SCR-0002 | Google sign-in and shared token storage | ready-for-work | — | claude-local.md, openai-gpt56.md | design/mocks/html/onboarding-connect.html | opus | wf_907b51c1-a4f (worktree) | Parked | spec: `docs/features-to-triage/SCR-drive-oauth-keychain.md` |
-| SCR-0003 | Port the marketing page into apps/web | ready-for-work | — | — | design/mocks/html/marketing-hero.html | opus | wf_907b51c1-a4f (worktree) | Parked | spec: `docs/features-to-triage/SCR-marketing-site.md` |
+| SCR-0001 | The durable store both processes share | ready-for-work | — | openai-gpt56.md, claude-local.md | — | opus | wf_907b51c1-a4f (worktree) | Running | spec: `docs/features-to-triage/SCR-sync-state-store.md` |
+| SCR-0002 | Google sign-in and shared token storage | ready-for-work | — | claude-local.md, openai-gpt56.md | design/mocks/html/onboarding-connect.html | opus | wf_907b51c1-a4f (worktree) | Running | spec: `docs/features-to-triage/SCR-drive-oauth-keychain.md` |
+| SCR-0003 | Port the marketing page into apps/web | ready-for-work | — | — | design/mocks/html/marketing-hero.html | opus | wf_907b51c1-a4f (worktree) | Running | spec: `docs/features-to-triage/SCR-marketing-site.md` |
 | SCR-0004 | Finder location per Google account | ready-for-work | SCR-0002 | claude-local.md, openai-gpt56.md | design/mocks/html/finder-sidebar-location.html | opus | — | Ready for work | spec: `docs/features-to-triage/SCR-fileprovider-domain-lifecycle.md` |
 | SCR-0005 | Listing Drive and tracking changes | ready-for-work | SCR-0004, SCR-0001 | claude-local.md, openai-gpt56.md | — | opus | — | Ready for work | spec: `docs/features-to-triage/SCR-enumeration-and-sync-anchor.md` |
 | SCR-0006 | Opening a cloud-only file | ready-for-work | SCR-0005 | claude-local.md | design/mocks/html/finder-item-states.html | opus | — | Ready for work | spec: `docs/features-to-triage/SCR-fetch-contents-materialization.md` |
@@ -99,6 +99,16 @@ stalling the fleet.
   baseline, which a File Provider extension needs either way, so nothing is blocked.
 
 ## Event log (append-only, newest first)
+- 2026-08-15 16:10 **Capacity returned; wave 1 resumed in place, not restarted.** A one-agent
+  probe (`wf_cd89e44c-d3c`) came back `{"alive": true}`, so the three parked items are building
+  again as `wf_4d05619b-b0f`. Each agent is pinned to the worktree and branch its salvaged
+  commit already lives on, because all three branches are one commit ahead of their merge-base
+  — starting over would have discarded 2,994 lines and risked conflicting with them
+  (workflow-resume §6: *branch ahead of main means real work survived; resume there*).
+  Each agent is told the salvaged commit is an unreviewed draft by someone else, not a
+  baseline to preserve, and that a test deleted to make the gate green is a failure. Ledger
+  flipped Parked → Running for 0001/0002/0003: they are genuinely in flight, and a terminal
+  status on an item being built is a lie the drained gates would have accepted.
 - 2026-08-15 02:03 **SECOND WAVE KILLED BY THE SAME INFRASTRUCTURE FAILURE.** All three builds died:
   SCR-0002 and SCR-0003 on 503 `no-eligible-account / over_reserve` ("9 of 11 accounts at or
   over their usage reserve"), SCR-0001 on a 429. Both workflows reported `completed` and
