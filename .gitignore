@@ -32,3 +32,7 @@ apps/ios/build/
 
 # agent worktrees — never part of the tree
 .claude/worktrees/
+
+# TypeScript incremental build cache — machine-local, and tracking it dirties the tree
+# after every build, which blocks the serialized merge gate's clean check.
+*.tsbuildinfo
