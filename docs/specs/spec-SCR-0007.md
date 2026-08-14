@@ -147,14 +147,30 @@ paths: a rename or move issues no content bytes.
     restarting a multi-gigabyte upload because the server asked us to slow down is self-evidently
     wrong. Verify against a live 429 before release; if Drive does invalidate the session on 429,
     this reverts to a restart and AC7's 429 clause inverts.
-12. A `createItem` whose idempotency key already appears on a **completed** queue row completes with
-    the recorded Drive `fileId` and performs no upload. A key appearing on a **non-terminal** row —
-    the extension died between issuing the create and recording its result — is resolved before any
-    retransfer by querying Drive for a file carrying that key in `appProperties`; if one is found,
-    the create completes with it and no bytes move. The key is therefore written into
-    `appProperties` on the create request itself, which is what makes a killed-mid-create `media`
-    upload recoverable at all (R9). A resumed or replayed create never produces two Drive files **at
-    any size** — the earlier resumable-only rule left every file under 5 MB unprotected.
+11a. **Every Drive request this spec issues sends `supportsAllDrives=true`** — `files.create`,
+    `files.update`, `files.delete` and `files.list` alike, enforced on the Drive client rather than
+    remembered per call site. SCR-0005 clause 14 and SCR-0006 clause 4 already require it on their
+    paths, and SCR-0004 A1 puts Shared Drives under the account root, so every Shared Drive item is
+    reachable from Finder and reachable by these callbacks. Without the parameter a rename, move,
+    content save, trash or empty-trash on a Shared Drive item returns **404 `notFound`** — and
+    clause 18 reads a 404 as "already gone" and completes the delete as success. The file is still
+    on Drive, Finder believes it is deleted, and the next enumeration puts it back. AC5, AC6 and
+    AC11 assert the query parameter on the captured request, because nothing else would catch its
+    omission until a user with a Shared Drive hit it.
+
+12. A `createItem` **mints a Drive id up front rather than reconciling afterwards.** Before the first
+    byte, call `files.generateIds` (5 quota units) and send the result as the `id` field on
+    `files.create`. A replayed create re-sends the same id and Drive answers **409 Conflict**, which
+    completes with that id and moves no bytes — there is never a second file to find. This is the
+    mechanism Drive documents for exactly this race, and it is cheaper than the alternative:
+    `files.list` costs 100 units and is how you *find* a file whose id you already lost, not how you
+    avoid losing it. The generated id is the `idempotency_key` column of clause 21a.
+
+    A `createItem` whose key already appears on a **completed** queue row completes with the recorded
+    Drive `fileId` and performs no upload. The `appProperties` + `files.list` lookup an earlier draft
+    specified is retained **only** as a fallback for files created by a build that predates the
+    pre-generated id. A resumed or replayed create never produces two Drive files **at any size** —
+    the earlier resumable-only rule left every file under 5 MB unprotected.
 13. `createItem` completes with `false` for the "should fetch content" flag, suppressing the
     redundant `fetchContents` that would otherwise follow the upload.
 14. All content transfers use `URLSessionUploadTask` with a file-backed body — `uploadTask(with:
@@ -203,21 +219,72 @@ paths: a rename or move issues no content bytes.
 19. Drive API failures map to `NSFileProviderError` cases: `storageQuotaExceeded` →
     `insufficientQuota`; expired or revoked credentials → `notAuthenticated`, but only after the
     single refresh-and-retry in Assumption 4 has itself failed; no route to host or connection
-    failure → `serverUnreachable`. Anything unmapped is returned as a transient error so the system
-    retries. **`filenameCollision` is not on this list**: Drive accepts duplicate and case-variant
-    names in a folder, so there is no Drive response to map onto it. Collision detection belongs to
-    SCR-0017.
+    failure → `serverUnreachable`; Drive 403 `insufficientFilePermissions` on a delete →
+    `fileProviderErrorForRejectedDeletion(of:)` carrying the current item; a non-recursive delete of
+    a non-empty directory → `directoryNotEmpty` (clause 18).
+
+    **Every error returned from these callbacks must be in `NSCocoaErrorDomain` or
+    `NSFileProviderErrorDomain`** — the header closes the list, and anything else is reconstructed by
+    the system as `NSCocoaErrorDomain` / `NSXPCConnectionReplyInvalid`. A raw `NSURLError` from
+    `URLSession` is in neither domain, so an earlier draft's "anything unmapped is returned as a
+    transient error so the system retries" describes behaviour the header does not promise: the
+    result is unspecified, not a retry. Unmapped failures are therefore wrapped as
+    `NSXPCConnectionReplyInvalid` with the original under `NSUnderlyingErrorKey`, which is the rule
+    SCR-0006 clause 9 already adopted for the fetch path.
+
+    **`filenameCollision` is not on this list**: Drive accepts duplicate and case-variant names in a
+    folder, so there is no Drive response to map onto it. Collision detection belongs to SCR-0017.
 20. If and only if the 750 GB/day cap is distinguishable in Drive's response — unverified, Open
     question 2 — it is recorded as a distinct queue-row failure reason, separate from
     `insufficientQuota`, and does not present as a Drive-full state. Until a live cap rejection has
     been captured this is not a build requirement, and the second half of AC12 does not gate.
-21. A queue row carries one of: `waiting`, `active`, `paused`, `failed` (with a reason string) or
-    `complete`. `active` and `complete` correspond to the two row states present in
-    `menubar-transfers-expanded.html`; `waiting`, `paused` and `failed` are this spec's additions —
-    `waiting` because the system's pending set never shows a new local file mid-upload, `failed`
-    because the mock's "Needs attention" notice needs a reason to render. How any of them are drawn
-    is SCR-0008's. New local files reach `waiting` the moment the row is committed, before any bytes
-    move.
+21. A queue row carries one of: **`queued`**, `active`, `failed` (with a reason string), `complete`
+    or **`cancelled`**. Three corrections to an earlier draft, each a disagreement with another spec:
+    the first state is `queued`, not `waiting`, because SCR-0008 AC4 already asserts that a row in
+    state `queued` renders as `Waiting` — the *word* is SCR-0008's presentation and the *state* is
+    this table's; there was **no `paused` state**, because SCR-0008 clause 9 puts pause on
+    `disconnect`/`reconnect` and says plainly "no local paused flag gates transfers"; and
+    `cancelled` exists because clause 22 marks a cancelled row terminal and no state in the earlier
+    list meant that — it is not `complete` (nothing completed) and not `failed` (nothing failed).
+    SCR-0001 R9's reclaim of a dead lease must return a row to `queued`; aligning that word is
+    SCR-0001's own change. How any state is drawn is SCR-0008's.
+    New local files reach `queued` the moment the row is committed, before any bytes move.
+
+21a. **The `transfers` table needs columns SCR-0001 did not specify, and this spec owns the delta.**
+    SCR-0001 R8 gives direction, `fileId`, requested content version, byte progress, session URI and
+    expiry, attempt count, next-attempt time, state and claim lease. Add:
+
+    - `item_identifier` — the File Provider item identifier. **Required, and it is the replay key**:
+      a `createItem` has no Drive `fileId` until the create returns, so SCR-0001's unique index on
+      `(fileId, direction, requested_version)` cannot prevent a duplicate in-flight create. The
+      template identifier is stable across a crash replay, which is what makes it usable here.
+    - `operation` — `create` / `modifyContent` / `modifyMetadata` / `trash` / `untrash` / `delete`.
+    - `clone_path` — nullable, a file **we** own. The system unlinks the URL passed in `contents`
+      after completion, so a transfer that outlives the callback must have cloned into our container
+      first; without this column clause 9 cannot resume after a kill.
+    - `total_bytes` and `confirmed_offset` — kept distinct from SCR-0001's "byte progress", because
+      the offset may advance **only** from a server `Range` response and never from bytes we believe
+      we wrote.
+    - `idempotency_key` — nullable; the pre-generated Drive id (see clause 12).
+
+22. Cancelling the `Progress` returned by any of the three callbacks cancels the underlying
+    `URLSessionTask`, writes the queue row **`cancelled`**, and **calls the completion handler
+    exactly once with the header's cancellation tuple** (`NSUserCancelledError`; for create and
+    modify, `(nil, [], NO, error)`). Calling the handler is not optional bookkeeping: the header
+    states that a missing completion — "including crashes of the extension process" — causes the
+    system to **retry the creation or modification**, so an earlier draft that only cancelled the
+    task and marked the row would have produced a second upload of the same file. SCR-0017 clause 4
+    cancels through this path, so without the handler its upload-race cancel never releases
+    `modifyItem` either.
+
+    A `createItem` that has already returned a Drive `fileId` is left as that file — a successful
+    create is not undone with `files.delete` because the user cancelled the progress after Drive
+    committed. A resumable session with no `fileId` is abandoned and expires on its own.
+
+22a. **On extension relaunch a non-terminal row is not started on its own.** The system replays the
+    callback with the same `itemIdentifier`, and that replay claims the existing row and continues
+    it. A relaunch scanner that began uploading every non-terminal row would race the system's own
+    retry and produce two drivers for one file.
 22. Cancelling the `Progress` returned by any of the three callbacks cancels the underlying
     `URLSessionTask`, marks the queue row terminal, and leaves no partially-created Drive file
     beyond an abandoned resumable session, which expires on its own.
@@ -318,7 +385,10 @@ misrepresented how much of this spec can be verified in CI.)
   asserted to be discarded and a fresh session opened, with zero probe requests issued (R10).
 - **AC16** A `createItem`, a `modifyItem` carrying `.filename`, and a `deleteItem` for neighbouring
   identifiers in the same parent within one second are asserted to produce three independent
-  operations and no correlation record — the guard on R3, the brief's headline rule, which the
+  operations and **no correlation record** — meaning no correlation table and no in-memory
+  create/delete pairing, and specifically **not** "no state survives between the three calls", which
+  a correct clause 21a implementation cannot satisfy because the queue row *is* state. The three
+  operations produce three queue rows that do not reference one another — the guard on R3, the brief's headline rule, which the
   previous draft left with no acceptance criterion at all. Asserted by the R26 grep gate plus a unit
   test that no state survives between the three calls.
 - **AC17** A `.contents` change on a Workspace-native stub completes with
@@ -329,6 +399,24 @@ misrepresented how much of this spec can be verified in CI.)
   Google Doc from Drive. The zero-`deleteItem` assertion is the one that actually guards R24. (R24)
 - **AC18** A transfer whose total byte count exceeds 5 TB is asserted to fail its queue row with the
   size-limit reason before any request is issued (R25).
+
+## Known gaps carried into implementation
+
+The out-of-family review found four requirements with no covering acceptance criterion. They are
+recorded here rather than silently dropped; each is small, and the last is the one that can mint a
+duplicate Drive file.
+
+- **R4's combined `.contents` + `.filename` write.** The header says those two fields "should be
+  synced together" or other devices observe a name/bytes mismatch. R4's phrasing can be read as two
+  exclusive paths, and no AC asserts a single request carrying both `name` and bytes. Assert one.
+- **R23's xattr / `tagData` persistence.** SCR-0001's `items` columns do not include them, and no AC
+  covers the round trip. The column addition is SCR-0001's change.
+- **`NSExtensionFileProviderAppliesChangesAtomically`** is never chosen, only mentioned. The default
+  is non-atomic, which means the working set can observe a half-applied create. Leaving it at the
+  default is fine — but say so deliberately rather than by omission.
+- **`createItem` options `MayAlreadyExist` and `DeletionConflicted`.** The latter is the create that
+  follows a remote delete of a locally edited file; ignoring the flag mints a **second** Drive file.
+  This needs a clause and an AC, and ownership is probably shared with SCR-0017.
 
 ## Out of scope
 
