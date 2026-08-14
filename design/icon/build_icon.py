@@ -177,38 +177,52 @@ def build():
 
 
 def build_mono():
-    """Template status item: one filled shape, no colour, legible at 18pt."""
+    """Template status item, designed for **18pt** and enlarged from there.
+
+    A template image is drawn by macOS as a mask, so it has two useful values and
+    no third: opaque and transparent. Grey is partial alpha, which at 18pt reads
+    as fog rather than as detail.
+
+    The weave is therefore **absent here** and present only in the colour master.
+    An earlier version drew the same diagonal strands at 0.45 opacity that the
+    colour icon carries. On a 600px panel at the 46px pitch those strands are
+    about a fifth of a pixel wide once the whole tile is 32px, so they resolved
+    to an even grey wash over the upper half and the mark became a dark blob with
+    a slightly lighter top — measured, not guessed, from `audit-renders/A-mono-32.png`.
+
+    What survives is the thing the mark is actually about: a panel whose lower
+    part is solid and whose upper part is open, inside one closed outline. Solid
+    below, empty above, one border — three shapes, no half-tones, and the same
+    silhouette as the colour master so the family reads as one thing.
+
+    The outline is heavier than the colour master's rim for the same reason: at
+    18pt a 40-unit stroke on a 1024 canvas is roughly one device pixel, which
+    aliases to grey. 64 gives it two.
+    """
     yfill = PANEL_Y + PANEL_H * FILL_LEVEL
+    stroke = 64
+    inset = stroke / 2          # stroke centred on the path, so inset to keep the
+                                # silhouette identical to the colour master's panel
     L = [f'<svg xmlns="http://www.w3.org/2000/svg" width="{S}" height="{S}" '
          f'viewBox="0 0 {S} {S}">',
          f'<defs><clipPath id="c"><rect x="{PANEL_X}" y="{PANEL_Y}" '
          f'width="{PANEL_W}" height="{PANEL_H}" rx="{PANEL_R}"/></clipPath></defs>',
+         # The solid lower mass — materialized. Clipped so it takes the panel's
+         # bottom corners rather than squaring them off.
          f'<g clip-path="url(#c)">',
          f'<rect x="{PANEL_X}" y="{yfill:.1f}" width="{PANEL_W}" '
          f'height="{PANEL_Y+PANEL_H-yfill:.1f}" fill="#000"/>',
-         f'<g>']
-    span = PANEL_W + PANEL_H
-    n = int(span / WEAVE_PITCH)
-    for d in (1, -1):
-        for i in range(-1, n + 2):
-            off = i * WEAVE_PITCH - (0 if d == 1 else PANEL_H)
-            if d == 1:
-                x1, y1, x2, y2 = (PANEL_X+off-PANEL_H, PANEL_Y,
-                                  PANEL_X+off, PANEL_Y+PANEL_H)
-            else:
-                x1, y1, x2, y2 = (PANEL_X+off, PANEL_Y,
-                                  PANEL_X+off-PANEL_H, PANEL_Y+PANEL_H)
-            y2 = min(y2, yfill)
-            L.append(f'<line x1="{x1:.1f}" y1="{y1:.1f}" x2="{x2:.1f}" '
-                     f'y2="{y2:.1f}" stroke="#000" stroke-opacity="0.45" '
-                     f'stroke-width="{WEAVE_W}"/>')
-    L.append('</g>')
-    L.append('</g>')
-    L.append(f'<rect x="{PANEL_X}" y="{PANEL_Y}" width="{PANEL_W}" '
-             f'height="{PANEL_H}" rx="{PANEL_R}" fill="none" stroke="#000" '
-             f'stroke-width="40"/>')
-    L.append('</svg>')
+         f'</g>',
+         # The outline — one closed shape, so the empty upper half still reads as
+         # part of the same panel rather than as nothing.
+         f'<rect x="{PANEL_X+inset}" y="{PANEL_Y+inset}" '
+         f'width="{PANEL_W-stroke}" height="{PANEL_H-stroke}" '
+         f'rx="{PANEL_R-inset}" fill="none" stroke="#000" '
+         f'stroke-width="{stroke}"/>',
+         '</svg>']
     return "\n".join(L)
+
+
 if __name__ == "__main__":
     import pathlib
     here = pathlib.Path(__file__).parent
