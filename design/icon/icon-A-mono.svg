@@ -1,7 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
-<defs><clipPath id="c"><rect x="212.0" y="194.0" width="600" height="600" rx="96"/></clipPath></defs>
-<g clip-path="url(#c)">
-<rect x="212.0" y="506.0" width="600" height="288.0" fill="#000"/>
-</g>
-<rect x="244.0" y="226.0" width="536" height="536" rx="64.0" fill="none" stroke="#000" stroke-width="64"/>
+<defs><mask id="cut"><rect width="1024" height="1024" fill="#fff"/><rect x="288.0" y="242.0" width="616.0" height="680.0" rx="116.0" fill="#000"/></mask></defs>
+<rect x="150.0" y="104.0" width="556.0" height="620.0" rx="86.0" fill="#000" mask="url(#cut)"/>
+<rect x="318.0" y="272.0" width="556.0" height="620.0" rx="86.0" fill="#000"/>
 </svg>

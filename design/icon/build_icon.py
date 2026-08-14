@@ -4,16 +4,56 @@
 Geometry and material are named constants so a fidelity round is a parameter
 edit, not path surgery.
 
-The device (material pun, bank #26 + overlap-as-identity, #21): a scrim is a
-woven gauze that reads solid lit from the front and turns transparent lit from
-behind. The mark is one gel panel whose weave CLOSES downward — thin strands
-at the top with the porcelain ground bleeding through, thickening until they
-merge into solid at the bottom. Every strand crossing is a real overlap that
-multiplies darker, which is the Tahoe grammar's signature craft moment
-(apple-28 / Photos) arrived at by the subject rather than borrowed.
+The device: the same file, drawn twice. A pale panel and a solid one, the same
+rectangle, staggered — the stand-in Finder shows you and the bytes behind it.
+Where they cross, the composite is darker than either, which is the scrim: a
+gauze reads solid where it doubles.
 
-Direction 2, sub-register (a): porcelain cushion + coloured gel object.
-Values sampled from corpus/apple-2026/apple-23.png and apple-28.png.
+Direction 2, sub-register (a): porcelain cushion + coloured gel object, with
+overlap-as-identity (device #21). Values sampled from
+corpus/apple-2026/apple-23.png (Safari) and apple-28.png (Photos).
+
+## Why the mark is two panels and not one shaped slab
+
+The first master drew a 600x600 rounded square filled with a 45-degree
+crosshatch above a solid lower half. `REVIEW-2026-08-15.md` measured it at 32px
+and found it legible (37% top-to-bottom contrast) but not *distinctive*: what
+reaches a 16px Finder row is a rounded square carrying a vertical gradient,
+which is what a great many icons are. It also read as a vessel filled to the
+halfway mark — a battery, a jar, a progress bar at 50%.
+
+An out-of-family model rendered the candidate deformations down to 16 device
+pixels and measured which survived. At 16px one device pixel is 64 source
+pixels, and the floor for a feature to exist at all is about 2 device px:
+
+- **A shallow sag in the bottom edge is dead.** An 8-20% sag on a 600px panel
+  is 0.75-1.9 device px and leaves the bottom-contour range at 1px — the same
+  as a flat rectangle. It becomes a new shape only at ~30%, where it reads as
+  a U-pocket, i.e. another container.
+- **What survives is a width change of >=2 device px held across many rows.**
+- **Any such change has to be in the OUTER silhouette**, because a template is
+  a mask and only the outline reaches it.
+- **The vessel misread comes from the closed outline, not from the boundary
+  inside it.** Battery, jar and bar are three fills of one vessel; flattening
+  the internal boundary picks battery and curving it picks jar. Neither leaves
+  the class, so the waterline is gone rather than redrawn.
+- **A still cannot be front-lit-solid and back-lit-transparent at once.**
+  Nothing puts a light behind the tile, so "transmission" is only paler paint.
+  The meniscus, the interior bloom and the frosted upper half are gone.
+
+Two attempts to satisfy that by reshaping one slab were built and rejected **by
+looking at them**, which is the step the measurements do not replace: a
+symmetric centre notch on a tapering panel rendered as a letter V, and a raked
+top edge rendered as a flowerpot. A tapering closed quadrilateral *is* a
+vessel, and no adjustment to it escapes that.
+
+What broke the deadlock was the corpus. In apple-23 and apple-28 the coloured
+figure occupies roughly three quarters of the tile on a porcelain ground, and
+the identity lives in the figure's **internal structure** — a needle, a rosette
+— not in the outline of a slab. Photos in particular gets its structure from
+translucent forms crossing, with the crossing darker than either. That is the
+grammar this file now follows, and it is what the original brief's
+"overlap-as-identity" already asked for.
 """
 
 # ---- canvas ---------------------------------------------------------------
@@ -29,36 +69,58 @@ VIGNETTE      = "#D8D8DC"    # bottom-right falloff, very low opacity
 # ---- the gel (the "lamp" — pinned by the product's shipped palette) -------
 LAMP          = "#AD5615"
 LAMP_LIT      = "#E08A3C"    # top-edge highlight on the solid mass
-LAMP_DEEP     = "#9E4E12"    # where strands overlap and multiply
+LAMP_DEEP     = "#9E4E12"    # the base of the solid panel, and the crossing
 
-STRAND_ALPHA  = 0.62         # thin strands let the ground through
-SOLID_ALPHA   = 0.94         # the merged mass at the bottom
+# ---- device geometry ------------------------------------------------------
+# Two overlapping panels: the same object twice. Source units on the 1024
+# canvas; divide by 64 for device pixels at 16px, the only scale that decides
+# whether a feature exists. The floor is 2 device px = 128 source units.
+#
+# Sizing comes from the corpus: the coloured figure runs about three quarters of
+# the tile in apple-23 and apple-28. The first master gave it 59% and asked its
+# outline to carry the whole identity, which is why every fix to that outline
+# produced a different object instead of a better mark.
+PANEL_W = 556.0              # 8.69 device px at 16
+PANEL_H = 620.0
+PANEL_R = 86.0
+OFFSET  = 168.0              # 2.63 device px of stagger, above the 2px floor
+FIG_W   = PANEL_W + OFFSET   # 724 = 71% of the tile
+FIG_H   = PANEL_H + OFFSET
+FIG_X   = (S - FIG_W) / 2
+FIG_Y   = (S - FIG_H) / 2 - 14          # optical centring: nudged up
 
-# ---- panel geometry -------------------------------------------------------
-PANEL_W   = 600              # ~59% of tile — inside the 55-65% band
-PANEL_H   = 600
-PANEL_R   = 96               # concentric with the squircle, not equal to it
-PANEL_X   = (S - PANEL_W) / 2
-PANEL_Y   = (S - PANEL_H) / 2 - 18      # optical centring: nudged up
+# Three values, which is what the corpus overlap actually does. Both panels are
+# translucent, so where they cross the composite is darker than either — the
+# back panel carries the lighter gel and the front the deeper one, and the
+# crossing is darker than both. An earlier pass gave both panels one gel and one
+# alpha; the stagger was then visible only as an outline step, because the
+# crossing came out the same value as the front panel and the figure had two
+# values rather than three. That darker crossing is the mark: a scrim reads
+# solid where it doubles. Composited by alpha rather than by `mix-blend-mode`,
+# which resvg does not reliably honour.
+BACK_A  = 0.60
+FRONT_A = 0.82
 
-# ---- weave ----------------------------------------------------------------
-# The weave is a TEXTURE in the unfilled zone, not the mark. Making the lattice
-# the whole mark produced a picnic blanket and collided with the waffle-iron
-# material pun the corpus already records as taken.
-WEAVE_PITCH = 46.0           # coarse: a fine mesh dies at 16px
-WEAVE_W     = 9.0
-WEAVE_A     = 0.26
-
-FILL_LEVEL  = 0.52           # where materialized meets dataless, 0=top 1=bottom
-FEATHER     = 0.13           # softness of that boundary, as a fraction of H
-SHADOW_A    = 0.16
+SHADOW_A = 0.16
 
 
 def lerp(a, b, t):
     return a + (b - a) * t
 
 
+def panels():
+    """The two panels, back first. `back` is the dataless state — the file you
+    can see; `front` is the materialized one. They are the same rectangle, and
+    the stagger is the only difference, because the product's claim is that
+    these are one file rather than two.
+    """
+    back = (FIG_X, FIG_Y)
+    front = (FIG_X + OFFSET, FIG_Y + OFFSET)
+    return back, front
+
+
 def build():
+    (bx, by), (fx, fy) = panels()
     L = []
     A = L.append
     A(f'<svg xmlns="http://www.w3.org/2000/svg" width="{S}" height="{S}" '
@@ -71,40 +133,21 @@ def build():
       f'<stop offset="0.5" stop-color="{VIGNETTE}" stop-opacity="0"/>'
       f'<stop offset="1" stop-color="{VIGNETTE}" stop-opacity="0.5"/>'
       f'</radialGradient>')
-    # the materialized gel: lit along its own top edge, deepening to the base
-    A(f'<linearGradient id="gel" x1="0" y1="0" x2="0" y2="1">'
+    # The back panel — the file you can see. Lighter, because it is the one that
+    # is not really here yet.
+    A(f'<linearGradient id="gelBack" x1="0" y1="0" x2="0" y2="1">'
+      f'<stop offset="0" stop-color="#F0A662"/>'
+      f'<stop offset="1" stop-color="{LAMP_LIT}"/></linearGradient>')
+    # The front panel — the bytes. The product's own accent, at full strength.
+    A(f'<linearGradient id="gelFront" x1="0" y1="0" x2="0" y2="1">'
       f'<stop offset="0" stop-color="{LAMP_LIT}"/>'
-      f'<stop offset="0.45" stop-color="{LAMP}"/>'
-      f'<stop offset="1" stop-color="#AC5817"/></linearGradient>')
-    # the fill boundary — a soft waterline, not a hard cut
-    A(f'<linearGradient id="fillmask" x1="0" y1="0" x2="0" y2="1">'
-      f'<stop offset="{FILL_LEVEL-FEATHER:.3f}" stop-color="#fff" stop-opacity="0"/>'
-      f'<stop offset="{FILL_LEVEL+FEATHER:.3f}" stop-color="#fff" stop-opacity="1"/>'
-      f'<stop offset="1" stop-color="#fff" stop-opacity="1"/></linearGradient>')
-    A('<mask id="filled"><rect x="0" y="0" width="1024" height="1024" '
-      'fill="url(#fillmask)"/></mask>')
-    A(f'<linearGradient id="emptymask" x1="0" y1="0" x2="0" y2="1">'
-      f'<stop offset="{FILL_LEVEL-FEATHER:.3f}" stop-color="#fff" stop-opacity="1"/>'
-      f'<stop offset="{FILL_LEVEL+FEATHER:.3f}" stop-color="#fff" stop-opacity="0"/>'
-      f'<stop offset="1" stop-color="#fff" stop-opacity="0"/></linearGradient>')
-    A('<mask id="empty"><rect x="0" y="0" width="1024" height="1024" '
-      'fill="url(#emptymask)"/></mask>')
-    A('<filter id="soft" x="-35%" y="-35%" width="170%" height="170%">'
-      '<feGaussianBlur stdDeviation="30"/></filter>')
-    A('<filter id="bloom" x="-25%" y="-25%" width="150%" height="150%">'
-      '<feGaussianBlur stdDeviation="12"/></filter>')
-    # (2) matte-satin body: a broad soft lift through the middle of the mass
-    A('<radialGradient id="satin" cx="0.5" cy="0.42" r="0.62">'
-      f'<stop offset="0" stop-color="#FFFFFF" stop-opacity="0.20"/>'
+      f'<stop offset="0.55" stop-color="{LAMP}"/>'
+      f'<stop offset="1" stop-color="{LAMP_DEEP}"/></linearGradient>')
+    A('<radialGradient id="satin" cx="0.42" cy="0.34" r="0.70">'
+      f'<stop offset="0" stop-color="#FFFFFF" stop-opacity="0.30"/>'
       f'<stop offset="1" stop-color="#FFFFFF" stop-opacity="0"/></radialGradient>')
-    # (1) the panel edge: lit at the top, shadowed at the base
-    A('<linearGradient id="edge" x1="0" y1="0" x2="0" y2="1">'
-      f'<stop offset="0" stop-color="#FFFFFF" stop-opacity="0.72"/>'
-      f'<stop offset="0.5" stop-color="#FFFFFF" stop-opacity="0.18"/>'
-      f'<stop offset="1" stop-color="{LAMP_DEEP}" stop-opacity="0.45"/>'
-      '</linearGradient>')
-    A(f'<clipPath id="panelClip"><rect x="{PANEL_X}" y="{PANEL_Y}" '
-      f'width="{PANEL_W}" height="{PANEL_H}" rx="{PANEL_R}"/></clipPath>')
+    A('<filter id="soft" x="-35%" y="-35%" width="170%" height="170%">'
+      '<feGaussianBlur stdDeviation="26"/></filter>')
     A('</defs>')
 
     # ---- bg : porcelain cushion ------------------------------------------
@@ -115,62 +158,29 @@ def build():
       f'stroke="{RIM_LIGHT}" stroke-opacity="{RIM_OPACITY}" stroke-width="8"/>')
     A('</g>')
 
-    # ---- mid : contact shadow --------------------------------------------
+    # ---- mid : contact shadow under the front panel ----------------------
     A('<g id="mid">')
-    A(f'<rect x="{PANEL_X+20}" y="{PANEL_Y+46}" width="{PANEL_W-40}" '
-      f'height="{PANEL_H-16}" rx="{PANEL_R}" fill="#000" '
+    A(f'<rect x="{fx+14:.1f}" y="{fy+40:.1f}" width="{PANEL_W-28:.1f}" '
+      f'height="{PANEL_H-20:.1f}" rx="{PANEL_R}" fill="#000" '
       f'fill-opacity="{SHADOW_A}" filter="url(#soft)"/>')
     A('</g>')
 
-    # ---- fg : one panel, two materials -----------------------------------
-    A('<g id="fg" clip-path="url(#panelClip)">')
-    # (1) the dataless zone: frosted glass, ground bleeding through
-    A(f'<rect x="{PANEL_X}" y="{PANEL_Y}" width="{PANEL_W}" height="{PANEL_H}" '
-      f'rx="{PANEL_R}" fill="#FFFFFF" fill-opacity="0.62"/>')
-    A(f'<rect x="{PANEL_X}" y="{PANEL_Y}" width="{PANEL_W}" height="{PANEL_H}" '
-      f'rx="{PANEL_R}" fill="{LAMP}" fill-opacity="0.05"/>')
-    # (2) the gauze texture, only where it is still unfilled
-    A('<g mask="url(#empty)">')
-    span = PANEL_W + PANEL_H
-    n = int(span / WEAVE_PITCH)
-    for d in (1, -1):
-        for i in range(-1, n + 2):
-            off = i * WEAVE_PITCH - (0 if d == 1 else PANEL_H)
-            if d == 1:
-                x1, y1 = PANEL_X + off - PANEL_H, PANEL_Y
-                x2, y2 = PANEL_X + off, PANEL_Y + PANEL_H
-            else:
-                x1, y1 = PANEL_X + off, PANEL_Y
-                x2, y2 = PANEL_X + off - PANEL_H, PANEL_Y + PANEL_H
-            jitter = 0.72 + 0.56 * (((i * 37 + (0 if d == 1 else 19)) % 7) / 6.0)
-            A(f'<line x1="{x1:.1f}" y1="{y1:.1f}" x2="{x2:.1f}" y2="{y2:.1f}" '
-              f'stroke="{LAMP}" stroke-opacity="{WEAVE_A*jitter:.3f}" '
-              f'stroke-width="{WEAVE_W*jitter:.2f}"/>')
-    A('</g>')
-    # (3) the materialized mass — the same panel, solid, revealed by the mask
-    A(f'<g mask="url(#filled)">')
-    A(f'<rect x="{PANEL_X}" y="{PANEL_Y}" width="{PANEL_W}" height="{PANEL_H}" '
-      f'rx="{PANEL_R}" fill="url(#gel)" fill-opacity="{SOLID_ALPHA}"/>')
-    A(f'<rect x="{PANEL_X}" y="{PANEL_Y}" width="{PANEL_W}" height="{PANEL_H}" '
-      f'rx="{PANEL_R}" fill="url(#satin)"/>')
-    A('</g>')
+    # ---- fg : the same panel twice ---------------------------------------
+    A('<g id="fg">')
+    A(f'<rect x="{bx:.1f}" y="{by:.1f}" width="{PANEL_W}" height="{PANEL_H}" '
+      f'rx="{PANEL_R}" fill="url(#gelBack)" fill-opacity="{BACK_A}"/>')
+    A(f'<rect x="{fx:.1f}" y="{fy:.1f}" width="{PANEL_W}" height="{PANEL_H}" '
+      f'rx="{PANEL_R}" fill="url(#gelFront)" fill-opacity="{FRONT_A}"/>')
     A('</g>')
 
-    # ---- highlight : rim on the panel, waterline lift, interior bloom ----
+    # ---- highlight : rim on each panel, satin on the crossing -------------
     A('<g id="highlight">')
-    yfill = PANEL_Y + PANEL_H * FILL_LEVEL
-    A(f'<rect x="{PANEL_X+3}" y="{PANEL_Y+3}" width="{PANEL_W-6}" '
-      f'height="{PANEL_H-6}" rx="{PANEL_R-3}" fill="none" stroke="url(#edge)" '
-      f'stroke-width="7"/>')
-    A(f'<rect x="{PANEL_X+11}" y="{PANEL_Y+11}" width="{PANEL_W-22}" '
-      f'height="{PANEL_H-22}" rx="{PANEL_R-11}" fill="none" stroke="#FFFFFF" '
-      f'stroke-opacity="0.16" stroke-width="3"/>')
-    # a lit meniscus exactly at the fill line — the one dramatic moment
-    A(f'<g clip-path="url(#panelClip)">'
-      f'<rect x="{PANEL_X}" y="{yfill-7}" width="{PANEL_W}" height="14" '
-      f'fill="{LAMP_LIT}" fill-opacity="0.55" filter="url(#bloom)"/>'
-      f'<rect x="{PANEL_X}" y="{yfill-2}" width="{PANEL_W}" height="4" '
-      f'fill="#FFFFFF" fill-opacity="0.42"/></g>')
+    for (x, y) in ((bx, by), (fx, fy)):
+        A(f'<rect x="{x+4:.1f}" y="{y+4:.1f}" width="{PANEL_W-8:.1f}" '
+          f'height="{PANEL_H-8:.1f}" rx="{PANEL_R-4}" fill="none" '
+          f'stroke="#FFFFFF" stroke-opacity="0.34" stroke-width="6"/>')
+    A(f'<rect x="{bx:.1f}" y="{by:.1f}" width="{PANEL_W}" height="{PANEL_H}" '
+      f'rx="{PANEL_R}" fill="url(#satin)"/>')
     A('</g>')
     A('</svg>')
     return "\n".join(L)
@@ -179,48 +189,42 @@ def build():
 def build_mono():
     """Template status item, designed for **18pt** and enlarged from there.
 
-    A template image is drawn by macOS as a mask, so it has two useful values and
-    no third: opaque and transparent. Grey is partial alpha, which at 18pt reads
-    as fog rather than as detail.
+    A template image is drawn by macOS as a mask, so it has two useful values
+    and no third: opaque and transparent. Grey is partial alpha, which at 18pt
+    reads as fog rather than as detail. An earlier master drew the colour
+    icon's 0.45-opacity weave here; on a 600px panel at a 46px pitch those
+    strands are about a fifth of a pixel once the tile is 32px, so they
+    resolved to an even wash and the mark became a black blob. Measured fog
+    fell from 20.5% to 6.1% when the weave came out.
 
-    The weave is therefore **absent here** and present only in the colour master.
-    An earlier version drew the same diagonal strands at 0.45 opacity that the
-    colour icon carries. On a 600px panel at the 46px pitch those strands are
-    about a fifth of a pixel wide once the whole tile is 32px, so they resolved
-    to an even grey wash over the upper half and the mark became a dark blob with
-    a slightly lighter top — measured, not guessed, from `audit-renders/A-mono-32.png`.
+    The crossing that carries the colour icon's meaning is a *density*
+    difference, and a mask has no density. So the template keeps the two panels
+    apart instead: both solid, with the front one knocked out of the back one
+    plus a hairline of clear, so the stagger survives as geometry.
 
-    What survives is the thing the mark is actually about: a panel whose lower
-    part is solid and whose upper part is open, inside one closed outline. Solid
-    below, empty above, one border — three shapes, no half-tones, and the same
-    silhouette as the colour master so the family reads as one thing.
-
-    The outline is heavier than the colour master's rim for the same reason: at
-    18pt a 40-unit stroke on a 1024 canvas is roughly one device pixel, which
-    aliases to grey. 64 gives it two.
+    Both are **filled**, not stroked. A stroked back panel was tried and
+    measured 12.0% fog at 32px against the 6.1% the previous template reached —
+    a 2-device-pixel stroke is mostly antialiased edge, and its rounded corners
+    are all edge. Filling it says the same thing with no thin features, and it
+    matches the colour master, where the back panel is a solid plane rather
+    than an outline.
     """
-    yfill = PANEL_Y + PANEL_H * FILL_LEVEL
-    stroke = 64
-    inset = stroke / 2          # stroke centred on the path, so inset to keep the
-                                # silhouette identical to the colour master's panel
-    L = [f'<svg xmlns="http://www.w3.org/2000/svg" width="{S}" height="{S}" '
-         f'viewBox="0 0 {S} {S}">',
-         f'<defs><clipPath id="c"><rect x="{PANEL_X}" y="{PANEL_Y}" '
-         f'width="{PANEL_W}" height="{PANEL_H}" rx="{PANEL_R}"/></clipPath></defs>',
-         # The solid lower mass — materialized. Clipped so it takes the panel's
-         # bottom corners rather than squaring them off.
-         f'<g clip-path="url(#c)">',
-         f'<rect x="{PANEL_X}" y="{yfill:.1f}" width="{PANEL_W}" '
-         f'height="{PANEL_Y+PANEL_H-yfill:.1f}" fill="#000"/>',
-         f'</g>',
-         # The outline — one closed shape, so the empty upper half still reads as
-         # part of the same panel rather than as nothing.
-         f'<rect x="{PANEL_X+inset}" y="{PANEL_Y+inset}" '
-         f'width="{PANEL_W-stroke}" height="{PANEL_H-stroke}" '
-         f'rx="{PANEL_R-inset}" fill="none" stroke="#000" '
-         f'stroke-width="{stroke}"/>',
-         '</svg>']
-    return "\n".join(L)
+    (bx, by), (fx, fy) = panels()
+    gap = 30.0                  # ~1 device px of clear at 18pt: enough to part them
+    return "\n".join([
+        f'<svg xmlns="http://www.w3.org/2000/svg" width="{S}" height="{S}" '
+        f'viewBox="0 0 {S} {S}">',
+        '<defs><mask id="cut">'
+        f'<rect width="{S}" height="{S}" fill="#fff"/>'
+        f'<rect x="{fx-gap:.1f}" y="{fy-gap:.1f}" width="{PANEL_W+gap*2:.1f}" '
+        f'height="{PANEL_H+gap*2:.1f}" rx="{PANEL_R+gap}" fill="#000"/>'
+        '</mask></defs>',
+        f'<rect x="{bx:.1f}" y="{by:.1f}" width="{PANEL_W}" height="{PANEL_H}" '
+        f'rx="{PANEL_R}" fill="#000" mask="url(#cut)"/>',
+        f'<rect x="{fx:.1f}" y="{fy:.1f}" width="{PANEL_W}" height="{PANEL_H}" '
+        f'rx="{PANEL_R}" fill="#000"/>',
+        '</svg>',
+    ])
 
 
 if __name__ == "__main__":
@@ -229,3 +233,6 @@ if __name__ == "__main__":
     (here / "icon-A.svg").write_text(build())
     (here / "icon-A-mono.svg").write_text(build_mono())
     print("wrote icon-A.svg, icon-A-mono.svg")
+    print(f"  figure {FIG_W:.0f}x{FIG_H:.0f} source = {FIG_W/S:.0%} of the tile")
+    print(f"  stagger {OFFSET:.0f} source = {OFFSET/64:.2f} device px at 16 "
+          f"(floor 2.00)")
