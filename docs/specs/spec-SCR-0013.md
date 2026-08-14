@@ -121,10 +121,26 @@ no surface of its own.
    search on a host below macOS 26.
 4. `searchEnumeratorForStringSearchRequest:` returns immediately with an enumerator object and
    performs no network work on that call.
-5. Query translation converts `request.query` into a Drive `files.list` `q=` expression that
-   matches on filename and full text and constrains to non-trashed items. Account scoping is **not**
-   expressible in `q=`: the call is made with the credential bound to the requesting domain, and
-   that is what confines results to the right account (R23).
+5. Every search `files.list` is issued with **`supportsAllDrives=true`,
+   `includeItemsFromAllDrives=true`, `corpora=allDrives`, `spaces=drive`**, plus a `q=` expression
+   matching on filename and full text and constraining to non-trashed items. Account scoping is
+   **not** expressible in `q=`: the call is made with the credential bound to the requesting domain,
+   and that is what confines results to the right account (R23).
+
+   **The parameters are the correction; leaving them at their defaults searched the wrong corpus.**
+   Drive defaults `corpora` to `user` and both `includeItemsFromAllDrives` and `supportsAllDrives`
+   to `false`, and `files.list` "returns all files by default, including trashed files" — which is
+   why the `trashed = false` term is load-bearing rather than tidy. But `corpora=user` is *not* the
+   tree Finder shows: SCR-0005 clause 2 and SCR-0004 A1 put My Drive, every shared drive, and Trash
+   under one account root, while SCR-0005 A2 excludes "Shared with me". Under the defaults, search
+   would return Shared-with-me files that have **no Finder location at all**, and miss files the user
+   can already see inside a Shared Drive container.
+
+   An earlier out-of-scope line refused "shared-drive `corpora` expansion beyond whatever the domain
+   already enumerates". That was the wrong refusal: shared drives *are* enumerated, so searching them
+   matches the domain rather than expanding it. Google prefers `user` or `drive` over `allDrives`
+   for efficiency and may set `incompleteSearch` on a large combined corpus — that is a paging
+   concern for R11, not a reason to search a different tree from the one on screen.
 6. Translation escapes the query before interpolation per Drive's query-string rules, and a query
    that cannot be safely escaped yields zero results rather than an unescaped expression.
    "Safely escaped" is defined operationally: the emitted expression, parsed by the translator's
@@ -279,7 +295,7 @@ not automatable in this repo's harness (`docs/TESTING.md` — the macOS lane is 
 - Any change to enumeration, the sync anchor, or `changes.list` (SCR-0005).
 - Materialization, content policy or pinning behaviour (SCR-0006, SCR-0015).
 - Thumbnails or previews for search results (SCR-0012).
-- Shared-drive `corpora` expansion beyond whatever the domain already enumerates.
+- ~~Shared-drive `corpora` expansion beyond whatever the domain already enumerates.~~ **Withdrawn** — shared drives are already enumerated, so R5 searches them; see R5.
 - Search over Google Docs body content beyond what Drive's own full-text operator returns; no
   export, no local indexing.
 - A Scrim-owned search UI in the menu bar or settings.
