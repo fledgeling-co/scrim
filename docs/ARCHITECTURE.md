@@ -101,10 +101,27 @@ dictionary, so there was nothing durable for either process to compose from.
   execute a command and then be unable to acknowledge it — and an unacknowledged row is retried
   forever. The drain reads names as **text**: a name a newer build wrote is left pending rather than
   consumed, because both processes share that table and a destroyed row is a destroyed intent.
-- **A type that is composed says so.** Each carries a `- Composition: host` or
-  `- Composition: extension` line in its doc comment, and `AppCompositionTests/ReachabilityTests`
-  builds both real roots and asserts that discovered set against the objects they actually
-  construct. A deliberately unreferenced fixture type is the negative control.
+- **A type that is composed says so, and so does one that is not.** Every `public actor` carries a
+  `- Composition:` line: `host` or `extension` when a root builds it, `none - built by X` when
+  something else does and names what, `unreachable` when nothing does.
+  `AppCompositionTests/ReachabilityTests` builds both real roots and asserts the marked set against
+  the objects they actually construct, in both directions, with a deliberately unreferenced fixture
+  type as the negative control.
+
+  **The classification requirement is the part that works**, and it was added after the original
+  gate went green over five unbuilt coordinators. Both original assertions compare marked types
+  against built ones, so an unmarked type sits in neither set and cannot fail either — it is absent
+  from a comparison, and everything stays green. Requiring an answer is what makes an omission
+  visible.
+- **A surface is reachable or it is listed.** A `View` is a struct, so the actor gate cannot see an
+  unreachable one; `AppUITests/SurfaceReachabilityTests` covers them separately, and found 15 of 39
+  public views constructed nowhere. Its known-unreachable list can only shrink, and a view left on
+  it after being wired fails as loudly as one missing from it.
+- **Constructed is not driven.** Both gates answer "does a root build this", which is weaker than
+  "does it run": a graph that builds a coordinator and never calls it satisfies them completely.
+  The calls are asserted separately, through `runLaunchTasks()` rather than by invoking the method
+  under test, because the first version of each of those tests passed with the launch-path call
+  deleted.
 
 ## How recursive offline works (SCR-0015 → SCR-0019)
 **`docs/decisions/recursive-offline.md` is the record**, and it currently names no winner: the

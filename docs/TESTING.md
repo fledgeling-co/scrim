@@ -347,6 +347,40 @@ a measured check with a written result, because filling a boot volume does not d
 evict this domain). AC12(a), the attribution logic including the two zeros that stop a remote or
 local delete being blamed on macOS, is automated and needs no disk-pressure fixture.
 
+## The two reachability gates (SCR-0020, and the 2026-08-15 audit)
+
+Nineteen features merged green while the app mounted nothing, because every long-lived coordinator
+was constructed at **zero** sites. Two gates now stand against that, and they answer the same
+question at different layers.
+
+**`AppCompositionTests.ReachabilityTests` — actors.** Every `public actor` under the source roots
+must carry a `- Composition:` line in its own doc comment: `host` or `extension` when a root builds
+it, `none - built by X` when something else does and names what, `unreachable` when nothing does.
+Marked types are then asserted, in both directions, against an inventory taken from the objects the
+**real roots construct** rather than from a list of literals.
+
+The classification requirement is the load-bearing half and was added after the original gate went
+green over five unbuilt coordinators. Both original assertions compare *marked* types against
+*built* ones, so an unmarked type is in neither set and cannot fail either. Requiring a
+classification is what makes an omission visible.
+
+**`AppUITests.SurfaceReachabilityTests` — views.** A `View` is a struct, so the actor gate cannot
+see one. Every public view must be constructed somewhere in `Sources/` or appear on an explicit
+`knownUnreachable` list; the list can only shrink, and a view left on it after being wired fails
+too. It found 15 of 39 public views that nothing constructs.
+
+Three things both gates do deliberately, each bought by a failure:
+
+- **Construction inside the declaring file counts.** Excluding it made five views read as dead when
+  a neighbour builds them, and a gate that over-reports is ignored as fast as one that is silent.
+- **The known-unreachable lists are explicit, never derived.** A derived list absorbs a new defect
+  silently; an explicit one makes the next addition a visible edit.
+- **Constructed is not driven.** Both gates answer "does a root build this", which is weaker than
+  "does it run" — a graph that builds a coordinator and never calls it satisfies them completely.
+  `CompositionRootTests` asserts the calls separately, through `runLaunchTasks()` rather than by
+  invoking the method under test directly, because the first version of each of those tests passed
+  with the launch-path call deleted.
+
 ## Rules of the harness
 
 `Tests/AppCoreTests/Upload/` covers `createItem`, `modifyItem`, `deleteItem` and the resumable
