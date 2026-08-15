@@ -199,12 +199,20 @@ final class RecordingDriveWriter: DriveWriting, @unchecked Sendable {
         return file
     }
 
+    /// Runs at the top of `updateMetadata`, before anything is recorded.
+    ///
+    /// Exists so a test can place another event *inside* the work rather than racing it from
+    /// outside. A cancellation test that calls `progress.cancel()` and then sleeps is sampling
+    /// whichever interleaving the machine produced; one that cancels from in here has pinned it.
+    var beforeUpdateMetadata: (@Sendable () -> Void)?
+
     func updateMetadata(
         fileId: String,
         patch: DriveMetadataPatch,
         addParents: [String],
         removeParents: [String]
     ) async throws -> DriveFile {
+        beforeUpdateMetadata?()
         let (failure, file) = mutate { () -> (DriveWriteFailure?, DriveFile) in
             updateCalls.append(
                 MetadataCall(

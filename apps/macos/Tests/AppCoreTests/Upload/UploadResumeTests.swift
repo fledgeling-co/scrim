@@ -6,6 +6,16 @@ import XCTest
 @testable import AppCore
 
 /// The resumable path, cancellation, replay-attach and retention.
+/// Holds the `Progress` so a driver double can reach it from inside the work.
+final class ProgressBox: @unchecked Sendable {
+    private let lock = NSLock()
+    private var stored: Progress?
+    var value: Progress? {
+        get { lock.withLock { stored } }
+        set { lock.withLock { stored = newValue } }
+    }
+}
+
 final class UploadResumeTests: XCTestCase {
     private var store: ExtensionStore!
     private var directory: URL!
@@ -352,6 +362,27 @@ final class UploadResumeTests: XCTestCase {
 
         let coordinator = makeCoordinator()
         let calls = CallRecorder()
+
+        // The cancel is placed *inside* the work rather than raced against it from out here.
+        //
+        // This test used to call `progress.cancel()` and sleep 50 ms, which asserted whatever
+        // interleaving the machine happened to produce. It failed roughly 1 run in 8 under the
+        // full suite and could not be reproduced at all with `--filter`, so what it was failing on
+        // was never captured. The cause was its own precondition: a metadata-only modify is fast,
+        // so `work()` sometimes finished first, and then there is legitimately no live row for
+        // `markCancelled` to reach and nothing to record. Asserting a cancelled row in that
+        // ordering asks the product to claim someone stopped an upload that had already finished.
+        //
+        // Cancelling from the writer pins the ordering the assertions below actually describe.
+        let box = ProgressBox()
+        let armed = DispatchSemaphore(value: 0)
+        writer.beforeUpdateMetadata = {
+            armed.wait()
+            box.value?.cancel()
+            // Cancelling twice must not produce a second completion.
+            box.value?.cancel()
+        }
+
         let progress = coordinator.modifyItem(
             TestItem(itemIdentifier: UploadFixtures.identifier("cancel-1")),
             baseVersion: NSFileProviderItemVersion(),
@@ -362,9 +393,8 @@ final class UploadResumeTests: XCTestCase {
                 calls.record(item: item, pending: pending, shouldFetch: shouldFetch, error: error)
             }
         )
-        progress.cancel()
-        // Cancelling twice must not produce a second completion.
-        progress.cancel()
+        box.value = progress
+        armed.signal()
         try await Task.sleep(nanoseconds: 50_000_000)
 
         XCTAssertEqual(calls.count, 1, "exactly once — a missing or doubled completion both bite")
