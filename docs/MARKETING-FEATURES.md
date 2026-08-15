@@ -29,16 +29,32 @@ yesterday.** SCR-0020's own AC7 and AC8 are themselves device-gated and unrun.
 | Multiple accounts, side by side | Personal and work Drive both mounted, no switching | One domain per account — two Finder sidebar entries, added and removed independently, with `disconnect`/`reconnect` scoped per account. There is no "current account" anywhere in the product | Pro | partly shipped — the lifecycle is shipped (SCR-0004, merged); the entries only carry files once SCR-0005 enumerates |
 | Find cloud-only files in Spotlight | Search finds files that were never downloaded | `NSFileProviderSearching`, verified present in the macOS 26.5 SDK; macOS 26+ only | Pro | built, unconfirmed on device (SCR-0013, merged) — the whole path is unit-tested and the domain opt-in is set at registration, but **that the system actually asks us, and that a never-enumerated result renders**, are macOS 26 device checks that have not been run. Do not publish this row as a working feature until AC1 is recorded |
 
-## Pricing (recommendation)
+## Pricing (decided 2026-08-15)
 
-**There is no pricing recommendation yet, and the two-tier split shown in `design/mocks/html/marketing-pricing.html` is a placeholder, not a decision.**
+**$9.99, with a "Skip payment" link underneath that genuinely works.** No trial, no account, no
+locked features and no reduced build behind the free path; paying gets you exactly what skipping
+gets you. Choosing to skip reveals a short message asking, once, for support another way, with
+links to the maintainer's public profiles.
 
-The research corpus is technical; it contains no competitor pricing and no willingness-to-pay evidence, and the tier column above is a first guess at what separates a useful free product from a paid one — not an evidenced boundary. Publishing it as-is would make a public claim with nothing behind it.
+This replaces the two-tier Free/Pro hypothesis that sat here as a placeholder. **The tier column in
+the table above is therefore stale** and describes a split that is not the model; it is left in
+place only until each row is re-checked, and it must not be published.
 
-What has to happen first:
+Three things that were listed as prerequisites resolved rather than blocking:
 
-1. A commercial research pass on the category, with **vendor pricing verified against each vendor's own page** rather than an aggregator.
-2. A decision on distribution — Mac App Store takes a commission and adds a review gate; Developer ID does not and adds notarization. That changes the floor.
-3. The Google OAuth scope decision, because restricted scopes carry an **annual third-party security assessment** whose cost lands on whatever this is priced at.
+1. **Distribution is Developer ID** (decided 2026-08-15), so there is no store commission in the
+   floor and no review gate on updates. Notarisation applies.
+2. **The OAuth scope carries no assessment cost today.** Scrim runs unverified under Google's
+   personal-use exception, so no verification and no CASA applies; and if verification is sought
+   later, the assessment attaches to apps accessing restricted data "from or through a third-party
+   server", which Scrim has none of. `docs/OAUTH-VERIFICATION.md` records both, and the second is
+   flagged as a thing to confirm with Google rather than assume.
+3. **The commercial research pass did not happen and is not what set the price.** $9.99 is the
+   owner's decision for a personal project, not a market-derived figure, and nothing on the site
+   claims otherwise. If it is ever positioned against competitors, that pass is still owed, with
+   vendor pricing verified against each vendor's own page rather than an aggregator.
 
-Until those land, treat the tier column as a working hypothesis for internal planning and keep it off the site.
+**What is not built:** there is no checkout. `checkoutUrl` is null until
+`NEXT_PUBLIC_CHECKOUT_URL` names a real https endpoint, and the buy control is **absent** rather
+than dead while that is so, for the same reason R20 ships no download button without a working URL.
+The skip path works today because skipping needs nothing.

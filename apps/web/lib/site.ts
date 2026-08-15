@@ -111,3 +111,21 @@ export const supportEmail: string | null = env.supportEmail;
 
 /** Canonical origin for metadata. Falls back to the local Caddy host (BP §20). */
 export const siteOrigin: string = env.siteOrigin ?? 'http://scrim.local';
+
+
+/**
+ * Where "Buy Scrim, $9.99" goes, or null while no payment is wired.
+ *
+ * Same rule as `downloadTarget` (R20) and for the same reason: a control that claims to take money
+ * and cannot is a false public claim, so the button is absent rather than dead. Set
+ * `NEXT_PUBLIC_CHECKOUT_URL` when a checkout exists.
+ */
+export const checkoutUrl: string | null = (() => {
+  const raw = process.env.NEXT_PUBLIC_CHECKOUT_URL?.trim();
+  if (!raw) return null;
+  const parsed = new URL(raw);
+  if (parsed.protocol !== 'https:') {
+    throw new Error('NEXT_PUBLIC_CHECKOUT_URL must be an absolute https URL');
+  }
+  return parsed.toString();
+})();

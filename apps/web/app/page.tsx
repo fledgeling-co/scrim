@@ -1,7 +1,9 @@
 import { DownloadButton } from '@/components/download-button';
+import { PricingChoice } from '@/components/pricing-choice';
 import { FillingMark, HeroMark, SolidMark, WovenMark } from '@/components/marks';
 import { SiteHeader } from '@/components/site-header';
-import { compatibility, downloadTarget } from '@/lib/site';
+import { checkoutUrl, compatibility, downloadTarget } from '@/lib/site';
+import { supportLinks } from '@/lib/support-links';
 
 // One route, one scroll: nav → hero → how it works → pricing → footer (R1).
 // All Server Components; the only client boundary is <DownloadButton> (R7, AC17).
@@ -19,9 +21,10 @@ import { compatibility, downloadTarget } from '@/lib/site';
 //     privacy draft actively contradicts it. R15 cuts a claim rather than writing
 //     a row to accommodate it.
 //
-// The two-tier Free/$4 pricing is absent for a different reason: it is prohibited
-// copy, not a gap (R26 — `docs/MARKETING-FEATURES.md` § Pricing, `OVERVIEW.md`
-// § Market context).
+// Pricing was decided on 2026-08-15 and is no longer prohibited copy: $9.99, with
+// a skip that genuinely works. The two-tier Free/Pro split R26 banned was never the
+// model; there is one price and one honest way past it, so nothing here implies the
+// free path is lesser or temporary.
 
 export default function Home() {
   return (
@@ -87,16 +90,10 @@ export default function Home() {
 
         <section id="pricing" className="shell section pricing" aria-labelledby="pricing-title">
           <SolidMark size={40} className="pricing-mark" />
-          <h2 id="pricing-title">Pricing isn&apos;t decided yet</h2>
-          <p>There is no paid plan to buy, and no Scrim account to create.</p>
-          {downloadTarget.url === null ? null : (
-            <DownloadButton
-              section="pricing"
-              href={downloadTarget.url}
-              label={downloadTarget.label}
-            />
-          )}
-          <p className="note">No account needed to try it.</p>
+          <h2 id="pricing-title">$9.99, or nothing</h2>
+          <p>Same app either way. No trial, no locked features and no account to make.</p>
+          <PricingChoice links={supportLinks} checkoutUrl={checkoutUrl} />
+          <p className="note">Paying gets you nothing extra. That&apos;s on purpose.</p>
         </section>
       </main>
     </>

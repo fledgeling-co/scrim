@@ -342,3 +342,50 @@ a {
       border-color 120ms ease;
   }
 }
+
+/* ---- pricing choice (decided 2026-08-15) -------------------------------- */
+
+.pricing-choice {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-sm);
+}
+
+/* Smaller than the buy control and set in the secondary ink, because it is the
+   quieter option. Deliberately still a real target at 15px with full padding:
+   "smaller writing" is about hierarchy, not about making it awkward to press. */
+.skip {
+  font: inherit;
+  font-size: 14px;
+  padding: 6px 10px;
+  border: 0;
+  background: none;
+  color: var(--color-ink-2);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+
+.skip:hover {
+  color: var(--color-ink);
+}
+
+.pricing .skipped {
+  max-width: 46ch;
+  margin: var(--space-sm) auto 0;
+}
+
+.support-links {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: var(--space-sm);
+  margin: var(--space-sm) 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.support-links a {
+  color: var(--color-ink);
+}

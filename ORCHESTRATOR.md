@@ -217,19 +217,32 @@ measured and did not meet: the assertion was left failing-as-written rather than
 which is why it needs to be here rather than in a commit message.
 
 ## Needs input (consolidated for the user)
-- **SCR-0002** — which Google OAuth scopes. **Checked in the code on 2026-08-15, and the framing
-  in this entry was wrong in two ways.** First, the choice is not open in the way it read:
-  `OAuthClientConfig.defaultScopes` already requests `https://www.googleapis.com/auth/drive` —
-  the restricted one — so the recorded "start narrow" recommendation was never applied and the
-  expensive option is what is wired today. Second, narrow may not be *available*: `drive.file`
-  grants only files the app created or the user picked through Google's own picker, which cannot
-  back a Finder mount of an entire Drive. If the product thesis holds, the restricted scope is
-  required rather than chosen. What is genuinely open is the **cost**: restricted scopes force
-  Google verification and an annual third-party security assessment, and nobody has agreed to pay
-  for one. Decide whether to accept that, or to narrow the product.
-- **SCR-0003** — is the two-tier pricing in the mock the real model or a placeholder?
-- **Distribution** — Mac App Store or Developer ID? The scaffold starts from the sandboxed
-  baseline, which a File Provider extension needs either way, so nothing is blocked.
+
+**All three answered 2026-08-15.** Kept here with what each decided rather than deleted, because a
+question that vanishes reads as one that was never asked.
+
+- **SCR-0002, OAuth scopes — keep the restricted `auth/drive`, run unverified for now.** The scope
+  is not really a choice: `drive.file` grants only files the app created or the user picked, which
+  cannot back a Finder mount of a whole Drive. Researched against Google's own documentation rather
+  than a summary, and two things came out of it. **No verification and no security assessment
+  applies today**, because personal and testing use are explicit exceptions. And the annual CASA
+  assessment this file previously called settled fact may not attach to Scrim *at all*, since it is
+  required for apps reaching restricted data "from or through a third-party server" and Scrim has
+  none. The real cost is different and was not on anyone's list: a Testing-status project gets a
+  **7-day refresh token**, so sign-in lasts about a week and then the account latches
+  `needsReauthorization` by design. `docs/OAUTH-VERIFICATION.md` records all of it;
+  `VerificationState` carries the flag so a surface can tell the truth about the weekly expiry
+  instead of presenting it as a fault.
+- **SCR-0003, pricing — $9.99 with a working "Skip payment".** No trial, no account, no locked
+  features; paying gets nothing extra and the copy says so. Skipping reveals one short ask with
+  links. Built in `apps/web`, copy through `create-luke-content`, lint clean.
+  **Two links are missing and were not invented:** a Patreon and a sponsorship page were asked for
+  and neither exists on `fledgeling.app/about`, so the component renders a list and each is one
+  entry whenever the URLs exist. **And there is no checkout** — the buy control is absent rather
+  than dead until `NEXT_PUBLIC_CHECKOUT_URL` is set, on the same rule that keeps a download button
+  off the page without a working URL.
+- **Distribution — Developer ID.** No store commission in the price floor and no review gate on
+  updates; notarisation applies, which the existing fastlane and DMG scripts already assume.
 
 ## Event log (append-only, newest first)
 - 2026-08-15 04:00 **The open-question count was overstated and is now measured properly.** I claimed
