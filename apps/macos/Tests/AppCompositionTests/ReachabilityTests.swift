@@ -44,7 +44,6 @@ final class ReachabilityTests: CompositionTestCase {
         "DomainObserver",
         "ExportFormatRefresh",
         "LocationRebuild",
-        "RecoveryCoordinator",
     ]
 
     private static let sourceRoots = [
@@ -93,7 +92,10 @@ final class ReachabilityTests: CompositionTestCase {
         let declared = try Self.markedTypes(in: Self.sourceRoots)
         XCTAssertEqual(
             declared,
-            ["CommandDrain", "DeltaLoop", "DomainCoordinator", "LaunchOrphanSweep", "ThumbnailService"],
+            [
+                "CommandDrain", "DeltaLoop", "DomainCoordinator", "LaunchOrphanSweep",
+                "RecoveryCoordinator", "ThumbnailService",
+            ],
             "the source scan did not find the set R4 names"
         )
     }

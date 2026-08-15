@@ -44,9 +44,12 @@ extension Cause {
 /// Once, and on the transition, because the alternative failure modes are both real: signalling on
 /// every refresh wakes the extension on a timer for no reason, and signalling never leaves a
 /// repaired account stalled with the repair screen gone.
-/// - Composition: unreachable - nothing in `Sources/` constructs this. SCR-0018 built the
-///   coordinator that turns a recovered cause into a signal and nothing starts it. Recorded in
-///   `ReachabilityTests.knownUnreachable`.
+/// Built by `HostComposition`. The signal is host to system: telling the system a cause has
+/// cleared is `NSFileProviderManager`'s job, and the extension is the process that *causes* the
+/// clear rather than the one that can announce it. It was constructed nowhere until 2026-08-15, so
+/// a resolved condition dropped out of the menu bar without the working set ever being signalled.
+///
+/// - Composition: host
 public actor RecoveryCoordinator {
     private let signaller: RecoverySignalling
     /// The causes each domain was last seen in.

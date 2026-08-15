@@ -60,6 +60,14 @@ public enum HostComposition {
         locator: AppGroupLocating = AppGroupLocator(groupIdentifier: SharedIdentifiers.appGroup),
         credentials: CredentialStore = KeychainCredentialStore(),
         domainManager: DomainManaging = FileProviderDomainManager(),
+        // SCR-0018 AC9 is device-only: nothing under `swift test` can make the real framework
+        // restart a throttled domain. Injected rather than derived from `domainManager` because
+        // that one is a protocol and the shipping signaller needs the concrete
+        // `FileProviderDomainManager` — deriving it would force every test double to be the real
+        // type, which is the opposite of why the protocol exists.
+        recoverySignaller: RecoverySignalling = FileProviderRecoverySignaller(
+            manager: FileProviderDomainManager()
+        ),
         log: AuthLog = AuthLog(sink: OSLogSink())
     ) -> Outcome {
         do {
@@ -68,6 +76,7 @@ public enum HostComposition {
                     locator: locator,
                     credentials: credentials,
                     domainManager: domainManager,
+                    recoverySignaller: recoverySignaller,
                     log: log
                 )
             )
@@ -83,6 +92,14 @@ public enum HostComposition {
         locator: AppGroupLocating,
         credentials: CredentialStore = KeychainCredentialStore(),
         domainManager: DomainManaging = FileProviderDomainManager(),
+        // SCR-0018 AC9 is device-only: nothing under `swift test` can make the real framework
+        // restart a throttled domain. Injected rather than derived from `domainManager`, because
+        // that one is a protocol and the shipping signaller needs the concrete
+        // `FileProviderDomainManager` — deriving it would force every test double to be the real
+        // type, which is the opposite of why the protocol exists.
+        recoverySignaller: RecoverySignalling = FileProviderRecoverySignaller(
+            manager: FileProviderDomainManager()
+        ),
         log: AuthLog = AuthLog(sink: OSLogSink())
     ) throws -> HostGraph {
         let store = try HostStore.open(locator: locator)
@@ -109,6 +126,15 @@ public enum HostComposition {
             purge: domainPurge,
             log: log
         )
+        // SCR-0018 R- — the host owns this because the signal is host to system: telling the
+        // system a cause has cleared is `NSFileProviderManager`'s job, and the extension is the
+        // process that *causes* the clear rather than the one that can announce it. It was
+        // constructed nowhere, so a resolved condition dropped out of the menu bar without the
+        // working set ever being signalled, and the system went on treating the domain as it had
+        // been left.
+        let recovery = RecoveryCoordinator(
+            signaller: recoverySignaller
+        )
         let orphanSweep = LaunchOrphanSweep(
             manager: domainManager,
             records: accountRecords,
@@ -123,6 +149,7 @@ public enum HostComposition {
             domainManager: domainManager,
             domains: domains,
             orphanSweep: orphanSweep,
+            recovery: recovery,
             log: log
         )
     }
@@ -155,6 +182,7 @@ public struct HostGraph: @unchecked Sendable {
     public let domainManager: DomainManaging
     public let domains: DomainCoordinator
     public let orphanSweep: LaunchOrphanSweep
+    public let recovery: RecoveryCoordinator
     public let log: AuthLog
 
     /// The composed coordinators this root actually constructed, taken from the objects rather
@@ -164,6 +192,7 @@ public struct HostGraph: @unchecked Sendable {
         [
             String(describing: type(of: domains)),
             String(describing: type(of: orphanSweep)),
+            String(describing: type(of: recovery)),
         ]
     }
 
@@ -176,6 +205,29 @@ public struct HostGraph: @unchecked Sendable {
             try await domains.reconcileOnLaunch()
         } catch {
             log.error("launch reconciliation could not read the domain list", error: error)
+        }
+        await observeRecoveries()
+    }
+
+    /// SCR-0018 — feed each domain's current cause set to the recovery coordinator, so a condition
+    /// that has cleared is signalled to the system.
+    ///
+    /// Constructing the coordinator is not the same as driving it, and a graph that built one and
+    /// never called it would satisfy the reachability gate while changing nothing — the gate
+    /// answers "is it constructed", which is a weaker question than "does it run". This is the
+    /// caller.
+    ///
+    /// A read per launch rather than a loop: the coordinator only ever acts on a *transition*, and
+    /// the interesting transition is the one that happened while the app was not looking. The
+    /// menu bar's own refresh already re-reads error rows for display, so a second timer here
+    /// would duplicate that read to notice the same thing later.
+    public func observeRecoveries() async {
+        let errors = ErrorRowStore(store: store)
+        let accounts = (try? accountRecords.allRecords()) ?? []
+        for account in accounts {
+            let domainID = account.domainIdentifier.rawValue
+            let causes = Set(errors.failures(domainID: domainID).map(\.cause))
+            await recovery.observe(causes: causes, domainID: domainID)
         }
     }
 

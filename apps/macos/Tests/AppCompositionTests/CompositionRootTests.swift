@@ -6,12 +6,71 @@ import XCTest
 /// SCR-0020 AC4 and AC6 — what the host root hands `DomainCoordinator`, and what termination does.
 final class CompositionRootTests: CompositionTestCase {
     private func build(
-        manager: RecordingDomainManager = RecordingDomainManager()
+        manager: RecordingDomainManager = RecordingDomainManager(),
+        signaller: RecoverySignalling = RecordingRecoverySignaller()
     ) throws -> HostGraph {
         try HostComposition.build(
             locator: DirectoryAppGroupLocator(directory: directory),
             credentials: InMemoryCredentialStore(),
-            domainManager: manager
+            domainManager: manager,
+            recoverySignaller: signaller
+        )
+    }
+
+    // MARK: - SCR-0018, the recovery coordinator
+
+    /// **Constructed is not the same as driven, and only one of the two is what the feature
+    /// needs.** The reachability gate answers "does a root build this", which a graph that
+    /// constructs a coordinator and never calls it satisfies completely — so the gate would go
+    /// green over a feature that still does nothing. This asserts the call.
+    ///
+    /// The transition is what the coordinator acts on: a cause present on one pass and absent on
+    /// the next is a condition that has cleared, and the system has to be told, because
+    /// `notAuthenticated` stops it retrying until it is re-triggered.
+    func testAClearedCauseIsSignalledFromTheLaunchTasks() async throws {
+        let signaller = RecordingRecoverySignaller()
+        let graph = try build(signaller: signaller)
+        defer { graph.store.close() }
+
+        let record = AccountRecord(
+            accountID: "sub-recovery",
+            email: "a@example.com",
+            domainIdentifier: DomainIdentifier.mint()
+        )
+        try graph.accountRecords.upsert(record)
+        let domainID = record.domainIdentifier.rawValue
+
+        // The error row is written through an **extension-role** store on the same container,
+        // because that is the only role permitted to write sync state — and it is also how this
+        // happens in production: the extension records the condition, the host notices it clear.
+        let extensionStore = try ExtensionStore.open(
+            locator: DirectoryAppGroupLocator(directory: directory)
+        )
+        defer { extensionStore.close() }
+        _ = try extensionStore.recordError(
+            domainId: domainID,
+            errorClass: ErrorClass.authenticationFailed,
+            fileId: nil,
+            message: "backing off"
+        )
+        // Through `runLaunchTasks()`, not `observeRecoveries()` directly. Calling the method
+        // straight would assert that it works while proving nothing about whether anything calls
+        // it — which is the same shape as the defect being fixed, and is what the first version of
+        // this test did: it passed with the call deleted from the launch path.
+        await graph.runLaunchTasks()
+        XCTAssertTrue(signaller.calls.isEmpty, "nothing has cleared yet")
+
+        // The condition clears, and the next pass must tell the system.
+        try extensionStore.clearError(
+            domainId: domainID, errorClass: ErrorClass.authenticationFailed, fileId: nil)
+        await graph.runLaunchTasks()
+
+        XCTAssertTrue(
+            signaller.calls.contains(.workingSet(domainID: domainID)),
+            """
+            a cleared condition did not signal the working set. Until 2026-08-15 nothing \
+            constructed this coordinator at all, so every recovery was dropped silently.
+            """
         )
     }
 
@@ -162,7 +221,10 @@ final class CompositionRootTests: CompositionTestCase {
     func testTheRootBuildsWithoutASignedBuild() throws {
         let graph = try build()
         defer { graph.store.close() }
-        XCTAssertEqual(graph.inventory, ["DomainCoordinator", "LaunchOrphanSweep"])
+        XCTAssertEqual(
+            graph.inventory,
+            ["DomainCoordinator", "LaunchOrphanSweep", "RecoveryCoordinator"]
+        )
     }
 
     /// The unavailable arm hands back a store that **throws by name**, never an in-memory one.
