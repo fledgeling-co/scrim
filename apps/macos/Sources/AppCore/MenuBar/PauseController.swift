@@ -87,6 +87,9 @@ public struct PauseOutcome: Equatable, Sendable {
 }
 
 /// Clause 9 and clause 10, in one place.
+/// - Composition: none - built by `MenuBarModel`, which owns the menu bar's whole object graph
+///   and is itself constructed by the host root. Pausing is a property of that surface rather
+///   than of the process.
 public actor PauseController {
     private let manager: DomainManaging
     private let reason: String

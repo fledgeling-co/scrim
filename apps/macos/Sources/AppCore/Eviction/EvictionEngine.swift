@@ -21,6 +21,9 @@ import SyncStore
 /// An actor because clause 2 requires at most one run per domain in flight and clause 10 puts two
 /// entry points on it — the Finder action and the storage panel's command row. Overlapping
 /// requests coalesce onto the in-flight run's handle rather than starting a second traversal.
+/// - Composition: none - built by `ExtensionAssembly` and by `FileProviderExtension` for the
+///   action that invokes it. Eviction runs when a person asks for it, so there is no loop for a
+///   root to own.
 public actor EvictionEngine {
     private let domainId: String
     private let domainIdentifier: String

@@ -57,6 +57,9 @@ public struct PinCommandOutcome: Sendable, Equatable {
 /// system, so a signal sent first would publish nothing — and
 /// `signalEnumerator(for: .workingSetContainerItemIdentifier)` is the only call that reaches a
 /// replicated extension at all: *"Other container identifiers are ignored."*
+/// - Composition: none - built by `ExtensionAssembly`, which hands it to the command drain as
+///   the executor for `pinRoot` / `unpinRoot`. It is reached through the drain rather than run
+///   on its own, so the root that must exist is the drain's.
 public actor PinEngine {
     private let domainId: String
     private let domainIdentifier: String

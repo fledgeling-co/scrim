@@ -44,6 +44,9 @@ extension Cause {
 /// Once, and on the transition, because the alternative failure modes are both real: signalling on
 /// every refresh wakes the extension on a timer for no reason, and signalling never leaves a
 /// repaired account stalled with the repair screen gone.
+/// - Composition: unreachable - nothing in `Sources/` constructs this. SCR-0018 built the
+///   coordinator that turns a recovered cause into a signal and nothing starts it. Recorded in
+///   `ReachabilityTests.knownUnreachable`.
 public actor RecoveryCoordinator {
     private let signaller: RecoverySignalling
     /// The causes each domain was last seen in.

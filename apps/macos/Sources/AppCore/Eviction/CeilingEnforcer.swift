@@ -8,6 +8,9 @@ import SyncStore
 /// under 10 GB", so a ceiling can only be enforced by us — and, because it fights the OS's own
 /// policy if it runs eagerly, it is **off by default** (clause 15) and floored at five minutes
 /// between passes (clause 16).
+/// - Composition: unreachable - nothing in `Sources/` constructs this. SCR-0012 specified a
+///   cache ceiling and tested the enforcer; no root runs it, so the ceiling is not enforced at
+///   runtime. Recorded in `ReachabilityTests.knownUnreachable`.
 public actor CeilingEnforcer {
     private let domainId: String
     private let engine: EvictionEngine

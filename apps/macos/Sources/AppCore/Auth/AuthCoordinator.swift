@@ -1,6 +1,10 @@
 import Foundation
 
 /// The attempt lifecycle: sign-in, repair and sign-out (spec R1–R9, R24, R25).
+/// - Composition: none - built by `AppUI.AuthEnvironment`, per sign-in flow rather than once
+///   per process. It holds no loop and no timer; it exists for the duration of an
+///   authorization and is discarded, so a root constructing one at launch would be holding a
+///   coordinator for a flow nobody has started.
 public actor AuthCoordinator {
     /// Spec R2 — an absent or placeholder client id is a *named* state with a remedy, carried
     /// all the way from the bundle read to the screen. Holding the failed validation rather

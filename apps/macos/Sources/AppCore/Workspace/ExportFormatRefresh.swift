@@ -14,6 +14,9 @@ import SyncStore
 /// but SCR-0001 R4 makes the extension the sole writer of sync state and `writeSyncState` enforces
 /// it at runtime. Nothing observable in the clause depends on which process issued the HTTP
 /// request, so the role discipline wins and this runs where the writes are legal.
+/// - Composition: unreachable - nothing in `Sources/` constructs this. SCR-0011 built the
+///   periodic refresh of Drive's export-format table and no root schedules it, so the table is
+///   only ever the one compiled in. Recorded in `ReachabilityTests.knownUnreachable`.
 public actor ExportFormatRefresh {
     private let domainId: String
     private let store: ExtensionStoring

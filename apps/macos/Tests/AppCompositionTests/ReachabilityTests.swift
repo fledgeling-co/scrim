@@ -18,6 +18,35 @@ final class ReachabilityTests: CompositionTestCase {
     /// The marker a composed type carries in its own doc comment.
     private static let markerPattern = #"^\s*///\s*-\s*Composition:\s*(host|extension)\s*$"#
 
+    /// The same line, widened to every value a classification may take. `host` and `extension` say
+    /// a root builds this; `none` says something else builds it, and names what; `unreachable` says
+    /// nothing builds it at all.
+    private static let classificationPattern =
+        #"^\s*///\s*-\s*Composition:\s*(host|extension|none|unreachable)\b"#
+
+    /// Every `public actor` in the source roots, whether or not it is classified. This is the set
+    /// the classification requirement is measured against — the marker scan alone can only see
+    /// types that already opted in, so on its own it cannot notice the one that never did.
+    private static let publicActorPattern = #"^\s*public\s+actor\s+([A-Za-z_][A-Za-z0-9_]*)"#
+
+    /// Actors that exist, are tested, and are constructed by nothing in `Sources/`.
+    ///
+    /// This list is deliberately explicit rather than derived, so it can only shrink by someone
+    /// deleting a line. Adding a sixth unreachable actor fails
+    /// `testTheUnreachableSetIsExactlyTheKnownOne` rather than quietly joining a category.
+    ///
+    /// Every one of these is the defect SCR-0020 was written to fix, found again one layer down:
+    /// a feature shipped its coordinator, tested it, and never wired it to anything, so it is
+    /// reachable only from its own test. They are recorded rather than marked `host`, because
+    /// marking them `host` would fail the build for work that is a feature each, not a label.
+    static let knownUnreachable: Set<String> = [
+        "CeilingEnforcer",
+        "DomainObserver",
+        "ExportFormatRefresh",
+        "LocationRebuild",
+        "RecoveryCoordinator",
+    ]
+
     private static let sourceRoots = [
         "apps/macos/Sources/AppCore",
         "apps/macos/Sources/AppComposition",
@@ -84,6 +113,58 @@ final class ReachabilityTests: CompositionTestCase {
         )
     }
 
+    // MARK: - Classification
+
+    /// Every public actor carries a classification, so the gate cannot be dodged by not opting in.
+    ///
+    /// This is the hole the marker scan left. Both assertions above compare *marked* types against
+    /// what the roots build, so a coordinator with no marker is invisible to both: it cannot appear
+    /// in `declared`, and if no root builds it it cannot appear in `built` either. It is absent
+    /// from a comparison of two sets and everything stays green. That is how five actors reached
+    /// `main` constructed by nothing while a reachability gate passed.
+    func testEveryPublicActorIsClassified() throws {
+        let actors = try Self.publicActors(in: Self.sourceRoots)
+        let classified = try Self.classifiedTypes(in: Self.sourceRoots)
+        let unclassified = actors.subtracting(classified)
+
+        XCTAssertTrue(
+            unclassified.isEmpty,
+            """
+            these public actors carry no `- Composition:` line: \(unclassified.sorted()). \
+            Every one needs a decision, not a default: `host` or `extension` if a root builds it, \
+            `none - built by X` if something else does, `unreachable` if nothing does. An actor \
+            with no line is invisible to both reachability assertions, which compare marked types \
+            against built ones and therefore cannot see a type in neither set.
+            """
+        )
+    }
+
+    /// The known-unreachable list is exact. It may shrink when one is wired up; it may not grow
+    /// silently.
+    func testTheUnreachableSetIsExactlyTheKnownOne() throws {
+        let declaredUnreachable = try Self.types(
+            classified: "unreachable", in: Self.sourceRoots)
+
+        XCTAssertEqual(
+            declaredUnreachable, Self.knownUnreachable,
+            """
+            the set of actors nothing constructs has changed. If one was wired up, delete it from \
+            `knownUnreachable`. If a new one appeared, it is the SCR-0020 defect happening again \
+            and wants a feature, not a marker.
+            """
+        )
+    }
+
+    /// And the list is not a way to hide from the first two assertions: nothing on it may also be
+    /// claimed as composed.
+    func testNothingIsBothUnreachableAndComposed() throws {
+        let declared = try Self.markedTypes(in: Self.sourceRoots)
+        XCTAssertTrue(
+            declared.intersection(Self.knownUnreachable).isEmpty,
+            "a type cannot be both built by a root and built by nothing"
+        )
+    }
+
     // MARK: - The real graphs
 
     /// Both roots, built for real. The host root over a temp directory — AC1's constraint that it
@@ -135,6 +216,78 @@ final class ReachabilityTests: CompositionTestCase {
             else { continue }
             for case let file as URL in walker where file.pathExtension == "swift" {
                 found.formUnion(try markedTypes(inFile: file))
+            }
+        }
+        return found
+    }
+
+    /// Every `public actor` declared under the roots.
+    static func publicActors(in relativeRoots: [String]) throws -> Set<String> {
+        try scan(relativeRoots) { text, found in
+            let re = try NSRegularExpression(pattern: publicActorPattern)
+            let range = NSRange(text.startIndex..<text.endIndex, in: text)
+            if let m = re.firstMatch(in: text, range: range),
+                let r = Range(m.range(at: 1), in: text) {
+                found.insert(String(text[r]))
+            }
+        }
+    }
+
+    /// Every type carrying any `- Composition:` line, regardless of which value.
+    static func classifiedTypes(in relativeRoots: [String]) throws -> Set<String> {
+        try types(classified: nil, in: relativeRoots)
+    }
+
+    /// Types whose classification is `value`, or all classified types when `value` is nil.
+    static func types(classified value: String?, in relativeRoots: [String]) throws -> Set<String> {
+        let classification = try NSRegularExpression(pattern: classificationPattern)
+        let declaration = try NSRegularExpression(
+            pattern: #"^\s*(?:public\s+|internal\s+|package\s+)?(?:final\s+)?(?:actor|class|struct|enum)\s+([A-Za-z_][A-Za-z0-9_]*)"#
+        )
+        var found: Set<String> = []
+        for root in relativeRoots {
+            let url = CompositionTestSupport.repositoryFile(root)
+            guard
+                let walker = FileManager.default.enumerator(at: url, includingPropertiesForKeys: nil)
+            else { continue }
+            for case let file as URL in walker where file.pathExtension == "swift" {
+                var armed = false
+                for line in try String(contentsOf: file, encoding: .utf8).split(
+                    separator: "\n", omittingEmptySubsequences: false)
+                {
+                    let text = String(line)
+                    let range = NSRange(text.startIndex..<text.endIndex, in: text)
+                    if let m = classification.firstMatch(in: text, range: range) {
+                        guard let r = Range(m.range(at: 1), in: text) else { continue }
+                        armed = value == nil || String(text[r]) == value
+                        continue
+                    }
+                    guard armed else { continue }
+                    guard let m = declaration.firstMatch(in: text, range: range) else { continue }
+                    if let r = Range(m.range(at: 1), in: text) { found.insert(String(text[r])) }
+                    armed = false
+                }
+            }
+        }
+        return found
+    }
+
+    private static func scan(
+        _ relativeRoots: [String],
+        _ body: (String, inout Set<String>) throws -> Void
+    ) throws -> Set<String> {
+        var found: Set<String> = []
+        for root in relativeRoots {
+            let url = CompositionTestSupport.repositoryFile(root)
+            guard
+                let walker = FileManager.default.enumerator(at: url, includingPropertiesForKeys: nil)
+            else { continue }
+            for case let file as URL in walker where file.pathExtension == "swift" {
+                for line in try String(contentsOf: file, encoding: .utf8).split(
+                    separator: "\n", omittingEmptySubsequences: false)
+                {
+                    try body(String(line), &found)
+                }
             }
         }
         return found

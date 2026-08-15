@@ -172,6 +172,9 @@ public protocol RebuildConditionProbing: Sendable {
 /// composition is ours, it is second, and it only runs when the documented call did not fix the
 /// symptom. A user pressing a button labelled "Rebuild" gets the destructive path by default
 /// unless the code enforces that order, and this type is where it is enforced.
+/// - Composition: unreachable - nothing in `Sources/` constructs this. SCR-0014 built and
+///   tested the rebuild and never wired it to the surface that would invoke it, so today it is
+///   reachable only from `LocationRebuildTests`. Recorded in `ReachabilityTests.knownUnreachable`.
 public actor LocationRebuild {
     private let manager: DomainManaging
     private let markers: RebuildMarkerStoring
