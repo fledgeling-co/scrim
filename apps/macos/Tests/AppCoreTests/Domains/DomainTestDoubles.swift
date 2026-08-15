@@ -19,6 +19,9 @@ final class FailableAccountRecordStore: AccountRecordStore, @unchecked Sendable 
     func record(for account: String) throws -> AccountRecord? { try inner.record(for: account) }
     func allRecords() throws -> [AccountRecord] { try inner.allRecords() }
     func upsert(_ record: AccountRecord) throws { try inner.upsert(record) }
+    func clearReauthorization(account: String) throws {
+        try inner.clearReauthorization(account: account)
+    }
 
     func delete(account: String) throws {
         if let deleteFailure { throw deleteFailure }

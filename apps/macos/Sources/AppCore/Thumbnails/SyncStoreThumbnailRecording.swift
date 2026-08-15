@@ -23,3 +23,10 @@ extension ExtensionStore: ThumbnailMetadataRecording {
         )
     }
 }
+
+/// SCR-0002 R22 — `ExtensionStore` already declares `latchAccountNeedsReauthorization`; this states
+/// that it is the extension's permitted latch. Declared here for the same reason the thumbnail
+/// conformance above is: a retroactive conformance has to live somewhere `AppCore` compiles, and
+/// putting it beside the other one keeps the list of things the extension may do to the store in a
+/// single file rather than scattered.
+extension ExtensionStore: AccountReauthorizationLatching {}

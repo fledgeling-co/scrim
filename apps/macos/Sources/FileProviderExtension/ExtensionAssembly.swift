@@ -86,7 +86,7 @@ public enum ExtensionAssembly {
         stagingDirectory: (@Sendable () throws -> URL)? = nil
     ) -> AssembledExtension? {
         let domainId = domain.identifier.rawValue
-        let records = StoreAccountRecords(reader: store)
+        let records = StoreAccountRecords(reader: store, latch: store)
         guard
             let identifier = DomainIdentifier(rawValue: domainId),
             let record = try? records.record(forDomain: identifier)
@@ -98,7 +98,9 @@ public enum ExtensionAssembly {
         let tokens = TokenProvider(
             config: config,
             credentials: KeychainCredentialStore(),
-            // R2 — read-only. The extension resolves tokens; it never rewrites the account row.
+            // R2 — read-only apart from one transition. The extension resolves tokens and never
+            // re-states the account row; the single write it may make is the reauthorization
+            // latch, which `StoreAccountRecords` routes to a three-column UPDATE.
             records: records,
             endpoint: TokenEndpointClient(config: config, http: http),
             refreshLock: FileRefreshLock(containerURL: containerURL),

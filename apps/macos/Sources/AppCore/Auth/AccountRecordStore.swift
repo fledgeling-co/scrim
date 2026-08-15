@@ -64,6 +64,11 @@ public struct AccountRecord: Sendable, Equatable, Codable {
 /// Spec R16 — SCR-0001 supplies the concrete shared store; this feature only depends on the
 /// protocol so the credential layer can be built and tested ahead of it.
 public protocol AccountRecordStore: Sendable {
+    /// Move an account out of `needsReauthorization`. See `upsert` — that call deliberately cannot
+    /// do it, so this is the only way, and it belongs on the one path where new credentials have
+    /// actually been stored.
+    func clearReauthorization(account: String) throws
+
     func record(for account: String) throws -> AccountRecord?
     func allRecords() throws -> [AccountRecord]
     func upsert(_ record: AccountRecord) throws
@@ -93,7 +98,31 @@ public final class InMemoryAccountRecordStore: AccountRecordStore, @unchecked Se
     public func upsert(_ record: AccountRecord) throws {
         lock.lock()
         defer { lock.unlock() }
+        // Mirrors the durable store's rule, so a test using this double sees the same behaviour:
+        // a general re-statement of the record cannot clear the reauthorization latch. A double
+        // that were more permissive than the real thing would make the lost-update bug untestable
+        // in exactly the tests most likely to look for it.
+        if record.connectionState != .needsReauthorization,
+            records[record.accountID]?.connectionState == .needsReauthorization {
+            var preserved = record
+            preserved.connectionState = .needsReauthorization
+            preserved.lastErrorClass = .terminal
+            records[record.accountID] = preserved
+            return
+        }
         records[record.accountID] = record
+    }
+
+    public func clearReauthorization(account: String) throws {
+        lock.lock()
+        defer { lock.unlock() }
+        guard var record = records[account],
+            record.connectionState == .needsReauthorization
+        else { return }
+        record.connectionState = .connected
+        record.lastErrorClass = .none
+        record.connectionEndedAt = nil
+        records[account] = record
     }
 
     public func delete(account: String) throws {

@@ -20,17 +20,25 @@ import SyncStore
 public struct StoreAccountRecords: AccountRecordStore {
     private let reader: StoreReading
     private let writer: AccountRecordWriting?
+    /// The extension's one permitted account write (SCR-0002 R22): latching an account as needing
+    /// reauthorization. Nil in the host, which has a full writer and needs no narrow one.
+    private let latch: AccountReauthorizationLatching?
 
     /// The host graph. Both handles are the same `HostStore`; they are separate parameters
     /// because the extension supplies only the first.
-    public init(reader: StoreReading, writer: AccountRecordWriting?) {
+    public init(
+        reader: StoreReading,
+        writer: AccountRecordWriting?,
+        latch: AccountReauthorizationLatching? = nil
+    ) {
         self.reader = reader
         self.writer = writer
+        self.latch = latch
     }
 
-    /// The extension graph — read-only by construction (R2).
-    public init(reader: StoreReading) {
-        self.init(reader: reader, writer: nil)
+    /// The extension graph — read-only by construction (R2), apart from the one latch.
+    public init(reader: StoreReading, latch: AccountReauthorizationLatching? = nil) {
+        self.init(reader: reader, writer: nil, latch: latch)
     }
 
     public func record(for account: String) throws -> AccountRecord? {
@@ -61,8 +69,26 @@ public struct StoreAccountRecords: AccountRecordStore {
     }
 
     public func upsert(_ record: AccountRecord) throws {
+        if let writer {
+            try writer.upsertAccountRecord(Self.row(from: record))
+            return
+        }
+        // R2 holds: there is no general write from this role. The single exception is the
+        // reauthorization latch, which the extension is the only process able to learn while the
+        // host is not running — and it goes through a three-column UPDATE that cannot touch
+        // identity and cannot un-latch, never through this general path.
+        guard record.connectionState == .needsReauthorization, let latch else {
+            throw AccountRecordStoreError.notWritableFromThisRole
+        }
+        try latch.latchAccountNeedsReauthorization(
+            accountId: record.accountID,
+            at: record.connectionEndedAt ?? Date()
+        )
+    }
+
+    public func clearReauthorization(account: String) throws {
         guard let writer else { throw AccountRecordStoreError.notWritableFromThisRole }
-        try writer.upsertAccountRecord(Self.row(from: record))
+        try writer.clearNeedsReauthorization(accountId: account)
     }
 
     public func delete(account: String) throws {
@@ -182,4 +208,13 @@ public enum AccountRecordStoreError: Error, Equatable, CustomStringConvertible {
             return "account \(accountID) carries an unrecognised \(column): '\(value)'"
         }
     }
+}
+
+/// The extension's single permitted account-record write (SCR-0002 R22).
+///
+/// A protocol of exactly one member, so `AppCore` need not import the store's concrete type and so
+/// the permitted surface is impossible to widen by accident: adding a second write to the extension
+/// means adding a member here, in a file whose whole purpose is to say there is only one.
+public protocol AccountReauthorizationLatching: Sendable {
+    func latchAccountNeedsReauthorization(accountId: String, at: Date) throws
 }

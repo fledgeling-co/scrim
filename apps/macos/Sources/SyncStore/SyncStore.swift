@@ -221,11 +221,25 @@ public final class SyncStore: @unchecked Sendable {
         _ operation: String,
         _ body: (Database) throws -> T
     ) throws -> T {
-        guard role == .host else {
+        guard role == .host || operation == Self.extensionPermittedAccountWrite else {
             throw StoreError.roleNotPermitted(role: role, operation: operation)
         }
         return try performWrite(operation, body)
     }
+
+    /// The one account write the extension role may perform.
+    ///
+    /// **An exemption by name, not a role widening**, and the distinction is the whole design.
+    /// SCR-0002 R22's reauthorization latch is the single fact about an account that only the
+    /// extension can learn, and it can learn it while the host is not running at all, since the
+    /// extension is specified to keep syncing without the app. Host-only meant the extension
+    /// broadcast "sign in again" and wrote nothing, so the record still said connected and a
+    /// relaunch showed a healthy account whose refresh token was dead.
+    ///
+    /// One greppable string buys exactly one three-column UPDATE that can only move an account
+    /// *into* the latched state. Clearing stays host-only, which is what stops this becoming a
+    /// general second writer on account identity.
+    static let extensionPermittedAccountWrite = "latchAccountNeedsReauthorization"
 
     private func performWrite<T>(
         _ operation: String,

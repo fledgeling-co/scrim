@@ -157,6 +157,12 @@ public struct TokenProvider: Sendable {
         record.connectionState = .needsReauthorization
         record.lastErrorClass = .terminal
         if record.connectionEndedAt == nil { record.connectionEndedAt = clock.now() }
+        // Reaches the store from either process. In the host this is an ordinary upsert; in the
+        // extension `StoreAccountRecords` routes it to the one narrow UPDATE R22 permits, because
+        // the extension is the only process that can learn a refresh token is dead while the host
+        // is not running. Before that existed this threw `notWritableFromThisRole` and the fact was
+        // lost: the broadcast below still fired, so the menu bar said "sign in again" while the
+        // stored record said connected, and a relaunch showed a healthy account.
         try records.upsert(record)
         broadcast.post(.needsReauthorization)
         log.error("account \(account) needs reauthorization (\(reason.rawValue))")

@@ -242,4 +242,5 @@ public struct UnavailableAccountRecordStore: AccountRecordStore {
     public func allRecords() throws -> [AccountRecord] { throw Unavailable(reason: reason) }
     public func upsert(_ record: AccountRecord) throws { throw Unavailable(reason: reason) }
     public func delete(account: String) throws { throw Unavailable(reason: reason) }
+    public func clearReauthorization(account: String) throws { throw Unavailable(reason: reason) }
 }

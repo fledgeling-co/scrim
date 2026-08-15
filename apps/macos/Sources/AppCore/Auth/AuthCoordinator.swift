@@ -132,6 +132,12 @@ public actor AuthCoordinator {
         record.lastErrorClass = .none
         record.connectionEndedAt = nil
         try records.upsert(record)
+        // The upsert above deliberately cannot clear a reauthorization latch — otherwise any
+        // routine re-statement of the record from a stale snapshot would silently unlatch an
+        // account whose refresh token is dead. This is the one place that has earned the clear:
+        // new credentials were stored a few lines up, so the fact the latch recorded is no longer
+        // true.
+        try records.clearReauthorization(account: identity.accountID)
 
         // Spec R24 — the same signal a domain owner (SCR-0004) resumes sync from.
         broadcast.post(.repaired)

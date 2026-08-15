@@ -119,6 +119,15 @@ public protocol ExtensionStoring: StoreReading {
     /// un-role-gated where `writeSyncState` rejects the host, so this adds a caller to an
     /// already-shared table rather than a new capability.
     @discardableResult func enqueue(_ command: Command) throws -> Command
+    /// SCR-0002 R22 — the extension's one write to the account table, and it is deliberately not
+    /// an upsert.
+    ///
+    /// The extension is the only process that can learn a refresh token is terminally dead while
+    /// the host is not running, and R2 otherwise makes its account store read-only. This is that
+    /// one transition and nothing else: three columns, set only in the latching direction, so it
+    /// cannot touch identity and cannot un-latch. Clearing is the host's, through
+    /// `clearNeedsReauthorization`.
+    func latchAccountNeedsReauthorization(accountId: String, at: Date) throws
     @discardableResult func applyEnumerationDelta(_ delta: EnumerationDelta) throws -> Int64
     func addWorkingSetReason(domainId: String, fileId: String, reason: WorkingSetReason) throws
     func removeWorkingSetReason(domainId: String, fileId: String, reason: WorkingSetReason) throws
@@ -785,6 +794,28 @@ public final class ExtensionStore: ExtensionStoring {
     /// executor had two things to recognise. `writeCommandQueue` gates neither role, which is
     /// what makes this legal without touching R4's sync-state rule.
     @discardableResult
+    public func latchAccountNeedsReauthorization(accountId: String, at endedAt: Date) throws {
+        // `writeAccountRecords` rather than `writeSyncState`: this is the account table, and the
+        // point of the narrow signature is that the extension reaches it for exactly one
+        // transition. `connection_ended_at` uses COALESCE so a repeat latch keeps the first time
+        // the connection actually ended rather than sliding forward on every failed refresh.
+        try store.writeAccountRecords("latchAccountNeedsReauthorization") { db in
+            try db.execute(
+                sql: """
+                    UPDATE accounts
+                    SET connection_state = ?,
+                        last_error_class = ?,
+                        connection_ended_at = COALESCE(connection_ended_at, ?)
+                    WHERE account_id = ?
+                    """,
+                arguments: [
+                    AccountRecordRow.needsReauthorizationState,
+                    AccountRecordRow.terminalErrorClass, endedAt, accountId,
+                ]
+            )
+        }
+    }
+
     public func enqueue(_ command: Command) throws -> Command {
         var record = command
         record.state = .pending
