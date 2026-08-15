@@ -18,8 +18,12 @@ public struct FileProviderDomainManager: DomainManaging {
     /// in any build that is not Debug" quantifies over configurations and cannot be asserted.
     private let useTestingMode: Bool
 
-    public init(useTestingMode: Bool = false) {
-        self.useTestingMode = useTestingMode
+    public init(useTestingMode: Bool = true) {
+        #if DEBUG
+            self.useTestingMode = useTestingMode
+        #else
+            self.useTestingMode = false
+        #endif
     }
 
     public func getDomains() async throws -> [DomainSnapshot] {

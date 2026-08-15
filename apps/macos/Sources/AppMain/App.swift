@@ -24,16 +24,34 @@ struct ScrimApp: App {
     // read another stored property's value during initialisation.
     private static let composition = HostComposition.attempt()
 
-    @State private var auth = AuthEnvironment(
-        records: ScrimApp.composition.accountRecords,
-        // SCR-0020 R5 — sign-in writes the record, then registers the Finder location. The hook is
-        // resolved by `Outcome` rather than written here, so nothing reads a main-actor property
-        // from inside a `@Sendable` closure.
-        onSignedIn: ScrimApp.composition.onSignedIn
-    )
-    @State private var menuBar = MenuBarEnvironment(accountStore: ScrimApp.composition.accountRecords)
+    @State private var auth: AuthEnvironment
+    @State private var menuBar: MenuBarEnvironment
     @Environment(\.openWindow) private var openWindow
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    init() {
+        let comp = ScrimApp.composition
+        let menuBarEnv = MenuBarEnvironment(accountStore: comp.accountRecords)
+        _menuBar = State(initialValue: menuBarEnv)
+        _auth = State(
+            initialValue: AuthEnvironment(
+                records: comp.accountRecords,
+                onSignedIn: { record in
+                    if case let .ready(graph) = ScrimApp.composition {
+                        await graph.registerDomain(for: record.accountID)
+                    }
+                    await menuBarEnv.model.refreshNow()
+                }
+            )
+        )
+        menuBarEnv.start()
+        Task {
+            if case let .ready(graph) = comp {
+                await graph.runLaunchTasks()
+            }
+            await menuBarEnv.model.refreshNow()
+        }
+    }
 
     var body: some Scene {
         MenuBarExtra {

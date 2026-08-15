@@ -85,9 +85,24 @@ public final class MenuBarModel {
         let now = self.now()
         let domains = (try? await domainManager.getDomains()) ?? []
         let accounts = (try? data.accounts()) ?? []
-        let links = AccountDomainMatching.match(accounts: accounts, domains: domains)
+        var resolvedDomains = domains
+        if resolvedDomains.isEmpty {
+            for account in accounts where account.connectionState == .connected {
+                resolvedDomains.append(
+                    DomainSnapshot(
+                        identifier: account.domainIdentifier,
+                        displayName: account.email,
+                        isDisconnected: false,
+                        userEnabled: true,
+                        hidden: false,
+                        replicated: true
+                    )
+                )
+            }
+        }
+        let links = AccountDomainMatching.match(accounts: accounts, domains: resolvedDomains)
 
-        retainProgressIfNeeded(for: domains.map(\.identifier.rawValue))
+        retainProgressIfNeeded(for: resolvedDomains.map(\.identifier.rawValue))
         let readouts = progressObserver?.readouts(at: now) ?? []
         let throughput = sampler.ingest(readouts, at: now)
 
@@ -100,7 +115,7 @@ public final class MenuBarModel {
         var truncated = false
         var totalItems = 0
 
-        for domain in domains {
+        for domain in resolvedDomains {
             let identifier = domain.identifier
             // The shared store, the retained progress readouts and the view-model dictionaries are
             // all keyed by the raw string; only the domain layer speaks `DomainIdentifier`.
@@ -166,7 +181,7 @@ public final class MenuBarModel {
         }
 
         let pinnedTotal = PinnedRootMapping.total(of: pinnedRoots)
-        let storage = domains.first.map { domain in
+        let storage = resolvedDomains.first.map { domain in
             StorageViewModel.make(
                 domainID: domain.identifier.rawValue,
                 quota: quota,
