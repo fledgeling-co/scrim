@@ -248,3 +248,56 @@ struct CauseHeader: View {
         .overlay(alignment: .bottom) { Rectangle().fill(ScrimColor.line2).frame(height: 1) }
     }
 }
+
+/// Unified container rendering the matching surface for any presented condition or checklist.
+struct CauseDetailSurface: View {
+    private let condition: PresentedCondition
+    private let quota: DriveQuotaSnapshot?
+    private let bytesOnDisk: Int64?
+    private let queued: [String]
+    private let evictionReport: AutomaticEvictionReport?
+    private let checklistInput: ChecklistInput?
+    private let now: Date
+
+    public init(
+        condition: PresentedCondition,
+        quota: DriveQuotaSnapshot? = nil,
+        bytesOnDisk: Int64? = nil,
+        queued: [String] = [],
+        evictionReport: AutomaticEvictionReport? = nil,
+        checklistInput: ChecklistInput? = nil,
+        now: Date = Date()
+    ) {
+        self.condition = condition
+        self.quota = quota
+        self.bytesOnDisk = bytesOnDisk
+        self.queued = queued
+        self.evictionReport = evictionReport
+        self.checklistInput = checklistInput
+        self.now = now
+    }
+
+    public var body: some View {
+        switch condition.cause {
+        case .driveFull:
+            DriveFullSurface(condition: condition, quota: quota)
+        case .rateLimited:
+            RateLimitedSurface(condition: condition, now: now)
+        case .offline:
+            OfflineSurface(condition: condition, bytesOnDisk: bytesOnDisk, queued: queued)
+        case .localDiskPressure(.automaticEviction):
+            if let report = evictionReport {
+                AutomaticEvictionSurface(report: report)
+            } else {
+                ConditionRow(condition: condition, now: now)
+            }
+        default:
+            if let input = checklistInput {
+                SyncChecklistView(input: input)
+            } else {
+                ConditionRow(condition: condition, now: now)
+            }
+        }
+    }
+}
+

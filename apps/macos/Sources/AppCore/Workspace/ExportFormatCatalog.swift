@@ -106,7 +106,7 @@ public struct ExportFormatCatalog: Sendable, Equatable {
     /// `claude-local.md` §2.4's export-target matrix, verbatim from Google's `ref-export-formats`,
     /// as one table. Order here is the order the sheet lists them in, so it is stable across runs
     /// and across accounts rather than following whatever order `about.get` happened to return.
-    static let knownTargets: [ExportTarget] = [
+    public static let knownTargets: [ExportTarget] = [
         ExportTarget(
             mimeType: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
             fileExtension: "docx",

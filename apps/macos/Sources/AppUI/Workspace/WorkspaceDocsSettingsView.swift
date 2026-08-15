@@ -55,6 +55,22 @@ public struct WorkspaceDocsSettingsView: View {
             field(WorkspaceDocsCopy.ceilingLabel) {
                 hint(WorkspaceDocsCopy.ceilingHint)
             }
+
+            Divider().padding(.vertical, 4)
+
+            field("Format Preview") {
+                VStack(alignment: .leading, spacing: 12) {
+                    ExportCopyAccessoryView(
+                        state: ExportCopyAccessoryView.State(
+                            documentName: "Document Preview",
+                            targets: ExportFormatCatalog.knownTargets,
+                            selected: ExportFormatCatalog.knownTargets.first
+                        ),
+                        onSelect: { _ in }
+                    )
+                    KeepOfflineExplanationView(onDismiss: {})
+                }
+            }
         }
         .padding(24)
         .frame(width: 560, alignment: .leading)

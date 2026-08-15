@@ -99,7 +99,7 @@ struct ScrimApp: App {
         }
 
         Settings {
-            AuthSurface(environment: auth)
+            SettingsView(auth: auth)
         }
     }
 }

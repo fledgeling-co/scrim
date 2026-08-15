@@ -1,5 +1,6 @@
 import AppCore
 import SwiftUI
+import SyncStore
 
 /// The storage panel (`menubar-storage.html`, clause 18).
 ///
@@ -23,21 +24,33 @@ public struct StorageSection: View {
     /// Nil where the panel has nothing to invoke — the affordance is absent rather than present
     /// and inert, because a button that does nothing is worse than no button.
     private let freeUpSpace: (() -> Void)?
+    private let evictionReport: EvictionRunReport?
+    private let pinnedCeilingWarning: (pinnedBytes: Int64, ceiling: Int64)?
 
     public init(
         model: StorageViewModel,
         itemsNotDownloaded: Int,
         now: Date = Date(),
-        freeUpSpace: (() -> Void)? = nil
+        freeUpSpace: (() -> Void)? = nil,
+        evictionReport: EvictionRunReport? = nil,
+        pinnedCeilingWarning: (pinnedBytes: Int64, ceiling: Int64)? = nil
     ) {
         self.model = model
         self.itemsNotDownloaded = itemsNotDownloaded
         self.now = now
         self.freeUpSpace = freeUpSpace
+        self.evictionReport = evictionReport
+        self.pinnedCeilingWarning = pinnedCeilingWarning
     }
 
     public var body: some View {
         VStack(alignment: .leading, spacing: 0) {
+            if let evictionReport {
+                EvictionResultView(report: evictionReport)
+            }
+            if let warning = pinnedCeilingWarning {
+                PinnedExceedsCeilingView(pinnedBytes: warning.pinnedBytes, ceiling: warning.ceiling)
+            }
             MenuBarSection(title: MenuBarCopy.storageDriveSection) {
                 if let used = model.driveUsedBytes {
                     MenuBarRow(

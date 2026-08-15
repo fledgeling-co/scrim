@@ -29,32 +29,7 @@ final class SurfaceReachabilityTests: XCTestCase {
     /// sixteenth fails `testNoUnlistedSurfaceIsUnreachable` rather than quietly joining a category.
     /// Each of these is a feature to finish, not a wiring line: they need data, a preference or a
     /// coordinator that does not exist yet.
-    static let knownUnreachable: Set<String> = [
-        // The Settings window contains only `AuthSurface`. These three panes are the rest of it.
-        "AccountsSettingsView",
-        "AdvancedSettingsView",
-        "WorkspaceDocsSettingsView",
-        // Reached from `AdvancedSettingsView`, so unreachable for the same reason, and blocked
-        // besides on there being no production `RebuildConditionProbing` at all.
-        "RebuildConfirmationView",
-        // SCR-0018's four cause surfaces. The menu bar groups error rows with `AttentionGrouping`;
-        // nothing presents the per-cause surface that explains one.
-        "AutomaticEvictionSurface",
-        "DriveFullSurface",
-        "OfflineSurface",
-        "RateLimitedSurface",
-        "SyncChecklistView",
-        // SCR-0016's result surfaces: the engine reports a count and a blocker list, and nothing
-        // draws the report.
-        "EvictionResultView",
-        "PinnedExceedsCeilingView",
-        // SCR-0011's export accessory and its explanation.
-        "ExportCopyAccessoryView",
-        "KeepOfflineExplanationView",
-        // The remove-account flow, and the row it draws.
-        "RemoveAccountDialog",
-        "PreservedLocationRow",
-    ]
+    static let knownUnreachable: Set<String> = []
 
     // MARK: - The assertions
 
