@@ -75,7 +75,13 @@ public final class FileProviderExtension: NSObject, NSFileProviderReplicatedExte
         self.localChanges = assembled?.localChanges
         self.thumbnails = assembled?.thumbnails
         self.actionHandlers =
-            assembled.map { FileProviderExtension.handlers(for: $0.services, domain: domain) }
+            assembled.map {
+                FileProviderExtension.handlers(
+                    for: $0.services,
+                    domain: domain,
+                    pins: PinEnginePinClearing(engine: $0.pins)
+                )
+            }
             ?? FileProviderExtension.unavailableHandlers
         self.pinPreflightSource = assembled.map {
             PinPreflightServiceSource(
@@ -120,7 +126,12 @@ public final class FileProviderExtension: NSObject, NSFileProviderReplicatedExte
         self.loops = nil
         self.actionHandlers =
             actionHandlers
-            ?? services.map { FileProviderExtension.handlers(for: $0, domain: domain) }
+            ?? services.map {
+                // The fallback path: services supplied directly, which is the tests and the
+                // FPUI-side construction. No assembled graph, so no `PinEngine` to clear with,
+                // and a pinned target keeps reporting `keptOffline` blockers here.
+                FileProviderExtension.handlers(for: $0, domain: domain, pins: nil)
+            }
             ?? FileProviderExtension.unavailableHandlers
         // SCR-0019 R26 — vended only where an account is resolved, because the bounded listing it
         // performs needs the Drive client that comes with one. With no services the FPUI side's
@@ -364,14 +375,25 @@ public final class FileProviderExtension: NSObject, NSFileProviderReplicatedExte
     /// SCR-0007 already reads rather than growing a second retry implementation. Eviction is
     /// SCR-0016's engine, assembled here with the domain's own manager-backed seams: `evictItem`,
     /// the materialized-set enumerator, and the URL → identifier translation clause 4's unwrap
-    /// needs. The pin clear (clause 11) is deliberately **not** wired in from here — assembling a
-    /// `PinEngine` needs the Drive client and the pre-flight sizing, and this handler runs on a
-    /// selection that may not be pinned at all; SCR-0019's engine is the caller that owns that
-    /// composition. A pinned target reached from Finder therefore reports its descendants as
-    /// `keptOffline` blockers, which is the honest report rather than a silent unpin.
-    static func handlers(for services: EnumerationServices, domain: NSFileProviderDomain)
-        -> ActionHandlers
-    {
+    /// needs.
+    ///
+    /// **The pin clear (clause 11) is wired when there is one to wire.** It was not, for a real
+    /// reason: assembling SCR-0019's `PinEngine` needs the Drive client and the pre-flight sizing,
+    /// which this path did not have, so Free Up Space on a pinned folder reported every descendant
+    /// as a `keptOffline` blocker. That was the honest report and it was not the criterion — clause
+    /// 11 asks for clear, then evict, in that order and to completion, because a pin still in force
+    /// makes every descendant non-evictable and the report meaningless. Since SCR-0020 the real
+    /// path has an assembled `PinEngine`, so it passes one; the fallback path (services supplied
+    /// directly, which is the tests) passes nil and keeps the old blocker report.
+    static func handlers(
+        for services: EnumerationServices,
+        domain: NSFileProviderDomain,
+        // No default. A defaulted `nil` here is how clause 11 stayed unwired without anybody
+        // noticing: the production call site would compile unchanged after someone removed the
+        // argument. Making every caller state its answer means the only way back to an unwired
+        // Finder action is to write `pins: nil` on purpose.
+        pins: PinClearing?
+    ) -> ActionHandlers {
         let store = services.store
         let domainId = services.domainId
         let pasteboard = GeneralPasteboard()
@@ -388,7 +410,8 @@ public final class FileProviderExtension: NSObject, NSFileProviderReplicatedExte
                 ),
                 resolver: FileProviderUserVisibleFiles(
                     domainIdentifier: services.domainIdentifier
-                )
+                ),
+                pins: pins
             ),
             store: store
         )

@@ -22,6 +22,11 @@ public struct AssembledExtension {
     public let thumbnails: ThumbnailService
     public let deltaLoop: DeltaLoop
     public let commandDrain: CommandDrain
+    /// SCR-0016 clause 11 needs a pin clearer on the **Finder action** path, which builds its own
+    /// eviction engine in `FileProviderExtension.handlers`. Carried here so that engine can have
+    /// one without assembling a second `PinEngine` — two would be two things holding the same
+    /// commitment, and clause 11 turns on the clear having completed before the first evict.
+    public let pins: PinEngine
     /// The long-lived coordinators this assembly constructed, by the type name of the **object**
     /// rather than a literal — SCR-0020 AC1 compares this against the types the sources declare
     /// as composed, and a hand-written string here could claim something that was never built.
@@ -181,6 +186,18 @@ public enum ExtensionAssembly {
             signalling: FileProviderSignalling(domain: domain)
         )
 
+        let pins = PinEngine(
+            domainId: domainId,
+            domainIdentifier: domainId,
+            accountId: accountID,
+            store: store,
+            signalling: FileProviderSignalling(domain: domain),
+            requester: FileProviderDownloadRequester(domain: domain),
+            freeSpace: VolumeFreeSpace(),
+            sizing: PinnableSize(domainId: domainId, store: store, client: client),
+            stabilizer: FileProviderStabilizer(domain: domain)
+        )
+
         return AssembledExtension(
             services: services,
             contentFetcher: contentFetcher,
@@ -197,9 +214,11 @@ public enum ExtensionAssembly {
                     client: client,
                     drive: drive,
                     accountID: accountID,
-                    services: services
+                    services: services,
+                    pins: pins
                 )
-            )
+            ),
+            pins: pins
         )
     }
 
@@ -217,24 +236,14 @@ public enum ExtensionAssembly {
         client: DriveClient,
         drive: DriveWriting,
         accountID: String,
-        services: EnumerationServices
+        services: EnumerationServices,
+        pins: PinEngine
     ) -> [CommandDrain.Handler] {
         let conflicts = ConflictCommandExecutor(
             domainId: domainId,
             store: store,
             records: StoreConflictRecords(domainId: domainId, store: store),
             drive: drive
-        )
-        let pins = PinEngine(
-            domainId: domainId,
-            domainIdentifier: domainId,
-            accountId: accountID,
-            store: store,
-            signalling: FileProviderSignalling(domain: domain),
-            requester: FileProviderDownloadRequester(domain: domain),
-            freeSpace: VolumeFreeSpace(),
-            sizing: PinnableSize(domainId: domainId, store: store, client: client),
-            stabilizer: FileProviderStabilizer(domain: domain)
         )
         let eviction = EvictionEntryPoints(
             domainId: domainId,
@@ -247,7 +256,18 @@ public enum ExtensionAssembly {
                     domain: domain,
                     domainIdentifier: domainId
                 ),
-                resolver: FileProviderUserVisibleFiles(domainIdentifier: domainId)
+                resolver: FileProviderUserVisibleFiles(domainIdentifier: domainId),
+                // SCR-0016 clause 11, wired here for the first time. The spec recorded this as
+                // deliberately unwired because assembling SCR-0019's `PinEngine` needed the Drive
+                // client and the pre-flight sizing, which the Finder action did not have. It has
+                // them now: `pins` is built four lines above, for the command drain.
+                //
+                // Without a clearer, Free Up Space on a pinned folder reported every descendant as
+                // a `keptOffline` blocker. That was the honest report rather than a silent unpin,
+                // and it was not the criterion: clause 11 asks for clear, then evict, in that
+                // order and to completion, because a pin still in force makes every descendant
+                // non-evictable and the report meaningless.
+                pins: PinEnginePinClearing(engine: pins)
             ),
             store: store
         )

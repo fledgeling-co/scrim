@@ -62,7 +62,11 @@
                     identifier: NSFileProviderDomainIdentifier(domainIdentifier),
                     displayName: "Scrim"
                 )
-            )
+            ,
+                // No assembled graph here, so no pin clearer: a pinned target keeps
+                // reporting `keptOffline` blockers, which is what this path did before
+                // clause 11 was wired on the production side.
+                pins: nil)
         }
 
         func testRetryEnqueuesOneCommandPerSelectedItemAndCompletes() throws {

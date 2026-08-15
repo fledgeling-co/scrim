@@ -202,7 +202,11 @@
                     identifier: NSFileProviderDomainIdentifier(domainIdentifier),
                     displayName: "Scrim"
                 )
-            )
+            ,
+                // No assembled graph here, so no pin clearer: a pinned target keeps
+                // reporting `keptOffline` blockers, which is what this path did before
+                // clause 11 was wired on the production side.
+                pins: nil)
             let completed = expectation(description: "completed")
             var reported: Error?
             handlers.copyDriveLink([try identifier("file-2")]) { error in
