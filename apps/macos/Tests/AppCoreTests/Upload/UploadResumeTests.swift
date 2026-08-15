@@ -376,11 +376,31 @@ final class UploadResumeTests: XCTestCase {
         // Cancelling from the writer pins the ordering the assertions below actually describe.
         let box = ProgressBox()
         let armed = DispatchSemaphore(value: 0)
+        let store = try XCTUnwrap(self.store)
         writer.beforeUpdateMetadata = {
             armed.wait()
             box.value?.cancel()
             // Cancelling twice must not produce a second completion.
             box.value?.cancel()
+            // And then wait until the cancellation has actually been *recorded* before letting
+            // the work finish. Calling `cancel()` is not enough on its own: `Progress` invokes its
+            // cancellation handler asynchronously, so returning from here immediately lets
+            // `work()` complete and win the `OnceCompletion` race, and the completion then carries
+            // the work's successful item instead of the header's cancellation tuple. That is the
+            // real mechanism behind the 1-in-8 failure, and it is invisible to a test that pins
+            // when `cancel()` is called rather than when its handler has run.
+            let deadline = Date().addingTimeInterval(5)
+            while Date() < deadline {
+                let cancelled =
+                    (try? store.transferPage(
+                        domainId: UploadFixtures.domainId,
+                        states: [.cancelled],
+                        after: nil,
+                        limit: 5
+                    )) ?? []
+                if !cancelled.isEmpty { return }
+                usleep(500)
+            }
         }
 
         let progress = coordinator.modifyItem(

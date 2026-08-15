@@ -48,6 +48,23 @@ final class UploadCancellationOrderingTests: XCTestCase {
             // anything to cancel. Then cancel, from inside the upload.
             armed.wait()
             box.value?.cancel()
+            // Block until the cancellation has been *recorded*, not merely requested. `Progress`
+            // invokes its cancellation handler asynchronously, so returning here immediately lets
+            // `work()` finish and win the `OnceCompletion` race — which is the actual mechanism
+            // behind the original 1-in-8 failure, and it would make this test sample the very
+            // thing it exists to pin.
+            let deadline = Date().addingTimeInterval(5)
+            while Date() < deadline {
+                let rows =
+                    (try? made.store.transferPage(
+                        domainId: UploadFixtures.domainId,
+                        states: [.cancelled],
+                        after: nil,
+                        limit: 5
+                    )) ?? []
+                if !rows.isEmpty { break }
+                usleep(500)
+            }
             cancelled.signal()
         }
 
