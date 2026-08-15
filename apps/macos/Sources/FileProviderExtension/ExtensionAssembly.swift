@@ -22,6 +22,10 @@ public struct AssembledExtension {
     public let thumbnails: ThumbnailService
     public let deltaLoop: DeltaLoop
     public let commandDrain: CommandDrain
+    /// SCR-0011 clause 16's other half. The catalogue the enumerator reads is empty until
+    /// `about.get` has answered, and nothing ever asked it — so every Workspace item enumerated
+    /// as unexportable and Export Copy could not appear.
+    public let exportFormats: ExportFormatRefresh
     /// SCR-0016 clause 11 needs a pin clearer on the **Finder action** path, which builds its own
     /// eviction engine in `FileProviderExtension.handlers`. Carried here so that engine can have
     /// one without assembling a second `PinEngine` — two would be two things holding the same
@@ -186,6 +190,11 @@ public enum ExtensionAssembly {
             signalling: FileProviderSignalling(domain: domain)
         )
 
+        let exportFormats = ExportFormatRefresh(
+            domainId: domainId,
+            store: store,
+            client: client
+        )
         let pins = PinEngine(
             domainId: domainId,
             domainIdentifier: domainId,
@@ -218,6 +227,7 @@ public enum ExtensionAssembly {
                     pins: pins
                 )
             ),
+            exportFormats: exportFormats,
             pins: pins
         )
     }

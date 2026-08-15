@@ -93,7 +93,11 @@ public final class FileProviderExtension: NSObject, NSFileProviderReplicatedExte
             )
         }
         self.loops = assembled.map {
-            ExtensionLoops(deltaLoop: $0.deltaLoop, commandDrain: $0.commandDrain)
+            ExtensionLoops(
+                deltaLoop: $0.deltaLoop,
+                commandDrain: $0.commandDrain,
+                exportFormats: $0.exportFormats
+            )
         }
         super.init()
         Self.sweepStagingDirectory(for: domain)

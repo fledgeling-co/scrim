@@ -18,14 +18,25 @@ final class ExtensionLoops: @unchecked Sendable {
     /// a user should wait for a menu-bar action, not by how fresh the queue needs to be.
     static let drainInterval: Duration = .seconds(5)
 
+    /// How long to wait before asking Drive for the export matrix again. Minutes rather than
+    /// seconds: the matrix changes on Google's release cadence, and the only reason to retry at
+    /// all is a first attempt that met a transient failure.
+    static let exportRetryInterval: Duration = .seconds(60)
+
     private let deltaLoop: DeltaLoop
     private let commandDrain: CommandDrain
+    private let exportFormats: ExportFormatRefresh
     private let lock = NSLock()
     private var tasks: [Task<Void, Never>] = []
 
-    init(deltaLoop: DeltaLoop, commandDrain: CommandDrain) {
+    init(
+        deltaLoop: DeltaLoop,
+        commandDrain: CommandDrain,
+        exportFormats: ExportFormatRefresh
+    ) {
         self.deltaLoop = deltaLoop
         self.commandDrain = commandDrain
+        self.exportFormats = exportFormats
     }
 
     /// Called last in `init(domain:)`, and only there. Starting a task does not block the
@@ -36,6 +47,24 @@ final class ExtensionLoops: @unchecked Sendable {
         guard tasks.isEmpty else { return }
         tasks = [
             Task { [deltaLoop] in await deltaLoop.run() },
+            // SCR-0011 clause 16 — one `about.get` per account per session, retried until it
+            // lands. `refreshIfNeeded` is a no-op once it has succeeded, so this loop costs one
+            // call in the ordinary case; it retries because the method deliberately does not latch
+            // a failure, and an account whose first attempt met a rate limit would otherwise show
+            // no Export Copy for the rest of the session.
+            //
+            // Until this ran, the catalogue was always empty, every Workspace item enumerated as
+            // unexportable, and the action could not appear at all.
+            Task { [exportFormats] in
+                while !Task.isCancelled {
+                    do {
+                        try await exportFormats.refreshIfNeeded()
+                        return
+                    } catch {
+                        try? await Task.sleep(for: Self.exportRetryInterval)
+                    }
+                }
+            },
             Task { [commandDrain] in
                 while !Task.isCancelled {
                     await commandDrain.drainOnce()

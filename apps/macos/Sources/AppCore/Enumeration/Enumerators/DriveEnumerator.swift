@@ -57,11 +57,25 @@
             // the root and every descendant answers `.inherited`.
             let roots =
                 (try? store.pinRoots(domainId: domainId, fileIds: rows.map(\.fileId))) ?? []
+            // SCR-0011 clause 16 — the exportability question is answered *here*, ahead of the
+            // menu, because a File Provider activation rule is a static `NSPredicate` in
+            // `Info.plist` and cannot call an API at menu time. One read per page, like the two
+            // above it.
+            //
+            // Nothing passed this before, so `canExport` took its `false` default on every item
+            // and the `exportCopy` action's own rule (`.isTrue(key: canExport)`) could never be
+            // satisfied: the menu item was unreachable no matter what Drive reported. The empty
+            // catalogue still means "not exportable", which is the safe direction and is what an
+            // account sees until `ExportFormatRefresh` has answered.
+            let exports =
+                (try? ExportFormatCatalog(formats: store.exportFormats(domainId: domainId)))
+                ?? .empty
             return rows.map { row in
                 EnumeratedItem(
                     row: row,
                     domainIdentifier: domainIdentifier,
                     decorations: inputs[row.fileId].map(DecorationResolver.decorations(for:)) ?? [],
+                    canExport: exports.canExport(mimeType: row.mimeType),
                     isPinRoot: roots.contains(row.fileId)
                 )
             }
