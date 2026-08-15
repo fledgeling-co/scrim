@@ -17,6 +17,38 @@ final class CompositionRootTests: CompositionTestCase {
         )
     }
 
+    // MARK: - SCR-0004, the domain observer
+
+    /// Started, not merely constructed. Same distinction as the recovery coordinator below, and
+    /// the same reason: the reachability gate is satisfied by a graph that builds an observer and
+    /// never calls `start()`, which would leave a domain removed in Finder unnoticed exactly as
+    /// before.
+    ///
+    /// `start()` performs the first `getDomains` before it registers for changes, so a recording
+    /// manager that saw that call is evidence the observer ran rather than merely existed.
+    func testTheDomainObserverIsStartedByTheLaunchTasks() async throws {
+        let manager = RecordingDomainManager()
+        let callLog = DomainCallLog()
+        let centre = RecordingDomainChangeCentre(log: callLog)
+        let graph = try HostComposition.build(
+            locator: DirectoryAppGroupLocator(directory: directory),
+            credentials: InMemoryCredentialStore(),
+            domainManager: manager,
+            domainChangeCentre: centre,
+            recoverySignaller: RecordingRecoverySignaller()
+        )
+        defer { graph.store.close() }
+
+        await graph.runLaunchTasks()
+
+        let started = await graph.domainObserver.hasCompletedFirstFetch
+        XCTAssertTrue(started, "the observer was built but never started")
+        XCTAssertTrue(
+            callLog.calls.contains(.registerDomainChangeObserver),
+            "nothing registered for domain changes, so a domain vanishing goes unnoticed"
+        )
+    }
+
     // MARK: - SCR-0018, the recovery coordinator
 
     /// **Constructed is not the same as driven, and only one of the two is what the feature
@@ -223,7 +255,10 @@ final class CompositionRootTests: CompositionTestCase {
         defer { graph.store.close() }
         XCTAssertEqual(
             graph.inventory,
-            ["DomainCoordinator", "LaunchOrphanSweep", "RecoveryCoordinator"]
+            [
+                "DomainCoordinator", "DomainObserver", "LaunchOrphanSweep",
+                "RecoveryCoordinator",
+            ]
         )
     }
 

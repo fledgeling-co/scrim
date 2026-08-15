@@ -41,7 +41,6 @@ final class ReachabilityTests: CompositionTestCase {
     /// marking them `host` would fail the build for work that is a feature each, not a label.
     static let knownUnreachable: Set<String> = [
         "CeilingEnforcer",
-        "DomainObserver",
         "ExportFormatRefresh",
         "LocationRebuild",
     ]
@@ -94,7 +93,7 @@ final class ReachabilityTests: CompositionTestCase {
             declared,
             [
                 "CommandDrain", "DeltaLoop", "DomainCoordinator", "LaunchOrphanSweep",
-                "RecoveryCoordinator", "ThumbnailService",
+                "DomainObserver", "RecoveryCoordinator", "ThumbnailService",
             ],
             "the source scan did not find the set R4 names"
         )

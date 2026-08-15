@@ -60,6 +60,7 @@ public enum HostComposition {
         locator: AppGroupLocating = AppGroupLocator(groupIdentifier: SharedIdentifiers.appGroup),
         credentials: CredentialStore = KeychainCredentialStore(),
         domainManager: DomainManaging = FileProviderDomainManager(),
+        domainChangeCentre: DomainChangeObserving = FileProviderDomainChangeCentre(),
         // SCR-0018 AC9 is device-only: nothing under `swift test` can make the real framework
         // restart a throttled domain. Injected rather than derived from `domainManager` because
         // that one is a protocol and the shipping signaller needs the concrete
@@ -76,6 +77,7 @@ public enum HostComposition {
                     locator: locator,
                     credentials: credentials,
                     domainManager: domainManager,
+                    domainChangeCentre: domainChangeCentre,
                     recoverySignaller: recoverySignaller,
                     log: log
                 )
@@ -92,6 +94,7 @@ public enum HostComposition {
         locator: AppGroupLocating,
         credentials: CredentialStore = KeychainCredentialStore(),
         domainManager: DomainManaging = FileProviderDomainManager(),
+        domainChangeCentre: DomainChangeObserving = FileProviderDomainChangeCentre(),
         // SCR-0018 AC9 is device-only: nothing under `swift test` can make the real framework
         // restart a throttled domain. Injected rather than derived from `domainManager`, because
         // that one is a protocol and the shipping signaller needs the concrete
@@ -135,6 +138,21 @@ public enum HostComposition {
         let recovery = RecoveryCoordinator(
             signaller: recoverySignaller
         )
+        // SCR-0004 — notices a domain disappearing underneath the app: a person removing the
+        // location in Finder, or the system dropping it. Host role, because `getDomains()` is a
+        // host call and the account records it has to be reconciled against are host-owned.
+        //
+        // `reconcileOnLaunch` is the reaction despite its name, which is narrower than what it
+        // does: it re-reads the domain list and the account list, computes the difference and
+        // applies it. That makes it convergent and safe to call on every change — once the two
+        // agree it produces no actions, so the change it may itself cause cannot loop.
+        let domainObserver = DomainObserver(
+            manager: domainManager,
+            notifications: domainChangeCentre,
+            log: log
+        ) { [domains] _ in
+            _ = try? await domains.reconcileOnLaunch()
+        }
         let orphanSweep = LaunchOrphanSweep(
             manager: domainManager,
             records: accountRecords,
@@ -150,6 +168,7 @@ public enum HostComposition {
             domains: domains,
             orphanSweep: orphanSweep,
             recovery: recovery,
+            domainObserver: domainObserver,
             log: log
         )
     }
@@ -183,6 +202,7 @@ public struct HostGraph: @unchecked Sendable {
     public let domains: DomainCoordinator
     public let orphanSweep: LaunchOrphanSweep
     public let recovery: RecoveryCoordinator
+    public let domainObserver: DomainObserver
     public let log: AuthLog
 
     /// The composed coordinators this root actually constructed, taken from the objects rather
@@ -193,6 +213,7 @@ public struct HostGraph: @unchecked Sendable {
             String(describing: type(of: domains)),
             String(describing: type(of: orphanSweep)),
             String(describing: type(of: recovery)),
+            String(describing: type(of: domainObserver)),
         ]
     }
 
@@ -207,6 +228,10 @@ public struct HostGraph: @unchecked Sendable {
             log.error("launch reconciliation could not read the domain list", error: error)
         }
         await observeRecoveries()
+        // Starting the observer performs its own first `getDomains` and then registers for
+        // changes, so it is started after reconciliation rather than before: the first fetch would
+        // otherwise race the reconcile that is about to change the very list it is reading.
+        _ = try? await domainObserver.start()
     }
 
     /// SCR-0018 — feed each domain's current cause set to the recovery coordinator, so a condition

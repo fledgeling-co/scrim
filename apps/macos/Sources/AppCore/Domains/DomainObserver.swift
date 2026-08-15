@@ -40,9 +40,11 @@ public final class DomainChangeToken: @unchecked Sendable {
 ///
 /// It also never caches: neither process's in-memory domain list is authoritative, so a change
 /// means "re-read", not "apply a delta".
-/// - Composition: unreachable - nothing in `Sources/` constructs this. SCR-0004 built the
-///   observer that would notice a domain disappearing underneath us and no root starts it, so
-///   the app does not currently react to that. Recorded in `ReachabilityTests.knownUnreachable`.
+/// Built and started by `HostComposition`. Host role because `getDomains()` is a host call and the
+/// account records it reconciles against are host-owned. Nothing constructed it until 2026-08-15,
+/// so a domain removed in Finder went unnoticed until the next launch.
+///
+/// - Composition: host
 public actor DomainObserver {
     private let manager: DomainManaging
     private let notifications: DomainChangeObserving
