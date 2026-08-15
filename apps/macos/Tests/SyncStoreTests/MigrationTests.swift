@@ -382,13 +382,26 @@ enum MigrationFixtures {
             arguments: [TestData.domain, "fixture-item", "a.bin", "fixture-doc",
                         "a (remote).bin", Date(), "unresolved"]
         )
-        var error = ErrorRecord(
-            domainId: TestData.domain,
-            errorClass: .rateLimited,
-            message: "backing off"
+        // The last two model inserts in this function, converted for the same reason as the three
+        // above rather than waiting to become the fourth break. Neither `errors` nor `commands` has
+        // gained a column since v1, so unlike `transfers`, `conflicts` and `pin_membership` these
+        // were latent rather than already broken — which is exactly the moment to fix them, since
+        // the failure only ever arrives as a confusing "no such column" in a migration test that
+        // has nothing to do with the feature that added the column.
+        try db.execute(
+            sql: """
+                INSERT INTO errors
+                    (domain_id, error_class, is_fault, message, first_seen_at, last_seen_at)
+                VALUES (?, ?, ?, ?, ?, ?)
+                """,
+            arguments: [TestData.domain, "rateLimited", false, "backing off", Date(), Date()]
         )
-        try error.insert(db)
-        var command = Command(domainId: TestData.domain, name: .pinRoot)
-        try command.insert(db)
+        try db.execute(
+            sql: """
+                INSERT INTO commands (domain_id, name, payload, enqueued_at, state)
+                VALUES (?, ?, ?, ?, ?)
+                """,
+            arguments: [TestData.domain, "pinRoot", "{}", Date(), "pending"]
+        )
     }
 }

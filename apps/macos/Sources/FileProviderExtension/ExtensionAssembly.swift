@@ -278,19 +278,20 @@ public enum ExtensionAssembly {
 
 /// SCR-0012's `ThumbnailTokenProviding` over SCR-0002's `TokenProvider`.
 ///
-/// **`forcingRefresh` is accepted and cannot currently be honoured, and that is a named gap rather
-/// than an oversight.** SCR-0012 R6 asks for a forced refresh after a 401; `TokenProvider` decides
-/// for itself whether the stored access token is still valid (time plus a skew) and exposes no way
-/// to say "that one is dead". So a 401 retry re-presents the same token and fails again until the
-/// token expires on its own, at which point the path recovers by itself. Closing it properly means
-/// a `validAccessToken(for:forcingRefresh:)` on SCR-0002's provider, which is that feature's
-/// change and not a thing to bolt on from an adapter — silently swallowing the parameter here
-/// would leave R6 looking implemented.
+/// `forcingRefresh` is honoured: it reaches `validAccessToken(for:forcingRefresh:)`, which skips
+/// the pre-lock cache and, after taking the refresh lock, returns another process's newer token if
+/// one arrived and refreshes otherwise. That last part is what keeps R18's single flight intact —
+/// two callers each told their token is dead still cost one network call between them.
+///
+/// This was a named gap until 2026-08-15. The parameter existed and was dropped on the floor, so
+/// SCR-0012 R6's post-401 retry re-presented the token that had just been rejected and failed the
+/// same way until it expired on its own. A parameter that is accepted and ignored is worse than one
+/// that is absent, because the call site reads as correct.
 struct AccessTokenThumbnailTokens: ThumbnailTokenProviding {
     let accountID: String
     let provider: TokenProvider
 
     func accessToken(forcingRefresh: Bool) async throws -> String {
-        try await provider.validAccessToken(for: accountID).rawValue
+        try await provider.validAccessToken(for: accountID, forcingRefresh: forcingRefresh).rawValue
     }
 }

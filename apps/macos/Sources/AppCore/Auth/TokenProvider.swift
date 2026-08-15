@@ -47,7 +47,23 @@ public struct TokenProvider: Sendable {
 
     /// Spec R17 — a valid cached token is reused; a missing, expired or nearly-expired one is
     /// refreshed under the cross-process lock.
-    public func validAccessToken(for account: String) async throws -> AccessToken {
+    ///
+    /// `forcingRefresh` is how a caller says "the token you last gave me is dead", which is a fact
+    /// only the caller can know: this provider decides validity from time plus a skew, and a token
+    /// Google has revoked early still looks valid by that measure. SCR-0012 R6 needs it — a
+    /// thumbnail that 401s must retry with a *different* token, and without this it re-presented
+    /// the same one until it expired naturally.
+    ///
+    /// It does **not** simply skip the cache, because that would break R18's single flight: two
+    /// processes both told their token was dead would both refresh. It skips the pre-lock fast path
+    /// only, and after taking the lock it re-reads and compares. If someone else refreshed while we
+    /// waited, their token is by definition not the one we were told was dead, so it is returned;
+    /// if the stored token is still the same one, we refresh. A forced refresh therefore costs at
+    /// most one network call per account no matter how many callers ask at once.
+    public func validAccessToken(
+        for account: String,
+        forcingRefresh: Bool = false
+    ) async throws -> AccessToken {
         // Spec R22/R23 — the latch is checked before anything can reach the network, so a
         // terminal failure genuinely stops retrying rather than merely reporting.
         if try records.record(for: account)?.needsReauthorization == true {
@@ -57,10 +73,13 @@ public struct TokenProvider: Sendable {
         guard let credential = try credentials.load(account: account) else {
             throw AuthError.noStoredCredential
         }
-        if let token = credential.accessToken,
+        if !forcingRefresh, let token = credential.accessToken,
             credential.isAccessTokenValid(at: clock.now(), skew: config.refreshSkew) {
             return token
         }
+        // What the caller is holding, so the post-lock re-read can tell "someone else refreshed"
+        // from "nobody has".
+        let rejected = forcingRefresh ? credential.accessToken : nil
 
         // Spec R18 — wait for whoever is refreshing rather than issuing a second request.
         let handle = try await refreshLock.acquire(account: account)
@@ -72,7 +91,8 @@ public struct TokenProvider: Sendable {
             throw AuthError.noStoredCredential
         }
         if let token = current.accessToken,
-            current.isAccessTokenValid(at: clock.now(), skew: config.refreshSkew) {
+            current.isAccessTokenValid(at: clock.now(), skew: config.refreshSkew),
+            token != rejected {
             return token
         }
         if try records.record(for: account)?.needsReauthorization == true {

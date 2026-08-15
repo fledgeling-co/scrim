@@ -95,6 +95,79 @@ final class TokenProviderTests: XCTestCase {
         XCTAssertEqual(harness.http.requestCount, 1)
     }
 
+    /// SCR-0012 R6 — a caller holding a token the server has just rejected can say so, and gets a
+    /// different one. Before `forcingRefresh` was honoured, the parameter existed and was dropped,
+    /// so a thumbnail that 401d retried with the token that had just failed and kept failing until
+    /// it expired naturally. The credential here is deliberately *well inside* the skew, so nothing
+    /// about time would trigger a refresh: only the caller's assertion does.
+    func testAForcedRefreshReplacesATokenThatIsStillValidByTheClock() async throws {
+        let clock = FixedClock()
+        let harness = try makeHarness(
+            outcomes: [
+                .response(
+                    status: 200,
+                    body: TokenFixtures.tokenResponseBody(
+                        accessToken: TokenFixtures.secondAccessTokenValue,
+                        refreshToken: nil
+                    )
+                )
+            ],
+            credential: TestSupport.credential(expiresIn: 3_600, now: clock.now())
+        )
+
+        // The control first: without the flag this token is reused and nothing is requested. Both
+        // halves matter, because a forced refresh that always refreshed would pass the assertion
+        // below while making every ordinary call an extra network round trip.
+        let cached = try await harness.provider.validAccessToken(for: TokenFixtures.accountID)
+        XCTAssertEqual(cached.rawValue, TokenFixtures.accessTokenValue)
+        XCTAssertEqual(harness.http.requestCount, 0)
+
+        let forced = try await harness.provider.validAccessToken(
+            for: TokenFixtures.accountID,
+            forcingRefresh: true
+        )
+        XCTAssertEqual(forced.rawValue, TokenFixtures.secondAccessTokenValue)
+        XCTAssertEqual(harness.http.requestCount, 1)
+
+        // And the replacement is durable, not just returned: the next ordinary call must not hand
+        // back the token the caller told us was dead.
+        let after = try await harness.provider.validAccessToken(for: TokenFixtures.accountID)
+        XCTAssertEqual(after.rawValue, TokenFixtures.secondAccessTokenValue)
+        XCTAssertEqual(harness.http.requestCount, 1)
+    }
+
+    /// R18's single flight survives the flag. Two callers each told their token is dead cost one
+    /// network call between them, not two — the post-lock re-read returns the winner's token
+    /// because it is not the one either of them was holding. A `forcingRefresh` implemented as
+    /// "skip the cache" would issue two refreshes here and pass every other test in this file.
+    func testTwoForcedRefreshesForOneAccountCostOneNetworkCall() async throws {
+        let clock = FixedClock()
+        let harness = try makeHarness(
+            outcomes: [
+                .response(
+                    status: 200,
+                    body: TokenFixtures.tokenResponseBody(
+                        accessToken: TokenFixtures.secondAccessTokenValue,
+                        refreshToken: nil
+                    )
+                )
+            ],
+            credential: TestSupport.credential(expiresIn: 3_600, now: clock.now())
+        )
+
+        async let first = harness.provider.validAccessToken(
+            for: TokenFixtures.accountID, forcingRefresh: true)
+        async let second = harness.provider.validAccessToken(
+            for: TokenFixtures.accountID, forcingRefresh: true)
+        let tokens = try await [first, second]
+
+        XCTAssertEqual(Set(tokens.map(\.rawValue)), [TokenFixtures.secondAccessTokenValue])
+        XCTAssertEqual(
+            harness.http.requestCount, 1,
+            "the second forced caller took the winner's token rather than refreshing again"
+        )
+    }
+
     func testTokenOutsideTheSkewIsReusedWithNoRequest() async throws {
         let clock = FixedClock()
         let harness = try makeHarness(
