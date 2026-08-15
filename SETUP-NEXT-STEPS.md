@@ -16,7 +16,43 @@ sudo caddy reload --config /opt/homebrew/etc/Caddyfile   # or: sudo brew service
 cd /Users/lukerhodes/Dev/scrim/apps/web && vercel link
 ```
 
-## 3. Release path (TestFlight / App Store / notarized DMG)
+## 3. Google OAuth — done in the console, needs one env var here
+
+The Cloud project is **Mac Scrim** (`mac-scrim`, project number `985152652071`, owner
+`rhodesy22@gmail.com`). Set up on 2026-08-15: Drive API enabled, consent screen branded, restricted
+scope `auth/drive` plus `openid` and `userinfo.email` saved under Data access, publishing status
+**Testing** / user type **External**, and `rhodesy22@gmail.com` added as the one test user.
+
+The Desktop OAuth client is **Scrim macOS**:
+
+```
+985152652071-s5la1qhesap0n2vf31iurrb3nc7d5345.apps.googleusercontent.com
+```
+
+That is a public identifier, not a secret — an installed app cannot keep one, which is why the flow
+is loopback + PKCE with no client secret (`AppCore/Auth/OAuthClientConfig.swift`). The build reads it
+from the environment, so export it before generating or building:
+
+```bash
+export SCRIM_GOOGLE_CLIENT_ID=985152652071-s5la1qhesap0n2vf31iurrb3nc7d5345.apps.googleusercontent.com
+cd apps/macos && xcodegen generate
+```
+
+`project.yml` injects it into both the app and extension targets, and each Info.plist publishes it as
+`SCRIMGoogleClientID`. If it is unset, `ClientID` detects the unsubstituted `$(SCRIM_GOOGLE_CLIENT_ID)`
+reaching the plist and says so rather than failing obscurely at sign-in.
+
+Two things to expect while the project stays in Testing: the consent screen shows an unverified-app
+warning, and **the sign-in lasts about 7 days** before the refresh token expires and the account
+latches `needsReauthorization`. That is Google's rule for a Testing project requesting anything
+outside name/email/profile, not a bug — `docs/OAUTH-VERIFICATION.md` has the reasoning and what
+verification would cost.
+
+There is also a leftover **Web application** client (`985152652071-eg58d7qf...`) in the same project
+from a mis-picked type. Nothing uses it; delete it in the console when convenient. Two
+`client_secret_*.json` downloads sit in `~/Downloads` and can go — the app needs neither.
+
+## 4. Release path (TestFlight / App Store / notarized DMG)
 
 Debug/simulator builds need nothing. For release:
 - Create an App Store Connect API key (Users & Access → Integrations) and fill `apps/macos/fastlane/.env` (ASC_KEY_ID / ASC_ISSUER_ID / ASC_KEY_PATH / DEVELOPMENT_TEAM — copy from fastlane/.env.example).

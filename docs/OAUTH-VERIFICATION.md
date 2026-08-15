@@ -17,6 +17,29 @@ product.
 recommendation that sat in `ORCHESTRATOR.md` until 2026-08-15 was never applied and could not have
 been.
 
+## The project as it actually stands
+
+Configured in the Google Cloud console on 2026-08-15, project **Mac Scrim** (`mac-scrim`, number
+`985152652071`, owner `rhodesy22@gmail.com`):
+
+| Thing | Value |
+|---|---|
+| Drive API | enabled (verified with `gcloud services list --enabled --project=mac-scrim`) |
+| Publishing status | Testing |
+| User type | External |
+| Test users | `rhodesy22@gmail.com` — 1 of the 100 cap |
+| Scopes saved | `.../auth/drive` (restricted), `openid`, `.../auth/userinfo.email` |
+| OAuth client | **Scrim macOS**, type Desktop app — `985152652071-s5la1qhesap0n2vf31iurrb3nc7d5345.apps.googleusercontent.com` |
+
+The client type is load-bearing and was got wrong once: a Web application client cannot run the
+loopback + PKCE flow without a client secret an installed app has no way to keep. The downloaded JSON
+for the client above reads `"type": "installed"`, which is the shape `OAuthClientConfig` assumes. The
+mis-typed web client is still in the project and is used by nothing.
+
+The client ID reaches the build through `SCRIM_GOOGLE_CLIENT_ID` in the environment →
+`apps/macos/project.yml` → `SCRIMGoogleClientID` in both Info.plists. `SETUP-NEXT-STEPS.md` §3 has
+the export line.
+
 ## Running unverified, which is where this is now
 
 Google lists **personal use** and **development/testing** as explicit exceptions requiring no review
