@@ -42,11 +42,12 @@ public final class AuthEnvironment {
         // Spec R2 — an absent or unsubstituted client id becomes a named state here, once,
         // and is carried to the screen as a remedy rather than a generic failure.
         let validation = ClientID.fromBundle(bundle)
+        let clientSecret = ClientID.secretFromBundle(bundle)
         self.clientIDValidation = validation
         self.onSignedIn = onSignedIn
         self.state = AuthState(records: records)
         self.coordinator = AuthCoordinator(
-            configuration: validation.map { OAuthClientConfig(clientID: $0) },
+            configuration: validation.map { OAuthClientConfig(clientID: $0, clientSecret: clientSecret) },
             credentials: credentials,
             records: records,
             http: http,

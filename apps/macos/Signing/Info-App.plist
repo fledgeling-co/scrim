@@ -33,6 +33,12 @@
 	     ClientID.validate detects and reports as .notConfigured with a named remedy. -->
 	<key>SCRIMGoogleClientID</key>
 	<string>$(SCRIM_GOOGLE_CLIENT_ID)</string>
+	<key>SCRIMGoogleClientSecret</key>
+	<string>$(SCRIM_GOOGLE_CLIENT_SECRET)</string>
+	<key>DEVELOPMENT_TEAM</key>
+	<string>$(DEVELOPMENT_TEAM)</string>
+	<key>AppIdentifierPrefix</key>
+	<string>$(AppIdentifierPrefix)</string>
 	<!-- SCR-0011 clause 5: one type per stub extension, so Finder's Kind column reads
 	     "Google Doc" rather than "Document".
 

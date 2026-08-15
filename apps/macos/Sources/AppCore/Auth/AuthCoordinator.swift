@@ -90,12 +90,17 @@ public actor AuthCoordinator {
         // never reaches the token endpoint.
         let callback = try AuthorizationCallback.parse(queryItems: items, expectedState: attempt.state)
 
-        let endpoint = TokenEndpointClient(config: config, http: http)
-        let response = try await endpoint.exchange(
-            code: callback.code,
-            verifier: attempt.verifier,
-            redirectURI: attempt.redirectURI
-        )
+        let response: TokenResponse
+        do {
+            response = try await TokenEndpointClient(config: config, http: http).exchange(
+                code: callback.code,
+                verifier: attempt.verifier,
+                redirectURI: attempt.redirectURI
+            )
+        } catch {
+            log.error("token endpoint exchange failed: \(error)")
+            throw error
+        }
         let identity = try AccountIdentity.fromIDToken(response.idToken)
 
         if let expectedAccountID, expectedAccountID != identity.accountID {

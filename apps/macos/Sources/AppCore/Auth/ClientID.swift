@@ -5,6 +5,7 @@ import Foundation
 /// state* with a remedy, never a generic sign-in failure.
 public enum ClientID {
     public static let infoPlistKey = "SCRIMGoogleClientID"
+    public static let infoPlistSecretKey = "SCRIMGoogleClientSecret"
     public static let suffix = ".apps.googleusercontent.com"
 
     public static let remedy = """
@@ -24,6 +25,17 @@ public enum ClientID {
             return .failure(.notConfigured(remedy: remedy))
         }
         return .success(trimmed)
+    }
+
+    public static func secretFromBundle(_ bundle: Bundle = .main) -> String? {
+        guard let raw = bundle.object(forInfoDictionaryKey: infoPlistSecretKey) as? String else {
+            return nil
+        }
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty, !trimmed.contains("$("), !trimmed.hasPrefix("${") else {
+            return nil
+        }
+        return trimmed
     }
 
     /// Reads and validates the id the app was built with.

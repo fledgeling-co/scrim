@@ -15,31 +15,44 @@ public enum StringCatalog {
     /// The catalog resolved, with `key` returned unchanged when it is absent — the state the
     /// positive control in `MenuBarCopyTests` exists to detect.
     public static func string(_ key: String) -> String {
-        values[key] ?? key
+        if let val = values[key] { return val }
+        let fallback = Bundle.module.localizedString(forKey: key, value: key, table: "Localizable")
+        return fallback
     }
 
     public static func string(_ key: String, _ arguments: CVarArg...) -> String {
-        String(format: values[key] ?? key, arguments: arguments)
+        let format = values[key] ?? Bundle.module.localizedString(forKey: key, value: key, table: "Localizable")
+        return String(format: format, arguments: arguments)
     }
 
     private static func load() -> [String: String] {
-        guard let url = Bundle.module.url(forResource: "Localizable", withExtension: "xcstrings"),
+        if let url = Bundle.module.url(forResource: "Localizable", withExtension: "xcstrings"),
             let data = try? Data(contentsOf: url),
             let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
             let strings = root["strings"] as? [String: Any]
-        else { return [:] }
-
-        var values: [String: String] = [:]
-        for (key, entry) in strings {
-            guard let entry = entry as? [String: Any],
-                let localizations = entry["localizations"] as? [String: Any],
-                let english = localizations["en"] as? [String: Any],
-                let unit = english["stringUnit"] as? [String: Any],
-                let value = unit["value"] as? String
-            else { continue }
-            values[key] = value
+        {
+            var values: [String: String] = [:]
+            for (key, entry) in strings {
+                guard let entry = entry as? [String: Any],
+                    let localizations = entry["localizations"] as? [String: Any],
+                    let english = localizations["en"] as? [String: Any],
+                    let unit = english["stringUnit"] as? [String: Any],
+                    let value = unit["value"] as? String
+                else { continue }
+                values[key] = value
+            }
+            return values
         }
-        return values
+
+        if let url = Bundle.module.url(forResource: "Localizable", withExtension: "strings", subdirectory: "en.lproj")
+            ?? Bundle.module.url(forResource: "Localizable", withExtension: "strings"),
+           let data = try? Data(contentsOf: url),
+           let plist = try? PropertyListSerialization.propertyList(from: data, format: nil) as? [String: String]
+        {
+            return plist
+        }
+
+        return [:]
     }
 }
 

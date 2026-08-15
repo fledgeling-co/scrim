@@ -232,4 +232,19 @@ public struct StatusItemGlyph: View {
         }
     }
 
+    @MainActor
+    public static func image(for state: StatusItemState) -> NSImage {
+        let view = StatusItemGlyph(state: state, isAnimating: false)
+            .foregroundStyle(Color.black)
+        let renderer = ImageRenderer(content: view)
+        renderer.scale = 2.0
+        guard let nsImage = renderer.nsImage else {
+            let fallback = NSImage(size: NSSize(width: size, height: size))
+            fallback.isTemplate = true
+            return fallback
+        }
+        nsImage.isTemplate = true
+        return nsImage
+    }
 }
+

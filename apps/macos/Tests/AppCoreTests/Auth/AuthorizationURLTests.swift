@@ -77,7 +77,7 @@ final class AuthorizationURLTests: XCTestCase {
     /// A4 — the redirect is the literal loopback address, on an OS-assigned port, and no
     /// produced URL mentions `localhost`.
     func testRedirectIsLoopbackAndNeverLocalhost() throws {
-        let pattern = try NSRegularExpression(pattern: #"^http://127\.0\.0\.1:\d+/"#)
+        let pattern = try NSRegularExpression(pattern: #"^http://127\.0\.0\.1:\d+"#)
         for port: UInt16 in [1024, 49_152, 65_535] {
             let redirect = AuthorizationURLBuilder.redirectURI(port: port).absoluteString
             let range = NSRange(redirect.startIndex..., in: redirect)

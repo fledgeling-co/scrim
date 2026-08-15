@@ -72,12 +72,8 @@ struct ScrimApp: App {
                 await menuBar.model.refreshNow()
             }
         } label: {
-            // Clause 24 — `syncing` is the only animated state, it is suspended whenever the user
-            // has asked for less motion, and it is suspended when no transfer is in flight.
-            StatusItemGlyph(
-                state: menuBar.model.state.status,
-                isAnimating: !reduceMotion && !menuBar.model.state.throughput.isIdle
-            )
+            Image(nsImage: StatusItemGlyph.image(for: menuBar.model.state.status))
+                .accessibilityLabel(MenuBarCopy.statusItemLabel(menuBar.model.state.status))
         }
         .menuBarExtraStyle(.window)
 

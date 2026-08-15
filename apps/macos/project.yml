@@ -59,6 +59,7 @@ targets:
         # Info.plist as SCRIMGoogleClientID. Unset is a supported state: sign-in reports
         # .notConfigured with a named remedy rather than failing generically.
         SCRIM_GOOGLE_CLIENT_ID: ${SCRIM_GOOGLE_CLIENT_ID}
+        SCRIM_GOOGLE_CLIENT_SECRET: ${SCRIM_GOOGLE_CLIENT_SECRET}
         ENABLE_HARDENED_RUNTIME: YES
         LSUIElement: YES                # menu-bar agent — no Dock icon
       configs:
@@ -119,6 +120,7 @@ targets:
         # Unset is the same supported state it is in the app: the assembly reports no account
         # rather than an empty Drive.
         SCRIM_GOOGLE_CLIENT_ID: ${SCRIM_GOOGLE_CLIENT_ID}
+        SCRIM_GOOGLE_CLIENT_SECRET: ${SCRIM_GOOGLE_CLIENT_SECRET}
         ENABLE_HARDENED_RUNTIME: YES
         SKIP_INSTALL: YES
       configs:

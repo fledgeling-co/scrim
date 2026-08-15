@@ -11,7 +11,7 @@ public enum AuthorizationURLBuilder {
     public static func redirectURI(port: UInt16) -> URL {
         // Constructed from a validated host constant and an integer port, so this cannot
         // fail; force-unwrap keeps the signature non-throwing for every caller.
-        URL(string: "http://\(OAuthClientConfig.loopbackHost):\(port)/")!
+        URL(string: "http://\(OAuthClientConfig.loopbackHost):\(port)")!
     }
 
     /// The one authorization URL producer.

@@ -39,14 +39,18 @@ public struct SystemKeychain: KeychainPerforming {
 /// what lets `fileproviderd` launch the extension before the user has touched the app.
 public enum KeychainQuery {
     public static func base(service: String, account: String, accessGroup: String) -> [String: Any] {
-        [
+        let resolvedGroup = SharedIdentifiers.resolveAccessGroup(accessGroup)
+        var dict: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
             kSecAttrService as String: service,
             kSecAttrAccount as String: account,
-            kSecAttrAccessGroup as String: accessGroup,
             kSecUseDataProtectionKeychain as String: true,
             kSecAttrAccessible as String: kSecAttrAccessibleAfterFirstUnlock,
         ]
+        if !resolvedGroup.isEmpty && !resolvedGroup.contains("$(") {
+            dict[kSecAttrAccessGroup as String] = resolvedGroup
+        }
+        return dict
     }
 
     public static func addAttributes(

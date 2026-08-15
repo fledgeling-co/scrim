@@ -27,6 +27,7 @@ public struct OAuthClientConfig: Sendable, Equatable {
     public static let defaultRevocationEndpoint = URL(string: "https://oauth2.googleapis.com/revoke")!
 
     public let clientID: String
+    public let clientSecret: String?
     public let authorizationEndpoint: URL
     public let tokenEndpoint: URL
     public let revocationEndpoint: URL
@@ -49,6 +50,7 @@ public struct OAuthClientConfig: Sendable, Equatable {
 
     public init(
         clientID: String,
+        clientSecret: String? = nil,
         authorizationEndpoint: URL = OAuthClientConfig.defaultAuthorizationEndpoint,
         tokenEndpoint: URL = OAuthClientConfig.defaultTokenEndpoint,
         revocationEndpoint: URL = OAuthClientConfig.defaultRevocationEndpoint,
@@ -63,6 +65,7 @@ public struct OAuthClientConfig: Sendable, Equatable {
         appGroupIdentifier: String = SharedIdentifiers.appGroup
     ) {
         self.clientID = clientID
+        self.clientSecret = clientSecret
         self.authorizationEndpoint = authorizationEndpoint
         self.tokenEndpoint = tokenEndpoint
         self.revocationEndpoint = revocationEndpoint
@@ -88,4 +91,18 @@ public enum SharedIdentifiers {
     public static let keychainAccessGroup = "$(AppIdentifierPrefix)group.scrim.fledgeling.app"
     public static let keychainService = "scrim.fledgeling.app.google-oauth"
     public static let bundleIdentifier = "scrim.fledgeling.app"
+
+    /// Resolves $(AppIdentifierPrefix) or $(TeamIdentifierPrefix) at runtime from the bundle or fallback team ID.
+    public static func resolveAccessGroup(_ raw: String) -> String {
+        guard raw.contains("$(") || raw.contains("${") else { return raw }
+        let teamID = (Bundle.main.infoDictionary?["AppIdentifierPrefix"] as? String)
+            ?? (Bundle.main.infoDictionary?["DEVELOPMENT_TEAM"] as? String)
+            ?? "H4HGFL52W7"
+        let prefix = teamID.hasSuffix(".") ? teamID : "\(teamID)."
+        return raw
+            .replacingOccurrences(of: "$(AppIdentifierPrefix)", with: prefix)
+            .replacingOccurrences(of: "${AppIdentifierPrefix}", with: prefix)
+            .replacingOccurrences(of: "$(TeamIdentifierPrefix)", with: prefix)
+            .replacingOccurrences(of: "${TeamIdentifierPrefix}", with: prefix)
+    }
 }

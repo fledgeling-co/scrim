@@ -67,11 +67,13 @@ public enum ExtensionAssembly {
             store.close()
             return nil
         }
+        let clientSecret = ClientID.secretFromBundle(.main)
         guard
             let assembled = assemble(
                 domain: domain,
                 store: store,
                 clientID: clientID,
+                clientSecret: clientSecret,
                 containerURL: containerURL
             )
         else {
@@ -91,6 +93,7 @@ public enum ExtensionAssembly {
         domain: NSFileProviderDomain,
         store: ExtensionStore,
         clientID: String,
+        clientSecret: String? = nil,
         containerURL: URL,
         stagingDirectory: (@Sendable () throws -> URL)? = nil
     ) -> AssembledExtension? {
@@ -103,7 +106,7 @@ public enum ExtensionAssembly {
 
         let log = AuthLog(sink: OSLogSink())
         let http = URLSessionHTTPClient()
-        let config = OAuthClientConfig(clientID: clientID)
+        let config = OAuthClientConfig(clientID: clientID, clientSecret: clientSecret)
         let tokens = TokenProvider(
             config: config,
             credentials: KeychainCredentialStore(),

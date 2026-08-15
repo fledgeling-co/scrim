@@ -109,29 +109,37 @@ public struct TokenEndpointClient: Sendable {
         verifier: PKCEVerifier,
         redirectURI: URL
     ) async throws -> TokenResponse {
-        try await send(
+        var params = [
+            "client_id": config.clientID,
+            "code": code.rawValue,
+            "code_verifier": verifier.rawValue,
+            "grant_type": "authorization_code",
+            "redirect_uri": redirectURI.absoluteString,
+        ]
+        if let secret = config.clientSecret, !secret.isEmpty {
+            params["client_secret"] = secret
+        }
+        return try await send(
             HTTPRequest.form(
                 url: config.tokenEndpoint,
-                parameters: [
-                    "client_id": config.clientID,
-                    "code": code.rawValue,
-                    "code_verifier": verifier.rawValue,
-                    "grant_type": "authorization_code",
-                    "redirect_uri": redirectURI.absoluteString,
-                ]
+                parameters: params
             )
         )
     }
 
     public func refresh(refreshToken: RefreshToken) async throws -> TokenResponse {
-        try await send(
+        var params = [
+            "client_id": config.clientID,
+            "grant_type": "refresh_token",
+            "refresh_token": refreshToken.rawValue,
+        ]
+        if let secret = config.clientSecret, !secret.isEmpty {
+            params["client_secret"] = secret
+        }
+        return try await send(
             HTTPRequest.form(
                 url: config.tokenEndpoint,
-                parameters: [
-                    "client_id": config.clientID,
-                    "grant_type": "refresh_token",
-                    "refresh_token": refreshToken.rawValue,
-                ]
+                parameters: params
             )
         )
     }
