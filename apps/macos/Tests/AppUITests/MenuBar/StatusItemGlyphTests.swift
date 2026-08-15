@@ -98,13 +98,18 @@ final class StatusItemGlyphTests: XCTestCase {
         }
     }
 
-    /// The animation is a rise per period, so the glyph it draws mid-cycle is not the static one —
-    /// which is what makes it perceivable, and what B2 measures the cost of.
+    /// One movement per period, so the glyph drawn mid-cycle is not the static one — which is what
+    /// makes it perceivable, and what B2 measures the cost of.
+    ///
+    /// The **direction inverted** with the 2026-08-15 re-authoring, and that is the assertion
+    /// rather than an incidental detail. The weave rose as it closed; two panels *converge*, so
+    /// the value falls. A test still asserting a rise would have been asserting the old device.
     func testTheAnimatedFillMovesOverTime() {
         let base = Date(timeIntervalSinceReferenceDate: 0)
         let early = StatusItemGlyph.animatedFillHeight(at: base)
         let later = StatusItemGlyph.animatedFillHeight(at: base.addingTimeInterval(1.2))
         XCTAssertNotEqual(early, later)
-        XCTAssertGreaterThan(later, early)
+        XCTAssertLessThan(later, early, "the panels converge; the stagger closes rather than opens")
+        XCTAssertEqual(early, StatusItemGlyph.idleStagger, accuracy: 0.001, "it starts at the mark")
     }
 }
