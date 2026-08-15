@@ -217,9 +217,16 @@ measured and did not meet: the assertion was left failing-as-written rather than
 which is why it needs to be here rather than in a commit message.
 
 ## Needs input (consolidated for the user)
-- **SCR-0002** — which Google OAuth scopes: narrow per-file, or full Drive? Full Drive is
-  "restricted" and forces an annual third-party security assessment on us. Recommendation:
-  start narrow, and treat full-Drive as a separate decision with its own cost.
+- **SCR-0002** — which Google OAuth scopes. **Checked in the code on 2026-08-15, and the framing
+  in this entry was wrong in two ways.** First, the choice is not open in the way it read:
+  `OAuthClientConfig.defaultScopes` already requests `https://www.googleapis.com/auth/drive` —
+  the restricted one — so the recorded "start narrow" recommendation was never applied and the
+  expensive option is what is wired today. Second, narrow may not be *available*: `drive.file`
+  grants only files the app created or the user picked through Google's own picker, which cannot
+  back a Finder mount of an entire Drive. If the product thesis holds, the restricted scope is
+  required rather than chosen. What is genuinely open is the **cost**: restricted scopes force
+  Google verification and an annual third-party security assessment, and nobody has agreed to pay
+  for one. Decide whether to accept that, or to narrow the product.
 - **SCR-0003** — is the two-tier pricing in the mock the real model or a placeholder?
 - **Distribution** — Mac App Store or Developer ID? The scaffold starts from the sandboxed
   baseline, which a File Provider extension needs either way, so nothing is blocked.
