@@ -84,7 +84,7 @@ public final class URLSessionThumbnailStreamer: NSObject, ThumbnailStreaming, @u
     public init(configuration: URLSessionConfiguration = .ephemeral) {
         let queue = OperationQueue()
         queue.maxConcurrentOperationCount = 1
-        queue.name = "app.scrim.mac.thumbnails"
+        queue.name = "scrim.fledgeling.app.thumbnails"
         session = URLSession(configuration: configuration, delegate: delegate, delegateQueue: queue)
         super.init()
     }

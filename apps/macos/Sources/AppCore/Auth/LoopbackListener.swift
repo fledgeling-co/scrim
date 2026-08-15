@@ -95,7 +95,7 @@ enum LoopbackRequestLine {
 
 final class NWListenerLoopbackSession: LoopbackSession, @unchecked Sendable {
     private let listener: NWListener
-    private let queue = DispatchQueue(label: "app.scrim.mac.loopback")
+    private let queue = DispatchQueue(label: "scrim.fledgeling.app.loopback")
     private let lock = NSLock()
     private var boundPort: UInt16 = 0
     private var pending: CheckedContinuation<[URLQueryItem], Error>?

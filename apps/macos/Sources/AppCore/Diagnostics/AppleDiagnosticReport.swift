@@ -99,7 +99,7 @@ public struct FileProviderAppleDiagnosticReporter: AppleDiagnosticReporting {
         try await manager.requestDiagnosticCollection(
             for: item,
             errorReason: NSError(
-                domain: "app.scrim.mac.diagnostics",
+                domain: "scrim.fledgeling.app.diagnostics",
                 code: 1,
                 userInfo: [NSLocalizedDescriptionKey: symptom]
             )

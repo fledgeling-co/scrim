@@ -99,7 +99,7 @@ public final class DispatchTicker: Ticking, @unchecked Sendable {
     private var timer: DispatchSourceTimer?
     private let lock = NSLock()
 
-    public init(queue: DispatchQueue = DispatchQueue(label: "app.scrim.mac.refresh")) {
+    public init(queue: DispatchQueue = DispatchQueue(label: "scrim.fledgeling.app.refresh")) {
         self.queue = queue
     }
 

@@ -62,7 +62,7 @@ public struct DecorationDeclaration: Equatable, Sendable {
 /// Every string visible to the user is about the user's Drive and this Mac, never about our sync
 /// engine (`DESIGN.md`, Writing).
 public enum ShippedDecorations {
-    public static let bundleIdentifier = "app.scrim.mac.fileprovider"
+    public static let bundleIdentifier = "scrim.fledgeling.app.fileprovider"
 
     /// The item is in the durable pin set, so it is held on this Mac and macOS will not evict it.
     public static let keptOffline = DecorationDeclaration(

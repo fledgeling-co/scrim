@@ -88,11 +88,11 @@ slot, so the item must resolve to a single winner before it returns anything, an
 2. Two decorations shall always be declared, under `NSExtension` → `NSFileProviderDecorations` in the
    File Provider extension's `Info.plist`, each with all four documented keys (`Identifier`,
    `BadgeImageType`, `Category`, `LocalizedTitle`):
-   - `app.scrim.mac.fileprovider.keptOffline` — Category `Badge` — "Kept offline"
-   - `app.scrim.mac.fileprovider.needsAttention` — Category `Badge` — "Needs attention"
+   - `scrim.fledgeling.app.fileprovider.keptOffline` — Category `Badge` — "Kept offline"
+   - `scrim.fledgeling.app.fileprovider.needsAttention` — Category `Badge` — "Needs attention"
 
    A third **ships** (Q1 is decided — see Decisions):
-   - `app.scrim.mac.fileprovider.shared` — Category `Sharing` — "Shared with others"
+   - `scrim.fledgeling.app.fileprovider.shared` — Category `Sharing` — "Shared with others"
 
    **`Sharing` is a string, not artwork, and an earlier draft had this wrong.** Verbatim from
    `NSFileProviderItemDecoration.h`'s category table: *"Sharing | Adjacent to the icon. The decoration
@@ -210,7 +210,7 @@ this release — there is no scripted Finder-render harness — so each names it
 rule, and each is a gate a human runs and records, not a claim anyone may mark done by inspection.
 
 - **AC1** — Given an item in the pin set with no error, the resolver returns exactly
-  `[app.scrim.mac.fileprovider.keptOffline]` in the `Badge` category. Unit-assertable on the pure resolver.
+  `[scrim.fledgeling.app.fileprovider.keptOffline]` in the `Badge` category. Unit-assertable on the pure resolver.
 - **AC2** — Two assertions over the same cross-product, pinned × {no error, each of the **three**
   clause-8 error causes — quota, `ENOSPC`, open conflict on the original} × {shared, not shared}: (a) `count(Badge identifiers) == 1` in every cell; (b) the single
   identifier is `needsAttention` in every cell with an error cause and `keptOffline` in every cell

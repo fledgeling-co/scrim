@@ -29,7 +29,7 @@ public struct DiagnosticsLogCollection: Sendable {
 
 public enum DiagnosticsLogSubsystems {
     /// The two subsystems Scrim writes under: the host app and the File Provider extension.
-    public static let scrim = ["app.scrim.mac", "app.scrim.mac.fileprovider"]
+    public static let scrim = ["scrim.fledgeling.app", "scrim.fledgeling.app.fileprovider"]
     /// What R4 is really after when it asks for system File Provider entries.
     public static let system = ["com.apple.FileProvider", "com.apple.fileprovider"]
 }

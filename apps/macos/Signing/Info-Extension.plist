@@ -96,7 +96,7 @@
 		<key>NSExtensionFileProviderAllowsContextualMenuDownloadEntry</key>
 		<false/>
 		<key>NSExtensionFileProviderDocumentGroup</key>
-		<string>group.app.scrim.mac</string>
+		<string>group.scrim.fledgeling.app</string>
 		<!-- SCR-0006 clause 13 — how many `fetchContents` the system runs concurrently per
 		     domain. The header documents the legal range as 1–128 inclusive and the key as
 		     honored from macOS 11.0. 4 sits inside the 4–8 concurrency band the Drive research
@@ -122,9 +122,9 @@
 		<array>
 			<dict>
 				<key>Identifier</key>
-				<string>app.scrim.mac.fileprovider.keptOffline</string>
+				<string>scrim.fledgeling.app.fileprovider.keptOffline</string>
 				<key>BadgeImageType</key>
-				<string>app.scrim.mac.fileprovider.decoration.keptOffline</string>
+				<string>scrim.fledgeling.app.fileprovider.decoration.keptOffline</string>
 				<key>Category</key>
 				<string>Badge</string>
 				<key>Label</key>
@@ -134,9 +134,9 @@
 			</dict>
 			<dict>
 				<key>Identifier</key>
-				<string>app.scrim.mac.fileprovider.needsAttention</string>
+				<string>scrim.fledgeling.app.fileprovider.needsAttention</string>
 				<key>BadgeImageType</key>
-				<string>app.scrim.mac.fileprovider.decoration.needsAttention</string>
+				<string>scrim.fledgeling.app.fileprovider.decoration.needsAttention</string>
 				<key>Category</key>
 				<string>Badge</string>
 				<key>Label</key>
@@ -146,7 +146,7 @@
 			</dict>
 			<dict>
 				<key>Identifier</key>
-				<string>app.scrim.mac.fileprovider.shared</string>
+				<string>scrim.fledgeling.app.fileprovider.shared</string>
 				<key>Category</key>
 				<string>Sharing</string>
 				<key>Label</key>
@@ -192,7 +192,7 @@
 	<array>
 		<dict>
 			<key>UTTypeIdentifier</key>
-			<string>app.scrim.mac.fileprovider.decoration.keptOffline</string>
+			<string>scrim.fledgeling.app.fileprovider.decoration.keptOffline</string>
 			<key>UTTypeDescription</key>
 			<string>Kept offline badge</string>
 			<key>UTTypeConformsTo</key>
@@ -206,7 +206,7 @@
 		</dict>
 		<dict>
 			<key>UTTypeIdentifier</key>
-			<string>app.scrim.mac.fileprovider.decoration.needsAttention</string>
+			<string>scrim.fledgeling.app.fileprovider.decoration.needsAttention</string>
 			<key>UTTypeDescription</key>
 			<string>Needs attention badge</string>
 			<key>UTTypeConformsTo</key>

@@ -30,7 +30,7 @@ public struct FileRefreshLock: RefreshLocking {
         self.containerURL = containerURL
         // A dedicated queue: `flock` blocks a real thread, and blocking one of Swift
         // concurrency's cooperative threads can deadlock the pool.
-        self.queue = DispatchQueue(label: "app.scrim.mac.refresh-lock", attributes: .concurrent)
+        self.queue = DispatchQueue(label: "scrim.fledgeling.app.refresh-lock", attributes: .concurrent)
     }
 
     /// The App Group container both processes share. Returns `nil` when the app is unsigned

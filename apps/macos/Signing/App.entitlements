@@ -27,11 +27,11 @@
 	     never enters the repo. -->
 	<key>com.apple.security.application-groups</key>
 	<array>
-		<string>group.app.scrim.mac</string>
+		<string>group.scrim.fledgeling.app</string>
 	</array>
 	<key>keychain-access-groups</key>
 	<array>
-		<string>$(AppIdentifierPrefix)group.app.scrim.mac</string>
+		<string>$(AppIdentifierPrefix)group.scrim.fledgeling.app</string>
 	</array>
 </dict>
 </plist>

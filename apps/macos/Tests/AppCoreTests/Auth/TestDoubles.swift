@@ -354,7 +354,7 @@ enum TestSupport {
         OAuthClientConfig(
             clientID: clientID,
             maxRefreshAttempts: maxRefreshAttempts,
-            keychainAccessGroup: "TEAMID.group.app.scrim.mac"
+            keychainAccessGroup: "TEAMID.group.scrim.fledgeling.app"
         )
     }
 

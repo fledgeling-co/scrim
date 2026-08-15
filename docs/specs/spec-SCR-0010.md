@@ -223,7 +223,7 @@ treated as mock decoration — see Out of scope.
     Workspace type with an empty `exportFormats` row still matches `isWorkspaceDoc`, so Export Copy
     would appear on an item Drive cannot export and SCR-0011's assertion that it is "absent from the
     menu for an item whose `canExport` key is false" could never pass. The two specs also disagreed
-    on the namespace (`app.scrim.*` vs `app.scrim.mac.*` — only the former is quotable by A5's
+    on the namespace (`app.scrim.*` vs `scrim.fledgeling.app.*` — only the former is quotable by A5's
     predicate rule) and on the process (FileProviderUI vs "signals the host app", which is not a File
     Provider action path at all). All three are settled here, and SCR-0011 clause 16 follows.
 17. `app.scrim.action.resolveConflict` — "Resolve Conflict…". Rule matches

@@ -172,7 +172,7 @@ Drive's 10 MB export ceiling. Drive shortcuts (`vnd.google-apps.shortcut`) resol
     `fields=exportFormats` once per account per session, stores the resulting MIME-type set in the shared
     store (SCR-0001), and each Workspace-native item carries a boolean `userInfo` key
     (**`app.scrim.canExport`** — SCR-0010's `app.scrim.*` namespace, which its A5 predicate-quoting
-    rule requires; an earlier draft used `app.scrim.mac.canExport`, in a namespace no predicate there
+    rule requires; an earlier draft used `scrim.fledgeling.app.canExport`, in a namespace no predicate there
     can quote) that the activation predicate tests. The key is now declared in SCR-0010 R6's
     dictionary rather than slipped in under a different prefix — R6 has been reopened from a closed
     set to this spec's predicate dictionary, so adding it is legitimate.

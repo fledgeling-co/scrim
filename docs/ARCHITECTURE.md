@@ -27,7 +27,7 @@ host plus two extension processes, not two processes. Neither may hold essential
 memory.
 
 - **`apps/macos/Sources/SyncStore`** is the SPM target holding that state: one SQLite database (GRDB,
-  WAL) in the App Group container `group.app.scrim.mac`, carrying item metadata,
+  WAL) in the App Group container `group.scrim.fledgeling.app`, carrying item metadata,
   Drive page tokens, the transfer queue, the pin set, conflict records, error rows and the host's
   command queue. One file for every domain, with a `domain_id` column where a row is domain-scoped.
 - **Ownership is by role, not process.** `ExtensionStore` is the sole writer of sync state.

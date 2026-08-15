@@ -36,7 +36,7 @@
 		     use. A mismatch does not crash; it hands this process a different container URL and
 		     every sheet reports an empty selection. -->
 		<key>NSExtensionFileProviderDocumentGroup</key>
-		<string>group.app.scrim.mac</string>
+		<string>group.scrim.fledgeling.app</string>
 		<!-- The four UI-bearing actions.
 
 		     **Keep Offline is here and nowhere else** (R11): it needs a sheet on the Workspace-doc

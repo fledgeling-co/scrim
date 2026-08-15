@@ -34,7 +34,7 @@ public enum ThumbnailFailure: Error, Equatable, CustomStringConvertible {
     /// An `NSError` the system can carry. The domain is ours: nothing here maps onto
     /// `NSFileProviderErrorDomain`, and borrowing one of its codes would make the system act on a
     /// claim about the item that this path is not entitled to make.
-    public static let errorDomain = "app.scrim.mac.thumbnails"
+    public static let errorDomain = "scrim.fledgeling.app.thumbnails"
 
     public var asNSError: NSError {
         NSError(

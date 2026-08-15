@@ -215,12 +215,12 @@ itself to SCR-0011."
 SCR-0011 clause 16: "The Finder custom action **Export Copy…** appears
 on a Workspace-native item only when Drive reports at least one export
 target for its MIME type. … each Workspace-native item carries a
-boolean `userInfo` key (`app.scrim.mac.canExport`) that the activation
+boolean `userInfo` key (`scrim.fledgeling.app.canExport`) that the activation
 predicate tests. The action signals the host app, which presents the
 export sheet; the extension presents no UI."
 
 Two clauses, two predicates (`isWorkspaceDoc` vs `canExport`), two
-namespaces (`app.scrim.*` vs `app.scrim.mac.*`), two processes
+namespaces (`app.scrim.*` vs `scrim.fledgeling.app.*`), two processes
 (FileProviderUI vs host). SCR-0011's AC ("Export Copy is absent from
 the menu for an item whose stored `canExport` `userInfo` key is
 false") cannot pass against R16: a Workspace type with an empty
@@ -261,7 +261,7 @@ rows (clauses 8 and 10), not from `userInfo`. It never names these
 seven keys and never says every referenced key "shall be populated."
 
 SCR-0011 clause 16 already adds an eighth key,
-`app.scrim.mac.canExport`. Finding 4 keeps that key (renamed). The
+`scrim.fledgeling.app.canExport`. Finding 4 keeps that key (renamed). The
 closed set as written forbids the predicate SCR-0011's AC requires.
 
 `isPinRoot` is in the seven and is tested by no rule in this spec

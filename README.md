@@ -25,5 +25,5 @@ cd apps/macos && swift test     # 1,270 tests; 66 are device-gated skips that na
 ## What's here
 
 - **apps/web** — Next.js app → `http://scrim.local` (port 3150). Deploys to Vercel.
-- **apps/macos** — SwiftUI macOS app (app.scrim.mac). `cd apps/macos && ./scripts/build.sh` for an unsigned debug build; `sign.sh` → `notarize.sh` → `build-dmg.sh` for release.
+- **apps/macos** — SwiftUI macOS app (scrim.fledgeling.app). `cd apps/macos && ./scripts/build.sh` for an unsigned debug build; `sign.sh` → `notarize.sh` → `build-dmg.sh` for release.
 - **packages/design-tokens** — token single-source; `tokens.css` is generated, drift-gated by `pnpm gate`.

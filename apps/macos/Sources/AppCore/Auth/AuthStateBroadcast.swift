@@ -6,9 +6,9 @@ import Foundation
 /// read from the account record. That split is deliberate: the record is the durable fact and
 /// the notification is only the nudge to re-read it.
 public enum AuthStateSignal: String, Sendable, Equatable, CaseIterable {
-    case needsReauthorization = "app.scrim.mac.auth.needs-reauthorization"
-    case repaired = "app.scrim.mac.auth.repaired"
-    case signedOut = "app.scrim.mac.auth.signed-out"
+    case needsReauthorization = "scrim.fledgeling.app.auth.needs-reauthorization"
+    case repaired = "scrim.fledgeling.app.auth.repaired"
+    case signedOut = "scrim.fledgeling.app.auth.signed-out"
 }
 
 public protocol AuthStateBroadcasting: Sendable {

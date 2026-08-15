@@ -88,7 +88,7 @@ No "current account" concept may exist anywhere in the product.
 **Extension target and identity**
 
 1. `apps/macos/project.yml` gains a File Provider extension target whose principal class adopts
-   `NSFileProviderReplicatedExtension`, bundle id `app.scrim.mac.fileprovider`, deployment target
+   `NSFileProviderReplicatedExtension`, bundle id `scrim.fledgeling.app.fileprovider`, deployment target
    macOS 14.0, embedded in the `Scrim` app target. 14.0 is the repo's existing
    `project.yml` deployment target and is kept rather than raised: `SYNTHESIS.md` advises "target the
    macOS 15 API set", but every symbol this spec uses is `macos(12.0)` or earlier

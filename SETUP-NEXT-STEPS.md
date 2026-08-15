@@ -52,7 +52,40 @@ There is also a leftover **Web application** client (`985152652071-eg58d7qf...`)
 from a mis-picked type. Nothing uses it; delete it in the console when convenient. Two
 `client_secret_*.json` downloads sit in `~/Downloads` and can go — the app needs neither.
 
-## 4. Release path (TestFlight / App Store / notarized DMG)
+## 4. Apple signing — done; the Debug build runs on this Mac
+
+Team **Luke Rhodes — H4HGFL52W7**. Bundle ids moved to the `scrim.fledgeling.app` scheme on
+2026-08-15 (from `app.scrim.mac`), matching the other 20 App IDs on the team:
+
+| Target | Bundle id |
+|---|---|
+| App | `scrim.fledgeling.app` |
+| File Provider | `scrim.fledgeling.app.fileprovider` |
+| File Provider UI | `scrim.fledgeling.app.fileproviderui` |
+| App Group | `group.scrim.fledgeling.app` |
+
+Xcode's automatic signing created the two extension App IDs, the App Group and every capability
+itself once an Apple ID was signed in — no portal work was needed in the end. This Mac is registered
+as device `92HF89UF9D` (provisioning UDID `00006041-000C49140A80801C`). Note that on Apple silicon
+the Provisioning UDID is **not** the Hardware UUID; `system_profiler SPHardwareDataType` prints both
+and only the former is what Xcode matches. A device registered under the Hardware UUID
+(`3X9ZZV73KN`) is disabled and can be ignored.
+
+`project.yml` still declares `CODE_SIGN_STYLE: Manual`, which is right for the Developer ID release
+path. For a local Debug build, override it:
+
+```bash
+export SCRIM_GOOGLE_CLIENT_ID=985152652071-s5la1qhesap0n2vf31iurrb3nc7d5345.apps.googleusercontent.com
+export DEVELOPMENT_TEAM=H4HGFL52W7
+cd apps/macos && xcodegen generate
+xcodebuild -project Scrim.xcodeproj -scheme Scrim -configuration Debug \
+  CODE_SIGN_STYLE=Automatic DEVELOPMENT_TEAM=H4HGFL52W7 -allowProvisioningUpdates build
+```
+
+The built bundle carries `com.apple.developer.fileprovider.testing-mode`, the app group, the
+keychain group and the real client id, and embeds both `.appex` plugins.
+
+## 5. Release path (TestFlight / App Store / notarized DMG)
 
 Debug/simulator builds need nothing. For release:
 - Create an App Store Connect API key (Users & Access → Integrations) and fill `apps/macos/fastlane/.env` (ASC_KEY_ID / ASC_ISSUER_ID / ASC_KEY_PATH / DEVELOPMENT_TEAM — copy from fastlane/.env.example).

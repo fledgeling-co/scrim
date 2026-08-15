@@ -8,7 +8,7 @@ import XCTest
 /// reach the Security API, and that nothing but the Keychain can satisfy a read. Whether a
 /// second process can actually read the item is device-verified (A14).
 final class KeychainCredentialStoreTests: XCTestCase {
-    private let accessGroup = "TEAMID.group.app.scrim.mac"
+    private let accessGroup = "TEAMID.group.scrim.fledgeling.app"
     private let service = SharedIdentifiers.keychainService
 
     private func store(_ keychain: KeychainPerforming) -> KeychainCredentialStore {

@@ -47,7 +47,7 @@ public struct AuthLog: Sendable {
 public struct OSLogSink: LogSink {
     private let logger: Logger
 
-    public init(subsystem: String = "app.scrim.mac", category: String = "auth") {
+    public init(subsystem: String = "scrim.fledgeling.app", category: String = "auth") {
         self.logger = Logger(subsystem: subsystem, category: category)
     }
 

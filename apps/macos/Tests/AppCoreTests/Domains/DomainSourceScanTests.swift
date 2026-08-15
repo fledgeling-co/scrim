@@ -386,7 +386,7 @@ final class DomainEntitlementsTests: XCTestCase {
 
         XCTAssertTrue(contents.contains("ScrimFileProvider:"), "the extension target must exist")
         XCTAssertTrue(contents.contains("type: app-extension"))
-        XCTAssertTrue(contents.contains("PRODUCT_BUNDLE_IDENTIFIER: app.scrim.mac.fileprovider"))
+        XCTAssertTrue(contents.contains("PRODUCT_BUNDLE_IDENTIFIER: scrim.fledgeling.app.fileprovider"))
         XCTAssertTrue(
             contents.contains("- target: ScrimFileProvider"),
             "the extension must be embedded in the app, or the system cannot find the provider"

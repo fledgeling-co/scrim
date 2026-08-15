@@ -84,8 +84,8 @@ public struct OAuthClientConfig: Sendable, Equatable {
 /// verbatim. `$(AppIdentifierPrefix)` is substituted by the signing toolchain, so the real
 /// Team ID never enters the repo (CLAUDE.md).
 public enum SharedIdentifiers {
-    public static let appGroup = "group.app.scrim.mac"
-    public static let keychainAccessGroup = "$(AppIdentifierPrefix)group.app.scrim.mac"
-    public static let keychainService = "app.scrim.mac.google-oauth"
-    public static let bundleIdentifier = "app.scrim.mac"
+    public static let appGroup = "group.scrim.fledgeling.app"
+    public static let keychainAccessGroup = "$(AppIdentifierPrefix)group.scrim.fledgeling.app"
+    public static let keychainService = "scrim.fledgeling.app.google-oauth"
+    public static let bundleIdentifier = "scrim.fledgeling.app"
 }

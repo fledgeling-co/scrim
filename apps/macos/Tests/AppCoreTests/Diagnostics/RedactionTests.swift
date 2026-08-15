@@ -92,14 +92,14 @@ final class RedactionTests: XCTestCase {
         let redaction = Redaction(vault: SecretVault())
         let clean = DiagnosticsInput.LogEntryInput(
             timestamp: Date(timeIntervalSince1970: 1),
-            subsystem: "app.scrim.mac",
+            subsystem: "scrim.fledgeling.app",
             category: "auth",
             level: "notice",
             message: "refreshed the connection for one account"
         )
         let poisoned = DiagnosticsInput.LogEntryInput(
             timestamp: Date(timeIntervalSince1970: 2),
-            subsystem: "app.scrim.mac",
+            subsystem: "scrim.fledgeling.app",
             category: "auth",
             level: "notice",
             message: "refreshing with \(Fixtures.googleAccessToken) now"
@@ -283,21 +283,21 @@ final class RedactionTests: XCTestCase {
         var built = try input(logEntries: [
             DiagnosticsInput.LogEntryInput(
                 timestamp: Date(timeIntervalSince1970: 1_780_000_001),
-                subsystem: "app.scrim.mac",
+                subsystem: "scrim.fledgeling.app",
                 category: "auth",
                 level: "notice",
                 message: "this line carries no credential"
             ),
             DiagnosticsInput.LogEntryInput(
                 timestamp: Date(timeIntervalSince1970: 1_780_000_002),
-                subsystem: "app.scrim.mac",
+                subsystem: "scrim.fledgeling.app",
                 category: "auth",
                 level: "error",
                 message: "refresh failed for \(Fixtures.refreshToken)"
             ),
             DiagnosticsInput.LogEntryInput(
                 timestamp: Date(timeIntervalSince1970: 1_780_000_003),
-                subsystem: "app.scrim.mac.fileprovider",
+                subsystem: "scrim.fledgeling.app.fileprovider",
                 category: "sync",
                 level: "debug",
                 message: "sent \(Fixtures.bearerHeader) upstream"

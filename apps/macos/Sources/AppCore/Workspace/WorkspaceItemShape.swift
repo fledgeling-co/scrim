@@ -31,7 +31,7 @@
 
         /// The eighth `app.scrim.*` `userInfo` key (SCR-0010 R6, reopened to this spec's
         /// dictionary). The namespace matters: SCR-0010's A5 predicate-quoting rule can only quote
-        /// `app.scrim.*`, and an earlier draft used `app.scrim.mac.canExport`, which no predicate
+        /// `app.scrim.*`, and an earlier draft used `scrim.fledgeling.app.canExport`, which no predicate
         /// there can name.
         public static let canExportKey = "app.scrim.canExport"
 

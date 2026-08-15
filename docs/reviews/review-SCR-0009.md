@@ -270,7 +270,7 @@ resolver.
 header says it is a string. The named mock then fails this spec's
 own silhouette rule.**
 
-Clause 2 declares `app.scrim.mac.fileprovider.shared` with Category
+Clause 2 declares `scrim.fledgeling.app.fileprovider.shared` with Category
 `Sharing` and title “Shared with others.” Clause 4 requires `--cool`
 artwork and a distinct silhouette. AC9 requires rendering that badge
 over a file icon and a folder icon at 16 / 32 / 512 pt, including

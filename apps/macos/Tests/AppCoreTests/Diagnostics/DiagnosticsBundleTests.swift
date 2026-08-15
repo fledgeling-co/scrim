@@ -188,7 +188,7 @@ final class DiagnosticsBundleTests: XCTestCase {
             processScope: StubLogSource(entries: [
                 DiagnosticsInput.LogEntryInput(
                     timestamp: self.collectedAt,
-                    subsystem: "app.scrim.mac",
+                    subsystem: "scrim.fledgeling.app",
                     category: "sync",
                     level: "notice",
                     message: "reading changes from Drive"
@@ -256,7 +256,7 @@ final class DiagnosticsBundleTests: XCTestCase {
         built.logEntries = (0..<40).map { index in
             DiagnosticsInput.LogEntryInput(
                 timestamp: collectedAt.addingTimeInterval(TimeInterval(index)),
-                subsystem: "app.scrim.mac",
+                subsystem: "scrim.fledgeling.app",
                 category: "sync",
                 level: "notice",
                 // Spaces on purpose: an unbroken 200-character run would match the base64url token

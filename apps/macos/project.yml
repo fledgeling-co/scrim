@@ -45,7 +45,7 @@ targets:
         embed: true
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: app.scrim.mac
+        PRODUCT_BUNDLE_IDENTIFIER: scrim.fledgeling.app
         MARKETING_VERSION: "0.1.0"
         CURRENT_PROJECT_VERSION: "1"
         INFOPLIST_FILE: Signing/Info-App.plist
@@ -106,7 +106,7 @@ targets:
         product: SyncStore
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: app.scrim.mac.fileprovider
+        PRODUCT_BUNDLE_IDENTIFIER: scrim.fledgeling.app.fileprovider
         PRODUCT_MODULE_NAME: ScrimFileProvider
         MARKETING_VERSION: "0.1.0"
         CURRENT_PROJECT_VERSION: "1"
@@ -153,7 +153,7 @@ targets:
         product: SyncStore
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: app.scrim.mac.fileproviderui
+        PRODUCT_BUNDLE_IDENTIFIER: scrim.fledgeling.app.fileproviderui
         PRODUCT_MODULE_NAME: ScrimFileProviderUI
         MARKETING_VERSION: "0.1.0"
         CURRENT_PROJECT_VERSION: "1"

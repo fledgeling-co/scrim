@@ -29,7 +29,7 @@ public enum ItemUserInfoKey {
         needsPinPreflight, canExport,
     ]
 
-    /// A5 — the namespace predicates quote. `app.scrim.mac.*` was the other candidate and is
+    /// A5 — the namespace predicates quote. `scrim.fledgeling.app.*` was the other candidate and is
     /// rejected: SCR-0011 clause 16 used it and the two specs could not both be right.
     public static let namespace = "app.scrim."
 }

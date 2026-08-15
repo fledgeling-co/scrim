@@ -84,7 +84,7 @@ public final class URLSessionContentDownloader: NSObject, ContentDownloading, @u
         self.configuration = configuration
         delegateQueue = OperationQueue()
         delegateQueue.maxConcurrentOperationCount = 1
-        delegateQueue.name = "app.scrim.mac.fetch"
+        delegateQueue.name = "scrim.fledgeling.app.fetch"
         super.init()
     }
 

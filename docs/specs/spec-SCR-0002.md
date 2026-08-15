@@ -273,7 +273,7 @@ none in this flow.
 2. One account end to end; storage is keyed by account identifier so multi-account is additive.
 3. `AppCore` gains `Auth/` (pure logic, protocol-shaped I/O); `AppMain` gains only SwiftUI views. No
    new dependency — `CryptoKit`, `Security` and `URLSession` cover it.
-4. App Group `group.app.scrim.mac`, Keychain access group `$(AppIdentifierPrefix)group.app.scrim.mac`,
+4. App Group `group.scrim.fledgeling.app`, Keychain access group `$(AppIdentifierPrefix)group.scrim.fledgeling.app`,
    both added to `Signing/App.entitlements` and `project.yml`; the real Team ID stays out of the repo
    per `CLAUDE.md`.
 5. `onboarding-scopes.html` renders from the same scope constant and is built by whichever feature

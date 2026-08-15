@@ -22,7 +22,7 @@
     public enum ScrimPinPreflight {
         /// Reverse-DNS under the app's own identifier, like every other identifier this product
         /// mints.
-        public static let serviceName = NSFileProviderServiceName("app.scrim.mac.pinPreflight")
+        public static let serviceName = NSFileProviderServiceName("scrim.fledgeling.app.pinPreflight")
     }
 
     /// What the client actually talks to. A protocol so the fallback in `PinPreflightClient` is

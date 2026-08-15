@@ -142,7 +142,7 @@ non-Workspace members and names the skipped items. The Settings pane
 contract, and it misreads FileProviderUI.**
 
 Clause 16: “each Workspace-native item carries a boolean `userInfo` key
-(`app.scrim.mac.canExport`) that the activation predicate tests. The action
+(`scrim.fledgeling.app.canExport`) that the activation predicate tests. The action
 signals the host app, which presents the export sheet; the extension
 presents no UI.”
 
@@ -158,7 +158,7 @@ choice”.
 The host app cannot be the declaring target (SCR-0010 R5; FileProviderUI
 header: the system instantiates `FPUIActionExtensionViewController` and
 calls `prepare(forAction:itemIdentifiers:)`). “Signals the host app” is
-not a File Provider action path. The key name `app.scrim.mac.canExport`
+not a File Provider action path. The key name `scrim.fledgeling.app.canExport`
 is also in the wrong namespace for SCR-0010 A5's predicate quoting rule.
 
 Hiding Export Copy on types with an empty `exportFormats` row is the right

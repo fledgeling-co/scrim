@@ -48,8 +48,8 @@ final class EntitlementsTests: XCTestCase {
     /// access-group process adopts verbatim. The real Team ID stays out of the repo, so the
     /// prefix is the build variable the signing toolchain substitutes.
     func testSharedIdentifiersAreTheOnesTheEntitlementsDeclare() {
-        XCTAssertEqual(SharedIdentifiers.appGroup, "group.app.scrim.mac")
-        XCTAssertEqual(SharedIdentifiers.keychainAccessGroup, "$(AppIdentifierPrefix)group.app.scrim.mac")
+        XCTAssertEqual(SharedIdentifiers.appGroup, "group.scrim.fledgeling.app")
+        XCTAssertEqual(SharedIdentifiers.keychainAccessGroup, "$(AppIdentifierPrefix)group.scrim.fledgeling.app")
         XCTAssertFalse(
             SharedIdentifiers.keychainAccessGroup.contains(where: \.isNumber),
             "a literal Team ID must never be committed"

@@ -448,11 +448,11 @@ question that vanishes reads as one that was never asked.
   compiled against each other. Two things worth carrying forward.
 
   **The App Group identifier was a real cross-item conflict, not a mechanical one.** SCR-0002 shipped
-  `group.app.scrim.mac`; SCR-0001 declared `$(TeamIdentifierPrefix)app.scrim.shared`. They must be
+  `group.scrim.fledgeling.app`; SCR-0001 declared `$(TeamIdentifierPrefix)app.scrim.shared`. They must be
   identical or the two processes never share a container — and the failure is silent: no crash, no
   entitlement error, just a registered domain that looks empty, which is exactly the symptom
   SCR-0001's own agent named when it fixed the unentitled-container bug. Settled out-of-family toward
-  `group.app.scrim.mac`: Xcode's capability requires the `group.` prefix, and only a `group.*` id can
+  `group.scrim.fledgeling.app`: Xcode's capability requires the `group.` prefix, and only a `group.*` id can
   also serve as a keychain access group, which SCR-0002 needs for the refresh token. `AppGroupContainer`
   takes the id as a parameter, so only entitlements and docs had to conform.
 
